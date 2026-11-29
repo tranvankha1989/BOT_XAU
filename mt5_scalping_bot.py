@@ -348,6 +348,16 @@ PARAM_HELP_GUIDE = {
         "what_is_it": "Khi số lệnh CÙNG CHIỀU chưa dời BE tăng lên n >= 2, bot chọn n/2 lệnh (làm tròn xuống) có giá vào XẤU NHẤT (BUY: giá cao nhất, SELL: giá thấp nhất) và cho các lệnh đó thoát ở hòa vốn: dời TP về Entry + 'Giá BE+', giá hồi về là đóng. Các lệnh giá đẹp giữ nguyên SL/TP để chạy tiếp.\n- 2 lệnh: thoát 1 lệnh xấu, giữ 1.\n- 3 lệnh: thoát lệnh xấu nhất, giữ 2.\n- 4 lệnh: thoát 2, giữ 2 (6 lệnh: thoát 3, giữ 3).\nChỉ chọn lại khi số lệnh TĂNG; lệnh xấu đóng xong không kéo theo lệnh khác.",
         "how_to_set": "- TẮT (Mặc định).\n- BẬT: khi dùng nhồi lệnh (Số lệnh tối đa >= 2), nhất là chế độ 'Nhồi giá tốt hơn (DCA)'. Đổi lại: khi giá chạy thẳng tới TP, các lệnh bị chọn chỉ lãi khoảng BE+ thay vì đủ TP. Chưa kiểm chứng bằng phát lại nhiều ngày."
     },
+    "manual_be": {
+        "title": "Lệnh vào tay: tự dời SL về BE+",
+        "what_is_it": "Bot theo dõi cả lệnh bạn tự vào bằng tay trên MT5 (máy tính hoặc điện thoại, Magic = 0) cùng mã với tab này. Khi lệnh tay đã lãi đạt 'Mức kích hoạt lệnh tay' (mặc định 1R), bot dời SL về Entry + 'Giá lãi nhỏ cộng vào Entry khi BE+'.\n- 1R = khoảng cách từ giá vào tới SL đầu tiên bot thấy trên lệnh (SL còn ở vùng lỗ).\n- Lệnh tay KHÔNG đặt SL: bot bỏ qua.\n- Mỗi lệnh bot chỉ dời SL 1 lần; sau đó bạn tự sửa SL thế nào bot cũng không đụng lại.\n- Bot không đóng lệnh tay, không sửa TP, không nới SL ra xa. Lệnh của bot (Magic của tab) và lệnh của EA khác (Magic khác 0) không bị ảnh hưởng.",
+        "how_to_set": "- TẮT (Mặc định).\n- BẬT khi bạn có vào lệnh tay và muốn bot giữ hòa vốn giúp. App phải đang mở và kết nối MT5 thì mới dời được."
+    },
+    "manual_be_trigger_r": {
+        "title": "Mức kích hoạt lệnh tay (R)",
+        "what_is_it": "Lệnh tay lãi được bao nhiêu R thì bot dời SL về Entry + BE+. 1R = khoảng cách giá vào tới SL ban đầu của lệnh tay.",
+        "how_to_set": "- 1.0 (Mặc định): lãi bằng đúng phần rủi ro thì dời (VD SL cách 3 giá, lãi 3 giá thì dời).\n- Muốn dời sớm hơn: 0.8."
+    },
     "structure_direction": {
         "title": "Hướng vào lệnh theo cấu trúc đỉnh/đáy (Thử nghiệm)",
         "what_is_it": "Khi bật, hướng vào lệnh do cấu trúc đỉnh/đáy xoay M5 quyết định: sóng giảm thì BÁN khi giá hồi về kháng cự và bị từ chối, chỉ MUA khi giá phá đỉnh hồi (đổi cấu trúc); sóng tăng làm ngược lại; đi ngang thì không vào. AI Kronos vẫn phải xác nhận biên độ dự báo.",
@@ -592,6 +602,8 @@ DEFAULT_PROFILE_SETTINGS = {
         "recovery_close": False,
         "recovery_mode": "Dời SL khóa lãi rồi gồng tiếp",
         "stack_half_be": False,
+        "manual_be": False,
+        "manual_be_trigger_r": "1.0",
         "structure_direction": False,
         "structure_conflict_mode": "neutral",
         "blocked_trading_windows": "",
@@ -668,6 +680,8 @@ DEFAULT_PROFILE_SETTINGS = {
         "recovery_close": False,
         "recovery_mode": "Dời SL khóa lãi rồi gồng tiếp",
         "stack_half_be": False,
+        "manual_be": False,
+        "manual_be_trigger_r": "1.0",
         "structure_direction": False,
         "structure_conflict_mode": "neutral",
         "blocked_trading_windows": "",
@@ -2871,6 +2885,9 @@ class KronosDesktopApp:
         self._add_checkbutton(sec3.content, "Tự dời SL về đúng Entry theo R:R:", self.auto_be_var, help_key="auto_be")
         self.be_trigger_r_var = self._add_labeled_entry(sec3.content, "   Mức kích hoạt (R, VD 1.0 = 1R):", "1.0", help_key="be_trigger_r")
         self.be_plus_price_var = self._add_labeled_entry(sec3.content, "Giá lãi nhỏ cộng vào Entry khi BE+ (Giá):", "0.2", help_key="be_plus_price")
+        self.manual_be_var = tk.BooleanVar(value=False)
+        self._add_checkbutton(sec3.content, "Lệnh vào tay: tự dời SL về BE+", self.manual_be_var, help_key="manual_be")
+        self.manual_be_trigger_r_var = self._add_labeled_entry(sec3.content, "   Mức kích hoạt lệnh tay (R):", "1.0", help_key="manual_be_trigger_r")
 
         self.auto_trail_var = tk.BooleanVar(value=True)
         self._add_checkbutton(sec3.content, "Tự trượt SL khóa lãi (Trailing Stop):", self.auto_trail_var, help_key="auto_trail")
@@ -2957,6 +2974,7 @@ class KronosDesktopApp:
         # Cây thông số cha/con (chỉ giao diện): cha tắt thì con mờ đi
         try:
             self._bind_param_children(self.auto_be_var, [self.be_trigger_r_var])
+            self._bind_param_children(self.manual_be_var, [self.manual_be_trigger_r_var])
             self._bind_param_children(self.auto_trail_var, [self.trail_dist_r_var])
             self._bind_param_children(self.auto_rev_close_var, [self.rev_consensus_var, self.rev_be_consensus_var,
                                                                 self.rev_min_move_var, self.rev_loss_mode_var])
@@ -6587,6 +6605,8 @@ class KronosDesktopApp:
             "recovery_close": self.recovery_close_var,
             "recovery_mode": self.recovery_mode_var,
             "stack_half_be": self.stack_half_be_var,
+            "manual_be": self.manual_be_var,
+            "manual_be_trigger_r": self.manual_be_trigger_r_var,
             "structure_direction": self.structure_direction_var,
             "blocked_trading_windows": self.blocked_trading_windows_var,
             "auto_be": self.auto_be_var,
@@ -7187,7 +7207,7 @@ class KronosDesktopApp:
     SETTINGS_SECTION_MAP = {
         1: ("Mục 1: Cài đặt cơ bản", ["symbol", "analysis_tf", "tf", "lot", "max_pos", "magic_number", "mt5_path", "ai_threads"]),
         2: ("Mục 2: Bộ lọc Entry & Nhồi lệnh", ["scenarios", "consensus", "max_dispersion", "min_move", "expected_move_k", "max_spread", "sl_atr", "sl_buffer", "max_sl_price", "rr", "min_real_rr", "min_entry_spacing", "halve_spacing_with_sl", "entry_mode", "allow_opposite_entry", "one_order_per_candle", "trend_filter", "confirm_entry_pa", "pa_fail_open", "pa_min_confirmations", "structure_conflict_mode", "use_confidence_gate", "blocked_trading_windows", "structure_direction"]),
-        3: ("Mục 3: Quản lý lệnh & Chốt lời", ["auto_be", "be_trigger_r", "auto_trail", "trail_dist_r", "auto_rev_close", "rev_consensus", "rev_be_consensus", "rev_min_move", "be_plus_price", "rev_loss_mode", "basket_tp_usd", "basket_cooldown_mins", "max_hold_mins", "max_hold_action", "daily_tp_usd", "daily_sl_usd", "max_consec_loss", "cooldown_mins", "fast_sl_cooldown_candles", "fast_sl_same_dir", "recovery_close", "stack_half_be", "recovery_mode", "ai_selfcheck_n", "ai_selfcheck_candles", "ai_selfcheck_min_pct"]),
+        3: ("Mục 3: Quản lý lệnh & Chốt lời", ["auto_be", "be_trigger_r", "auto_trail", "trail_dist_r", "auto_rev_close", "rev_consensus", "rev_be_consensus", "rev_min_move", "be_plus_price", "rev_loss_mode", "basket_tp_usd", "basket_cooldown_mins", "max_hold_mins", "max_hold_action", "daily_tp_usd", "daily_sl_usd", "max_consec_loss", "cooldown_mins", "fast_sl_cooldown_candles", "fast_sl_same_dir", "recovery_close", "stack_half_be", "recovery_mode", "ai_selfcheck_n", "ai_selfcheck_candles", "ai_selfcheck_min_pct", "manual_be", "manual_be_trigger_r"]),
         4: ("Mục 4: Phân tích AI & Mô hình", ["engine", "model", "hf_space", "hf_token", "lookback", "pred_len", "ai_temperature", "debug_trace"]),
         5: ("Mục 5: Thông báo & Điều khiển Telegram", ["telegram_enabled", "telegram_bot_token", "telegram_chat_id", "telegram_admin_ids", "telegram_notify_open", "telegram_notify_close"]),
     }
@@ -11966,6 +11986,79 @@ class KronosDesktopApp:
         except Exception as e:
             self._write_file_log(f"[{pk}] Lỗi nhồi lệnh thoát nửa ở BE+ (stack_half_be): {e}", is_error=True)
 
+    def _manual_be_step(self, pk: str, symbol: str, cfg: dict):
+        """Lệnh vào tay tự dời SL về BE+ (khóa manual_be, mặc định TẮT; người dùng yêu cầu 29/11/2026).
+        Chỉ xét lệnh Magic = 0 (vào tay trên MT5/điện thoại) cùng symbol, CÓ đặt SL. 1R = |Entry - SL đầu tiên thấy ở vùng lỗ|.
+        Lãi đạt manual_be_trigger_r x 1R -> dời SL về Entry + be_plus_price (giữ TP). Mỗi lệnh chỉ dời 1 lần: SL đã ở Entry
+        trở lên (bot dời hoặc người dùng tự dời) thì không đụng lại nữa. Không đóng lệnh, không nới SL. Lỗi không ảnh hưởng luồng chính."""
+        try:
+            raw = self._positions_get_checked(symbol=symbol)
+            if raw is None:
+                return
+            manual = [p for p in raw if getattr(p, "magic", None) == 0]
+            ctx = self.profile_ctx[pk]
+            r_map = ctx.setdefault("_manual_be_r", {})
+            done = ctx.setdefault("_manual_be_done", set())
+            open_t = {p.ticket for p in manual}
+            for t in [t for t in r_map if t not in open_t]:
+                r_map.pop(t, None)
+            done.intersection_update(open_t)
+            if not manual:
+                return
+            try:
+                trig = float(cfg.get("manual_be_trigger_r", 1.0))
+            except (TypeError, ValueError):
+                trig = 1.0
+            if trig <= 0:
+                trig = 1.0
+            try:
+                be_plus = max(float(cfg.get("be_plus_price", 5.0 if pk == "BTCUSD" else 0.2)), 0.0)
+            except (TypeError, ValueError):
+                be_plus = 5.0 if pk == "BTCUSD" else 0.2
+            tols = self._get_symbol_tolerances(symbol)
+            eps_eq = tols.get("eps_equal", 0.05)
+            min_stop_d = tols.get("min_stop_dist", 0.0)
+            with self._mt5_lock:
+                sym_info = mt5.symbol_info(symbol)
+            digits = sym_info.digits if sym_info else 2
+            is_ui_thread = (threading.current_thread() is threading.main_thread())
+            for p in manual:
+                if p.ticket in done:
+                    continue
+                sl = float(getattr(p, "sl", 0.0) or 0.0)
+                if sl <= 0:
+                    continue  # lệnh tay không đặt SL: không biết 1R -> bỏ qua
+                if self._is_pos_at_be(p, eps_eq):
+                    done.add(p.ticket)
+                    continue
+                is_buy = (p.type == mt5.POSITION_TYPE_BUY)
+                one_r = r_map.get(p.ticket)
+                if one_r is None:
+                    one_r = abs(p.price_open - sl)
+                    if one_r <= eps_eq:
+                        continue
+                    r_map[p.ticket] = one_r
+                move = (p.price_current - p.price_open) if is_buy else (p.price_open - p.price_current)
+                cur_r = move / one_r
+                if cur_r < trig:
+                    continue
+                target = round((p.price_open + be_plus) if is_buy else (p.price_open - be_plus), digits)
+                if (is_buy and target >= p.price_current - min_stop_d) or ((not is_buy) and target <= p.price_current + min_stop_d):
+                    continue  # giá còn quá sát mức BE+: chờ lượt sau
+                side = "BUY" if is_buy else "SELL"
+                log_m = (f"[{pk} - Lệnh tay {cur_r:.2f}R] Dời SL lệnh tay {side} #{p.ticket} về Entry+{be_plus:g} "
+                         f"({target:.{digits}f}), 1R = {one_r:g} giá")
+                if is_ui_thread:
+                    self._dispatch_pos_action_async(("MANUAL_BE", p.ticket), self._modify_position_sltp, p, target, p.tp, log_msg=log_m)
+                elif self._modify_position_sltp(p, target, p.tp):
+                    done.add(p.ticket)
+                    self.log(log_m)
+        except Exception as e:
+            now_m = time.monotonic()
+            if now_m - self.__dict__.get("_manual_be_err_ts", -1e9) >= 60.0:
+                self.__dict__["_manual_be_err_ts"] = now_m
+                self._write_file_log(f"[{pk}] Lỗi dời BE+ lệnh vào tay (manual_be): {e}", is_error=True)
+
     def _update_open_positions_and_manage(self, symbol: str, profile_key: str = None):
         pk = profile_key or self.active_profile_key
         cfg = self._get_profile_cfg(pk)
@@ -11982,6 +12075,8 @@ class KronosDesktopApp:
             self._recovery_close_step(pk, symbol, positions, cfg)
         if self._cfg_flag(cfg, "stack_half_be"):
             self._stack_half_be_step(pk, symbol, positions, cfg)
+        if self._cfg_flag(cfg, "manual_be"):
+            self._manual_be_step(pk, symbol, cfg)
 
         selected_tickets = [tree_widget.item(item, "values")[0] for item in tree_widget.selection()]
         target_rows = []
