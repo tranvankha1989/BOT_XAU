@@ -27,6 +27,7 @@ PARAM_NAMES = {
     "min_entry_spacing": "Khoảng cách nhồi tối thiểu",
     "be_trigger_r": "Mức kích hoạt dời SL về Entry",
     "be_plus_price": "Giá lãi nhỏ cộng vào Entry (BE+)",
+    "manual_be_trigger_r": "Mức kích hoạt lệnh tay (R)",
     "trail_dist_r": "Khoảng cách bám giá Trailing",
     "rev_consensus": "Đồng thuận đảo chiều - lệnh chưa BE (%)",
     "rev_be_consensus": "Đồng thuận đảo chiều - lệnh đã BE (%)",
@@ -67,6 +68,7 @@ NUMERIC_RULES = {
     "min_entry_spacing": ("float", 0.0, True, None),
     "be_trigger_r": ("float", 0.0, False, None),
     "be_plus_price": ("float", 0.0, True, None),
+    "manual_be_trigger_r": ("float", 0.0, False, None),
     "trail_dist_r": ("float", 0.0, False, None),
     "rev_consensus": ("float", 50.0, True, 100.0),
     "rev_be_consensus": ("float", 50.0, True, 100.0),
@@ -93,6 +95,7 @@ ZERO_IS_OFF = frozenset({"rev_be_consensus"})
 # Thông số con: cha tắt (bỏ tích, hoặc = 0 với cha là số) thì ô con bị khóa trên Menu -> không kiểm tra ô con
 PARENT_OF = {
     "be_trigger_r": "auto_be",
+    "manual_be_trigger_r": "manual_be",
     "trail_dist_r": "auto_trail",
     "rev_consensus": "auto_rev_close",
     "rev_be_consensus": "auto_rev_close",
