@@ -1,6 +1,6 @@
 {
-  "version": "1.3.54",
+  "version": "1.3.55",
   "name": "Trading AI PRO by Kha Tran Design",
   "release_date": "2026-11-29",
-  "description": "Phiên bản v1.3.54:\n- Thêm tab mới 'LỆNH TAY' (cạnh tab Backtest) để quản lý lệnh bạn tự vào bằng tay, bật/tắt riêng, không phụ thuộc bot đang chạy hay dừng.\n- Bật lên: lệnh tay có đặt SL, lãi đạt mức kích hoạt (mặc định 1R) thì bot dời SL về Entry + Giá BE+ (riêng cho lệnh tay, mặc định 0.2), mỗi lệnh 1 lần, không đóng lệnh, không sửa TP. Lệnh không SL bot bỏ qua.\n- Bảng trong tab liệt kê các lệnh tay đang mở, lãi tính theo R và trạng thái từng lệnh.\n- Ô 'Lệnh vào tay' ở Mục 3 của bản 1.3.53 đã chuyển sang tab mới (đã bật thì tab mới tự bật theo)."
+  "description": "Phiên bản v1.3.55:\n- Tab 'LỆNH TAY' quản lý được cả lệnh tay Vàng và BTC. Mỗi mã có ô bật/tắt riêng, mức kích hoạt (R) riêng và Giá BE+ riêng (Vàng mặc định 0.2, BTC mặc định 5).\n- Bảng trong tab có thêm cột 'Mã'; dòng trạng thái ghi rõ từng mã đang bật hay tắt.\n- Cài đặt lệnh tay đã đặt ở bản trước được giữ cho Vàng; BTC mặc định tắt."
 }
