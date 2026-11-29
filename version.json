@@ -1,6 +1,6 @@
 {
-  "version": "1.3.53",
+  "version": "1.3.54",
   "name": "Trading AI PRO by Kha Tran Design",
   "release_date": "2026-11-29",
-  "description": "Phiên bản v1.3.53:\n- Thêm ô 'Lệnh vào tay: tự dời SL về BE+' (Mục 3, mặc định TẮT). Bật lên thì bot theo dõi cả lệnh bạn tự vào bằng tay trên MT5/điện thoại: lệnh có đặt SL, lãi đạt 1R (khoảng cách giá vào tới SL ban đầu) thì bot dời SL về Entry + Giá BE+.\n- Lệnh tay không đặt SL thì bot bỏ qua. Mỗi lệnh bot chỉ dời 1 lần, không đóng lệnh, không sửa TP. Mức kích hoạt đổi được ở ô 'Mức kích hoạt lệnh tay (R)'."
+  "description": "Phiên bản v1.3.54:\n- Thêm tab mới 'LỆNH TAY' (cạnh tab Backtest) để quản lý lệnh bạn tự vào bằng tay, bật/tắt riêng, không phụ thuộc bot đang chạy hay dừng.\n- Bật lên: lệnh tay có đặt SL, lãi đạt mức kích hoạt (mặc định 1R) thì bot dời SL về Entry + Giá BE+ (riêng cho lệnh tay, mặc định 0.2), mỗi lệnh 1 lần, không đóng lệnh, không sửa TP. Lệnh không SL bot bỏ qua.\n- Bảng trong tab liệt kê các lệnh tay đang mở, lãi tính theo R và trạng thái từng lệnh.\n- Ô 'Lệnh vào tay' ở Mục 3 của bản 1.3.53 đã chuyển sang tab mới (đã bật thì tab mới tự bật theo)."
 }
