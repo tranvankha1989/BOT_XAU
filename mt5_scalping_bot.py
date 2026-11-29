@@ -350,7 +350,7 @@ PARAM_HELP_GUIDE = {
     },
     "manual_be": {
         "title": "Quản lý lệnh vào tay: tự dời SL về BE+",
-        "what_is_it": "Bật/tắt RIÊNG, không phụ thuộc bot đang chạy hay dừng (chỉ cần app mở và kết nối MT5). Bot theo dõi lệnh bạn tự vào bằng tay trên MT5 (máy tính hoặc điện thoại, Magic = 0) của mã vàng ở tab XAUUSD. Khi lệnh tay đã lãi đạt 'Mức kích hoạt' (mặc định 1R), bot dời SL về Entry + 'Giá BE+'.\n- 1R = khoảng cách từ giá vào tới SL đầu tiên bot thấy trên lệnh (SL còn ở vùng lỗ).\n- Lệnh tay KHÔNG đặt SL: bot bỏ qua.\n- Mỗi lệnh bot chỉ dời SL 1 lần; sau đó bạn tự sửa SL thế nào bot cũng không đụng lại.\n- Bot không đóng lệnh tay, không sửa TP, không nới SL ra xa. Lệnh của bot và lệnh của EA khác (Magic khác 0) không bị ảnh hưởng.",
+        "what_is_it": "Bật/tắt RIÊNG từng mã (Vàng, BTC), không phụ thuộc bot đang chạy hay dừng (chỉ cần app mở và kết nối MT5). Bot theo dõi lệnh bạn tự vào bằng tay trên MT5 (máy tính hoặc điện thoại, Magic = 0) của mã đặt ở tab XAUUSD (Vàng) và tab BTCUSD (BTC). Khi lệnh tay đã lãi đạt 'Mức kích hoạt' (mặc định 1R), bot dời SL về Entry + 'Giá BE+'.\n- 1R = khoảng cách từ giá vào tới SL đầu tiên bot thấy trên lệnh (SL còn ở vùng lỗ).\n- Lệnh tay KHÔNG đặt SL: bot bỏ qua.\n- Mỗi lệnh bot chỉ dời SL 1 lần; sau đó bạn tự sửa SL thế nào bot cũng không đụng lại.\n- Bot không đóng lệnh tay, không sửa TP, không nới SL ra xa. Lệnh của bot và lệnh của EA khác (Magic khác 0) không bị ảnh hưởng.",
         "how_to_set": "- TẮT (Mặc định).\n- BẬT khi bạn có vào lệnh tay và muốn bot giữ hòa vốn giúp."
     },
     "manual_be_trigger_r": {
@@ -361,7 +361,7 @@ PARAM_HELP_GUIDE = {
     "manual_be_plus": {
         "title": "Giá BE+ cho lệnh tay (Giá)",
         "what_is_it": "Khoảng giá cộng thêm vào Entry khi dời SL lệnh tay (BUY: Entry + giá này, SELL: Entry - giá này) để lệnh chạm SL vẫn có lãi nhỏ bù phí. Riêng cho lệnh tay, không dùng chung ô 'Giá lãi nhỏ cộng vào Entry khi BE+' của bot.",
-        "how_to_set": "- 0.2 (Mặc định, vàng).\n- 0 = dời SL về đúng Entry. Không được âm."
+        "how_to_set": "- Vàng: 0.2 (Mặc định). BTC: 5 (Mặc định).\n- Mỗi mã đặt riêng vì 1 giá vàng khác hẳn 1 giá BTC.\n- 0 = dời SL về đúng Entry. Không được âm."
     },
     "structure_direction": {
         "title": "Hướng vào lệnh theo cấu trúc đỉnh/đáy (Thử nghiệm)",
@@ -1347,10 +1347,12 @@ class KronosDesktopApp:
         self.bt_pass_var = tk.StringVar()
         self.bt_data_precision_var = tk.StringVar(value="⚡ Nến Tick 1s (S1)")
         self.bt_use_ai_var = tk.BooleanVar(value=True)
-        # Tab LỆNH TAY: cài đặt RIÊNG (không thuộc tab XAUUSD/BTCUSD), lưu khóa "manual_mgr" trong user_settings.json
-        self.manual_mgr_enabled_var = tk.BooleanVar(value=False)
-        self.manual_mgr_trigger_var = tk.StringVar(value="1.0")
-        self.manual_mgr_be_plus_var = tk.StringVar(value="0.2")
+        # Tab LỆNH TAY: cài đặt RIÊNG từng mã Vàng/BTC (không thuộc hồ sơ tab), lưu khóa "manual_mgr" trong user_settings.json
+        self.manual_mgr_vars = {
+            pk: {"enabled": tk.BooleanVar(value=False), "trigger_r": tk.StringVar(value=d["trigger_r"]),
+                 "be_plus": tk.StringVar(value=d["be_plus"])}
+            for pk, d in self.MANUAL_MGR_DEFAULTS.items()
+        }
 
         self._cleanup_workspace_junk()
         self._init_file_logger()
@@ -12005,63 +12007,86 @@ class KronosDesktopApp:
         except Exception as e:
             self._write_file_log(f"[{pk}] Lỗi nhồi lệnh thoát nửa ở BE+ (stack_half_be): {e}", is_error=True)
 
-    # ── Tab LỆNH TAY: quản lý lệnh vào tay, bật/tắt RIÊNG (người dùng yêu cầu 29/11/2026) ──
-    # Cài đặt không thuộc tab XAUUSD/BTCUSD: lưu khóa "manual_mgr" trong user_settings.json, không xuất/nhập theo tab,
-    # không có trong Backtest (phát lại không có lệnh tay). Chạy mỗi giây trong _realtime_tick_loop, kể cả khi bot đang dừng.
-    MANUAL_MGR_DEFAULTS = {"enabled": False, "trigger_r": "1.0", "be_plus": "0.2"}
+    # ── Tab LỆNH TAY: quản lý lệnh vào tay, bật/tắt RIÊNG từng mã Vàng / BTC (người dùng yêu cầu 29/11/2026) ──
+    # Cài đặt không thuộc hồ sơ tab XAUUSD/BTCUSD: lưu khóa "manual_mgr" = {"XAUUSD": {...}, "BTCUSD": {...}} trong
+    # user_settings.json, không xuất/nhập theo tab, không có trong Backtest (phát lại không có lệnh tay).
+    # Chạy mỗi giây trong _realtime_tick_loop, kể cả khi bot đang dừng. Mã theo dõi = mã của tab XAUUSD / BTCUSD.
+    MANUAL_MGR_DEFAULTS = {
+        "XAUUSD": {"enabled": False, "trigger_r": "1.0", "be_plus": "0.2"},
+        "BTCUSD": {"enabled": False, "trigger_r": "1.0", "be_plus": "5.0"},
+    }
+    MANUAL_MGR_NAMES = {"XAUUSD": "Vàng", "BTCUSD": "BTC"}
 
     def _manual_mgr_settings_dict(self) -> dict:
         """Cài đặt tab LỆNH TAY để ghi file (giữ chuỗi như người dùng gõ)."""
-        try:
-            return {"enabled": bool(self.manual_mgr_enabled_var.get()),
-                    "trigger_r": str(self.manual_mgr_trigger_var.get()).strip(),
-                    "be_plus": str(self.manual_mgr_be_plus_var.get()).strip()}
-        except Exception:
-            return dict(self.MANUAL_MGR_DEFAULTS)
+        out = {}
+        for pk, dflt in self.MANUAL_MGR_DEFAULTS.items():
+            try:
+                v = self.manual_mgr_vars[pk]
+                out[pk] = {"enabled": bool(v["enabled"].get()),
+                           "trigger_r": str(v["trigger_r"].get()).strip(),
+                           "be_plus": str(v["be_plus"].get()).strip()}
+            except Exception:
+                out[pk] = dict(dflt)
+        return out
 
     def _manual_mgr_apply_saved(self, data: dict):
-        """Nạp cài đặt tab LỆNH TAY. File của v1.3.53 lưu ô 'manual_be' trong hồ sơ XAUUSD -> chuyển sang tab mới."""
+        """Nạp cài đặt tab LỆNH TAY. Chuyển cài đặt cũ sang Vàng: v1.3.54 lưu 1 bộ phẳng {"enabled", ...};
+        v1.3.53 lưu ô 'manual_be' trong hồ sơ XAUUSD."""
         try:
-            if not hasattr(self, "manual_mgr_enabled_var") or not isinstance(data, dict):
+            if not hasattr(self, "manual_mgr_vars") or not isinstance(data, dict):
                 return
             mm = data.get("manual_mgr")
-            if not isinstance(mm, dict):
+            per_pk = {}
+            if isinstance(mm, dict) and any(isinstance(mm.get(pk), dict) for pk in self.MANUAL_MGR_DEFAULTS):
+                per_pk = {pk: mm[pk] for pk in self.MANUAL_MGR_DEFAULTS if isinstance(mm.get(pk), dict)}
+            elif isinstance(mm, dict) and "enabled" in mm:
+                per_pk = {"XAUUSD": mm}
+            else:
                 old = (data.get("profiles") or {}).get("XAUUSD") or {}
-                if not isinstance(old, dict) or "manual_be" not in old:
-                    return
-                mm = {"enabled": old.get("manual_be"), "trigger_r": old.get("manual_be_trigger_r", "1.0"),
-                      "be_plus": old.get("be_plus_price", "0.2")}
-            self.manual_mgr_enabled_var.set(self._cfg_flag(mm, "enabled"))
-            self.manual_mgr_trigger_var.set(str(mm.get("trigger_r", "1.0")).strip() or "1.0")
-            self.manual_mgr_be_plus_var.set(str(mm.get("be_plus", "0.2")).strip() or "0.2")
+                if isinstance(old, dict) and "manual_be" in old:
+                    per_pk = {"XAUUSD": {"enabled": old.get("manual_be"),
+                                         "trigger_r": old.get("manual_be_trigger_r", "1.0"),
+                                         "be_plus": old.get("be_plus_price", "0.2")}}
+            for pk, saved in per_pk.items():
+                dflt = self.MANUAL_MGR_DEFAULTS[pk]
+                v = self.manual_mgr_vars[pk]
+                v["enabled"].set(self._cfg_flag(saved, "enabled"))
+                v["trigger_r"].set(str(saved.get("trigger_r", dflt["trigger_r"])).strip() or dflt["trigger_r"])
+                v["be_plus"].set(str(saved.get("be_plus", dflt["be_plus"])).strip() or dflt["be_plus"])
+            # Ghi nhận trạng thái vừa nạp để lần bấm sau chỉ ghi log mã thật sự đổi bật/tắt
+            self.__dict__.setdefault("_manual_mgr_last_on", {}).update(
+                {pk: bool(self.manual_mgr_vars[pk]["enabled"].get()) for pk in self.MANUAL_MGR_DEFAULTS})
         except Exception as e:
             self._write_file_log(f"[LỆNH TAY] Lỗi nạp cài đặt: {e}", is_error=True)
 
-    def _manual_mgr_cfg(self) -> tuple:
-        """(bật, mức kích hoạt R, giá BE+, lời nhắc lỗi). Ô gõ sai -> dùng mặc định và báo trên tab."""
+    def _manual_mgr_cfg(self, pk: str) -> tuple:
+        """(bật, mức kích hoạt R, giá BE+, lời nhắc lỗi) của 1 mã. Ô gõ sai -> dùng mặc định và báo trên tab."""
+        dflt = self.MANUAL_MGR_DEFAULTS[pk]
+        v = self.manual_mgr_vars[pk]
         errs = []
         try:
-            trig = float(str(self.manual_mgr_trigger_var.get()).strip().replace(",", "."))
+            trig = float(str(v["trigger_r"].get()).strip().replace(",", "."))
             if not trig > 0:
                 raise ValueError
         except (TypeError, ValueError):
-            trig = 1.0
-            errs.append("Mức kích hoạt phải lớn hơn 0, đang dùng 1.0")
+            trig = float(dflt["trigger_r"])
+            errs.append(f"Mức kích hoạt phải lớn hơn 0, đang dùng {trig:g}")
         try:
-            be_plus = float(str(self.manual_mgr_be_plus_var.get()).strip().replace(",", "."))
+            be_plus = float(str(v["be_plus"].get()).strip().replace(",", "."))
             if not be_plus >= 0:
                 raise ValueError
         except (TypeError, ValueError):
-            be_plus = 0.2
-            errs.append("Giá BE+ không được âm, đang dùng 0.2")
-        return bool(self.manual_mgr_enabled_var.get()), trig, be_plus, "; ".join(errs)
+            be_plus = float(dflt["be_plus"])
+            errs.append(f"Giá BE+ không được âm, đang dùng {be_plus:g}")
+        return bool(v["enabled"].get()), trig, be_plus, "; ".join(errs)
 
-    def _manual_mgr_symbol(self) -> str:
-        """Mã vàng của tab XAUUSD (lệnh tay chỉ xét mã này)."""
+    def _manual_mgr_symbol(self, pk: str) -> str:
+        """Mã của tab XAUUSD / BTCUSD (lệnh tay chỉ xét mã này)."""
         sym = ""
-        if self.active_profile_key == "XAUUSD" and hasattr(self, "symbol_var"):
+        if self.active_profile_key == pk and hasattr(self, "symbol_var"):
             sym = str(self.symbol_var.get()).strip()
-        return sym or str(self.profile_settings.get("XAUUSD", {}).get("symbol", "")).strip()
+        return sym or str(self.profile_settings.get(pk, {}).get("symbol", "")).strip()
 
     def _manual_tab_visible(self) -> bool:
         try:
@@ -12072,15 +12097,14 @@ class KronosDesktopApp:
     def _manual_be_step(self, symbol: str, trig: float, be_plus: float, act: bool = True):
         """Lệnh vào tay (Magic = 0, cùng symbol) CÓ SL: lãi đạt trig x 1R (1R = |Entry - SL đầu tiên thấy ở vùng lỗ)
         -> dời SL về Entry + be_plus (giữ TP). Mỗi lệnh chỉ dời 1 lần: SL đã ở Entry trở lên (bot dời hoặc người dùng tự dời)
-        thì không đụng lại. Không đóng lệnh, không nới SL. act=False (tab đang tắt): chỉ đọc để hiện bảng, không sửa lệnh.
-        Trả danh sách dòng (dict) cho bảng tab LỆNH TAY; None nếu đọc lệnh MT5 lỗi."""
+        thì không đụng lại. Không đóng lệnh, không nới SL. act=False (mã đang tắt): chỉ đọc để hiện bảng, không sửa lệnh.
+        Trạng thái nhớ RIÊNG từng symbol. Trả danh sách dòng (dict) cho bảng tab LỆNH TAY; None nếu đọc lệnh MT5 lỗi."""
         raw = self._positions_get_checked(symbol=symbol) if symbol else []
         if raw is None:
             return None
         manual = [p for p in raw if getattr(p, "magic", None) == 0]
-        r_map = self.__dict__.setdefault("_manual_be_r", {})
-        done = self.__dict__.setdefault("_manual_be_done", set())
-        moved = self.__dict__.setdefault("_manual_be_moved", set())
+        st = self.__dict__.setdefault("_manual_be_state", {}).setdefault(symbol, {"r": {}, "done": set(), "moved": set()})
+        r_map, done, moved = st["r"], st["done"], st["moved"]
         open_t = {p.ticket for p in manual}
         for t in [t for t in r_map if t not in open_t]:
             r_map.pop(t, None)
@@ -12122,7 +12146,7 @@ class KronosDesktopApp:
                 status = f"Đủ {trig:g}R, chờ giá cách mức BE+ đủ xa"
             else:
                 side = "BUY" if is_buy else "SELL"
-                log_m = (f"[Lệnh tay {cur_r:.2f}R] Dời SL lệnh tay {side} #{p.ticket} về Entry+{be_plus:g} "
+                log_m = (f"[Lệnh tay {symbol} {cur_r:.2f}R] Dời SL lệnh tay {side} #{p.ticket} về Entry+{be_plus:g} "
                          f"({target:.{digits}f}), 1R = {one_r:g} giá")
                 moved.add(p.ticket)
                 status = f"Đang dời SL về {target:.{digits}f}"
@@ -12131,7 +12155,8 @@ class KronosDesktopApp:
                 elif self._modify_position_sltp(p, target, p.tp):
                     done.add(p.ticket)
                     self.log(log_m)
-            rows.append({"ticket": p.ticket, "time": int(getattr(p, "time", 0) or 0), "type": "BUY" if is_buy else "SELL",
+            rows.append({"ticket": p.ticket, "symbol": symbol, "time": int(getattr(p, "time", 0) or 0),
+                         "type": "BUY" if is_buy else "SELL",
                          "volume": float(getattr(p, "volume", 0.0) or 0.0), "price_open": p.price_open,
                          "price_current": p.price_current, "sl": sl, "tp": float(getattr(p, "tp", 0.0) or 0.0),
                          "profit": float(getattr(p, "profit", 0.0) or 0.0), "one_r": one_r, "cur_r": cur_r,
@@ -12139,18 +12164,37 @@ class KronosDesktopApp:
         return rows
 
     def _manual_mgr_tick(self):
-        """Mỗi giây từ _realtime_tick_loop (luồng giao diện). Tab đang tắt và không mở xem -> không làm gì."""
+        """Mỗi giây từ _realtime_tick_loop (luồng giao diện). Mã đang tắt và không mở xem tab -> không đọc MT5 cho mã đó."""
         try:
-            if not hasattr(self, "manual_mgr_enabled_var"):
+            if not hasattr(self, "manual_mgr_vars"):
                 return
-            enabled, trig, be_plus, err = self._manual_mgr_cfg()
             visible = self._manual_tab_visible()
-            if not enabled and not visible:
-                return
-            symbol = self._manual_mgr_symbol()
-            rows = self._manual_be_step(symbol, trig, be_plus, act=enabled)
+            all_rows, parts, errs, any_on, read_err = [], [], [], False, False
+            done_syms = set()
+            for pk in self.MANUAL_MGR_DEFAULTS:
+                enabled, trig, be_plus, err = self._manual_mgr_cfg(pk)
+                name = self.MANUAL_MGR_NAMES.get(pk, pk)
+                symbol = self._manual_mgr_symbol(pk)
+                any_on = any_on or enabled
+                parts.append(f"{name} {symbol or '---'}: " + (f"BẬT, lãi {trig:g}R dời SL về Entry+{be_plus:g}" if enabled else "TẮT"))
+                if err:
+                    errs.append(f"{name}: {err}")
+                if (not enabled and not visible) or not symbol or symbol in done_syms:
+                    continue
+                done_syms.add(symbol)
+                rows = self._manual_be_step(symbol, trig, be_plus, act=enabled)
+                if rows is None:
+                    read_err = True
+                else:
+                    all_rows.extend(rows)
             if visible:
-                self._manual_tab_render(symbol, rows, enabled, trig, be_plus, err)
+                head = " | ".join(parts)
+                head += (" | Không đọc được lệnh từ MT5, thử lại sau 1 giây" if read_err
+                         else f" | {len(all_rows)} lệnh tay đang mở")
+                if errs:
+                    head += " | " + "; ".join(errs)
+                fg = "#f59e0b" if errs else (GREEN_UP if any_on else "#94a3b8")
+                self._manual_tab_render(None if read_err and not all_rows else all_rows, head, fg)
         except Exception as e:
             now_m = time.monotonic()
             if now_m - self.__dict__.get("_manual_be_err_ts", -1e9) >= 60.0:
@@ -12162,49 +12206,56 @@ class KronosDesktopApp:
         if self._loading_settings:
             return
         self.save_user_settings()
-        on = bool(self.manual_mgr_enabled_var.get())
-        if getattr(self, "_manual_mgr_last_on", None) != on:
-            self._manual_mgr_last_on = on
-            _, trig, be_plus, _ = self._manual_mgr_cfg()
-            self.log(f"[Lệnh tay] {'ĐÃ BẬT' if on else 'ĐÃ TẮT'} quản lý lệnh vào tay"
-                     + (f" (lãi {trig:g}R thì dời SL về Entry+{be_plus:g})" if on else ""))
+        last = self.__dict__.setdefault("_manual_mgr_last_on", {})
+        for pk in self.MANUAL_MGR_DEFAULTS:
+            on, trig, be_plus, _ = self._manual_mgr_cfg(pk)
+            if last.get(pk) is not None and last.get(pk) != on:
+                name = self.MANUAL_MGR_NAMES.get(pk, pk)
+                self.log(f"[Lệnh tay] {'ĐÃ BẬT' if on else 'ĐÃ TẮT'} quản lý lệnh vào tay {name}"
+                         + (f" (lãi {trig:g}R thì dời SL về Entry+{be_plus:g})" if on else ""))
+            last[pk] = on
         self._manual_mgr_tick()
 
     def _build_manual_tab_ui(self, tab: tk.Frame):
-        """Tab LỆNH TAY: ô bật/tắt riêng, 2 ô số, dòng trạng thái và bảng lệnh vào tay đang mở."""
-        top = tk.Frame(tab, bg=PANEL_BG, pady=4, padx=6)
-        top.pack(fill=tk.X)
-        tk.Checkbutton(
-            top, text="BẬT quản lý lệnh vào tay (tự dời SL về BE+)", variable=self.manual_mgr_enabled_var,
-            bg=PANEL_BG, fg=GOLD_ACCENT, selectcolor=BG_DARK, activebackground=PANEL_BG,
-            font=("Segoe UI", 9, "bold"), command=self._manual_mgr_on_change
-        ).pack(side=tk.LEFT)
-        self._create_help_badge(top, "manual_be")
-        for lbl_txt, var, hkey in (("Mức kích hoạt (R):", self.manual_mgr_trigger_var, "manual_be_trigger_r"),
-                                   ("Giá BE+ (Giá):", self.manual_mgr_be_plus_var, "manual_be_plus")):
-            tk.Label(top, text=lbl_txt, bg=PANEL_BG, fg=TEXT_MAIN, font=("Segoe UI", 8)).pack(side=tk.LEFT, padx=(16, 2))
-            ent = tk.Entry(top, textvariable=var, bg="#10141d", fg=TEXT_MAIN, insertbackground=TEXT_MAIN,
-                           relief=tk.FLAT, font=("Consolas", 9), width=6, justify="center")
-            ent.pack(side=tk.LEFT)
-            ent.bind("<FocusOut>", self._manual_mgr_on_change)
-            ent.bind("<Return>", self._manual_mgr_on_change)
-            self._create_help_badge(top, hkey)
+        """Tab LỆNH TAY: mỗi mã (Vàng, BTC) 1 dòng: ô bật/tắt riêng + 2 ô số; dòng trạng thái; bảng lệnh vào tay đang mở."""
+        last = self.__dict__.setdefault("_manual_mgr_last_on", {})
+        for pk in self.MANUAL_MGR_DEFAULTS:
+            v = self.manual_mgr_vars[pk]
+            last[pk] = bool(v["enabled"].get())
+            row = tk.Frame(tab, bg=PANEL_BG, pady=2, padx=6)
+            row.pack(fill=tk.X)
+            tk.Checkbutton(
+                row, text=f"BẬT quản lý lệnh vào tay {self.MANUAL_MGR_NAMES.get(pk, pk)}", variable=v["enabled"],
+                bg=PANEL_BG, fg=GOLD_ACCENT, selectcolor=BG_DARK, activebackground=PANEL_BG,
+                font=("Segoe UI", 9, "bold"), width=30, anchor="w", command=self._manual_mgr_on_change
+            ).pack(side=tk.LEFT)
+            self._create_help_badge(row, "manual_be")
+            for lbl_txt, key, hkey in (("Mức kích hoạt (R):", "trigger_r", "manual_be_trigger_r"),
+                                       ("Giá BE+ (Giá):", "be_plus", "manual_be_plus")):
+                tk.Label(row, text=lbl_txt, bg=PANEL_BG, fg=TEXT_MAIN, font=("Segoe UI", 8)).pack(side=tk.LEFT, padx=(16, 2))
+                ent = tk.Entry(row, textvariable=v[key], bg="#10141d", fg=TEXT_MAIN, insertbackground=TEXT_MAIN,
+                               relief=tk.FLAT, font=("Consolas", 9), width=7, justify="center")
+                ent.pack(side=tk.LEFT)
+                ent.bind("<FocusOut>", self._manual_mgr_on_change)
+                ent.bind("<Return>", self._manual_mgr_on_change)
+                self._create_help_badge(row, hkey)
         self.manual_status_lbl = tk.Label(tab, text="", bg=PANEL_BG, fg="#94a3b8", font=("Segoe UI", 8, "bold"),
                                           anchor="w", padx=8)
         self.manual_status_lbl.pack(fill=tk.X)
-        tk.Label(tab, text=("Chỉ xét lệnh bạn tự vào trên MT5/điện thoại (Magic = 0) của mã vàng, có đặt SL. 1R = khoảng cách "
-                            "giá vào tới SL ban đầu. Lãi đạt mức kích hoạt thì bot dời SL về Entry + BE+ đúng 1 lần; "
-                            "không đóng lệnh, không sửa TP. Chạy cả khi bot đang dừng, chỉ cần app mở và kết nối MT5."),
+        tk.Label(tab, text=("Chỉ xét lệnh bạn tự vào trên MT5/điện thoại (Magic = 0) của mã tab XAUUSD và mã tab BTCUSD, "
+                            "có đặt SL; bật/tắt riêng từng mã. 1R = khoảng cách giá vào tới SL ban đầu. Lãi đạt mức kích hoạt "
+                            "thì bot dời SL về Entry + BE+ đúng 1 lần; không đóng lệnh, không sửa TP. Chạy cả khi bot đang dừng, "
+                            "chỉ cần app mở và kết nối MT5."),
                  bg=PANEL_BG, fg="#64748b", font=("Segoe UI", 8), anchor="w", justify="left", padx=8,
                  wraplength=1100).pack(fill=tk.X)
         box = tk.Frame(tab, bg=PANEL_BG)
         box.pack(fill=tk.BOTH, expand=True, padx=6, pady=(2, 6))
-        cols = ("ticket", "time", "type", "volume", "open_price", "current_price", "sl", "tp", "profit", "r", "status")
-        heads = {"ticket": "Ticket", "time": "Giờ vào", "type": "Loại", "volume": "Lot", "open_price": "Giá vào",
-                 "current_price": "Giá hiện tại", "sl": "SL", "tp": "TP", "profit": "Lãi / Lỗ (USD)", "r": "R hiện tại",
-                 "status": "Trạng thái"}
-        widths = {"ticket": 85, "time": 75, "type": 45, "volume": 45, "open_price": 80, "current_price": 85, "sl": 75,
-                  "tp": 75, "profit": 90, "r": 110}
+        cols = ("ticket", "symbol", "time", "type", "volume", "open_price", "current_price", "sl", "tp", "profit", "r", "status")
+        heads = {"ticket": "Ticket", "symbol": "Mã", "time": "Giờ vào", "type": "Loại", "volume": "Lot",
+                 "open_price": "Giá vào", "current_price": "Giá hiện tại", "sl": "SL", "tp": "TP",
+                 "profit": "Lãi / Lỗ (USD)", "r": "R hiện tại", "status": "Trạng thái"}
+        widths = {"ticket": 85, "symbol": 75, "time": 75, "type": 45, "volume": 45, "open_price": 80, "current_price": 85,
+                  "sl": 75, "tp": 75, "profit": 90, "r": 120}
         tree = ttk.Treeview(box, columns=cols, show="headings", height=5)
         sb = ttk.Scrollbar(box, orient="vertical", command=tree.yview)
         tree.configure(yscrollcommand=sb.set)
@@ -12219,23 +12270,15 @@ class KronosDesktopApp:
         tree.tag_configure("profit_pos", foreground=GREEN_UP)
         tree.tag_configure("profit_neg", foreground=RED_DOWN)
         self.manual_tree = tree
-        self._manual_tab_render("", [], False, 1.0, 0.2, "")
+        self._manual_tab_render([], "Đang chờ kết nối MT5...", "#94a3b8")
 
-    def _manual_tab_render(self, symbol: str, rows, enabled: bool, trig: float, be_plus: float, err: str):
-        """Vẽ bảng + dòng trạng thái tab LỆNH TAY (luồng giao diện)."""
+    def _manual_tab_render(self, rows, head: str, fg: str):
+        """Vẽ bảng + dòng trạng thái tab LỆNH TAY (luồng giao diện). rows=None: giữ bảng cũ (đọc MT5 lỗi)."""
         tree = getattr(self, "manual_tree", None)
         if tree is None or not tree.winfo_exists():
             return
-        state = "ĐANG BẬT" if enabled else "ĐANG TẮT"
-        head = f"{state} | Mã: {symbol or '---'} | Lãi {trig:g}R thì dời SL về Entry+{be_plus:g}"
-        if rows is None:
-            head += " | Không đọc được lệnh từ MT5, thử lại sau 1 giây"
-        else:
-            head += f" | {len(rows)} lệnh tay đang mở"
-        if err:
-            head += f" | {err}"
         try:
-            self.manual_status_lbl.config(text=head, fg=("#f59e0b" if err else (GREEN_UP if enabled else "#94a3b8")))
+            self.manual_status_lbl.config(text=head, fg=fg)
         except Exception:
             pass
         if rows is None:
@@ -12246,13 +12289,10 @@ class KronosDesktopApp:
             seen.add(iid)
             dg = r.get("digits", 2)
             t_txt = datetime.fromtimestamp(r["time"]).strftime("%H:%M:%S") if r["time"] > 0 else "---"
-            if r["cur_r"] is not None:
-                r_txt = f"{r['cur_r']:+.2f}R (1R={r['one_r']:g})"
-            else:
-                r_txt = "---"
-            vals = (iid, t_txt, r["type"], f"{r['volume']:.2f}", f"{r['price_open']:.{dg}f}", f"{r['price_current']:.{dg}f}",
-                    f"{r['sl']:.{dg}f}" if r["sl"] > 0 else "---", f"{r['tp']:.{dg}f}" if r["tp"] > 0 else "---",
-                    f"{r['profit']:+.2f} $", r_txt, r["status"])
+            r_txt = f"{r['cur_r']:+.2f}R (1R={r['one_r']:g})" if r["cur_r"] is not None else "---"
+            vals = (iid, r.get("symbol", ""), t_txt, r["type"], f"{r['volume']:.2f}", f"{r['price_open']:.{dg}f}",
+                    f"{r['price_current']:.{dg}f}", f"{r['sl']:.{dg}f}" if r["sl"] > 0 else "---",
+                    f"{r['tp']:.{dg}f}" if r["tp"] > 0 else "---", f"{r['profit']:+.2f} $", r_txt, r["status"])
             tag = ("profit_pos" if r["profit"] >= 0 else "profit_neg",)
             if tree.exists(iid):
                 tree.item(iid, values=vals, tags=tag)
