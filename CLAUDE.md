@@ -31,7 +31,7 @@ Magic riêng lấy bằng `self._get_profile_magic_number(pk)`.
   Treo >= 15 giây: `_ui_freeze_watchdog_loop` ghi ngăn xếp mọi luồng vào `app_error.log` (dòng `[UI_WATCHDOG]`).
 - Không dùng `mt5.positions_get()` không có symbol; không lọc lệnh chỉ theo symbol. Dùng `_get_bot_positions` hoặc `_positions_get_checked`
   (kết quả None kèm `last_error()[0] == 1` nghĩa là danh sách rỗng, không phải lỗi; `_get_bot_positions` trả [] cả khi lỗi đọc).
-- Luôn lọc theo Magic Number của profile; với deals tra magic của position gốc qua `_resolve_position_magic`. Không đụng lệnh tay (magic khác).
+- Luôn lọc theo Magic Number của profile; với deals tra magic của position gốc qua `_resolve_position_magic`. Không đụng lệnh tay (magic khác); ngoại lệ duy nhất: `manual_be` (bật thì chỉ dời SL lệnh Magic = 0 về BE+, `_manual_be_step`).
 - Không retry lệnh MỞ MỚI khi gặp TIMEOUT/CONNECTION/None: kiểm tra lại positions để chống mở đúp lệnh.
 - `d.time` / `pos.time` / `tick.time` của MT5 là giờ SERVER, không phải UTC; log bot ghi giờ VN (UTC+7). Cẩn thận khi so với `time.time()`.
 - Bot thật giữ giới hạn luồng PyTorch `min(4, cpu//2)` (máy từng bị Kernel-Power 41). Chỉ công cụ backtest được ghi đè (`--threads`).
@@ -70,9 +70,10 @@ Magic riêng lấy bằng `self._get_profile_magic_number(pk)`.
 | `min_entry_spacing` (> 0) | `halve_spacing_with_sl` |
 | `recovery_close` (Gỡ vốn) | `recovery_mode` |
 | `ai_selfcheck_n` (> 0) | `ai_selfcheck_candles`, `ai_selfcheck_min_pct` |
+| `manual_be` (Lệnh vào tay dời BE+) | `manual_be_trigger_r` |
 `be_plus_price` dùng chung cho BE, giữ lệnh, đảo chiều nên không là con của mục nào.
 
-**Thông số mới gần đây** (mặc định, Mục): `ai_selfcheck_n` (0 = tắt, 3; người dùng duyệt 24/11: tự chấm AI, mỗi tín hiệu BUY/SELL chấm sau `ai_selfcheck_candles`=3 nến khung AI, N kết quả gần nhất (bỏ cũ > 3 giờ) đúng < `ai_selfcheck_min_pct`=50% -> chặn vào lệnh mới trong `_run_analysis_worker`; module thuần `trading_modules/ai_selfcheck.py`, điểm lưu `ai_selfcheck_state.json` chỉ khi app thật (`_ai_selfcheck_persist`). Đối chiếu lệnh thật máy 2 18-23/11: lệnh bị chặn KHÔNG xấu hơn lệnh được vào -> chưa khuyên bật), `ai_temperature` (0 = tự động, 4: > 0 thay T tự tính của Kronos qua `_apply_ai_temperature` ở live + Backtest cũ, Top-P vẫn tự động; người dùng yêu cầu 21/11), `halve_spacing_with_sl` (BẬT theo người dùng chọn 20/11, 2: lần phân tích bị siết 1/2 Max SL do RR < 2R
+**Thông số mới gần đây** (mặc định, Mục): `manual_be` (tắt, 3; người dùng yêu cầu 29/11, v1.3.53: lệnh vào tay Magic = 0 CÓ SL, lãi >= `manual_be_trigger_r`=1.0 x 1R (1R = Entry tới SL đầu tiên thấy) -> dời SL về Entry + `be_plus_price` đúng 1 lần, không SL thì bỏ qua; replay không có lệnh tay nên không ảnh hưởng), `ai_selfcheck_n` (0 = tắt, 3; người dùng duyệt 24/11: tự chấm AI, mỗi tín hiệu BUY/SELL chấm sau `ai_selfcheck_candles`=3 nến khung AI, N kết quả gần nhất (bỏ cũ > 3 giờ) đúng < `ai_selfcheck_min_pct`=50% -> chặn vào lệnh mới trong `_run_analysis_worker`; module thuần `trading_modules/ai_selfcheck.py`, điểm lưu `ai_selfcheck_state.json` chỉ khi app thật (`_ai_selfcheck_persist`). Đối chiếu lệnh thật máy 2 18-23/11: lệnh bị chặn KHÔNG xấu hơn lệnh được vào -> chưa khuyên bật), `ai_temperature` (0 = tự động, 4: > 0 thay T tự tính của Kronos qua `_apply_ai_temperature` ở live + Backtest cũ, Top-P vẫn tự động; người dùng yêu cầu 21/11), `halve_spacing_with_sl` (BẬT theo người dùng chọn 20/11, 2: lần phân tích bị siết 1/2 Max SL do RR < 2R
 thì khoảng cách nhồi tối thiểu cũng /2; nơi gọi truyền `sl_halved` vào `execute_mt5_order`), `min_real_rr` (0 = tắt, 2: RR thật tối thiểu đo theo SL THẬT = SL AI + Giá an toàn, chặn trong `execute_mt5_order`; thêm 20/11 vì BTC Giá an toàn 150 + TP AI cho lệnh TP < SL), `debug_trace` (tắt, 4: ghi `logs/trace/trace_*.jsonl`), `recovery_close` (tắt, 3 nhóm giới hạn ngày: gỡ vốn; con `recovery_mode` mặc định "Dời SL khóa lãi rồi gồng tiếp" (23/11): dời SL khóa lỗ ròng ngày + đệm `be_plus_price` khi SL cách giá >= `min_stop_dist`, lệnh thành đã-BE; "Đóng lệnh ngay" = cách cũ),
 `structure_direction` (tắt, 2: hướng theo đỉnh/đáy, replay kém, chưa khuyên bật), `fast_sl_same_dir` (tắt, 3: SL nhanh chỉ nghỉ chiều vừa thua), `allow_opposite_entry` (tắt, 2: vẫn vào lệnh ngược chiều khi lệnh cũ đang âm), `stack_half_be` (tắt, 3: n lệnh cùng chiều chưa BE tăng lên n>=2 -> n//2 lệnh giá xấu nhất vào `pending_be_exit_tickets` chờ Entry+BE+ thoát), `trend_filter` + `structure_conflict_mode` ĐÃ ẨN khỏi giao diện (18/11, người dùng không dùng): trend_filter mặc định tắt và bị đặt tắt mỗi lần nạp cấu hình; code lọc còn giữ, thử bằng `--set trend_filter=True`, `max_hold_mins` mặc định 15,
 `max_hold_action` mặc định "Dời SL về BE+ (nếu lãi) & Dời TP về hòa (nếu lỗ)".
@@ -90,7 +91,7 @@ thêm nơi đóng lệnh mới thì truyền `reason` cho `_close_single_pos` v�
 - Sau mỗi thay đổi: `python -m py_compile mt5_scalping_bot.py` rồi chạy toàn bộ test.
 
 ## Cách chạy
-- Test: `python -m unittest discover -s tests` (hiện **375 test**, toàn bộ mock).
+- Test: `python -m unittest discover -s tests` (hiện **524 test**, toàn bộ mock).
 - Backtest (chỉ đọc dữ liệu MT5, mọi lệnh gửi bị chặn): `python tools/run_backtest.py --profile XAUUSD --symbol XAUUSDm --start 2026-11-03 --end 2026-11-07 --threads 6`
   (cờ: `--precision S1`, `--no-ai`, `--seed`, `--trend-filter on|off`, `--structure-conflict-mode neutral|analysis|scalp`; `--threads` tối đa = số lõi vật lý).
   Mặc định chế độ nến. Đừng tối ưu tham số theo số backtest.
