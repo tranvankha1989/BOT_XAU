@@ -350,7 +350,7 @@ PARAM_HELP_GUIDE = {
     },
     "manual_be": {
         "title": "Quản lý lệnh vào tay: tự dời SL về BE+",
-        "what_is_it": "Bật/tắt RIÊNG từng mã (Vàng, BTC), không phụ thuộc bot đang chạy hay dừng (chỉ cần app mở và kết nối MT5). Bot theo dõi lệnh bạn tự vào bằng tay trên MT5 (máy tính hoặc điện thoại, Magic = 0) của mã đặt ở tab XAUUSD (Vàng) và tab BTCUSD (BTC). Khi lệnh tay đã lãi đạt 'Mức kích hoạt' (mặc định 1R), bot dời SL về Entry + 'Giá BE+'.\n- 1R = khoảng cách từ giá vào tới SL đầu tiên bot thấy trên lệnh (SL còn ở vùng lỗ).\n- Lệnh tay KHÔNG đặt SL: ô 'SL tự đặt' > 0 thì bot đặt SL cách giá vào đúng số giá đó (1R = số giá này); = 0 thì bot bỏ qua lệnh.\n- Mỗi lệnh bot chỉ dời SL 1 lần; sau đó bạn tự sửa SL thế nào bot cũng không đụng lại.\n- Bot không đóng lệnh tay, không sửa TP, không nới SL ra xa. Lệnh của bot và lệnh của EA khác (Magic khác 0) không bị ảnh hưởng.",
+        "what_is_it": "Bật/tắt RIÊNG từng mã (Vàng, BTC), không phụ thuộc bot đang chạy hay dừng (chỉ cần app mở và kết nối MT5). Bot theo dõi lệnh bạn tự vào bằng tay trên MT5 (máy tính hoặc điện thoại, Magic = 0) của mã đặt ở tab XAUUSD (Vàng) và tab BTCUSD (BTC). Khi lệnh tay đã lãi đạt 'Mức kích hoạt' (mặc định 1R), bot dời SL về Entry + 'Giá BE+'.\n- 1R = khoảng cách từ giá vào tới SL đầu tiên bot thấy trên lệnh (SL còn ở vùng lỗ).\n- Lệnh tay KHÔNG đặt SL: ô 'SL tự đặt' > 0 thì bot đặt SL sao cho chạm SL lỗ đúng số USD đó theo lot của lệnh; = 0 thì bot bỏ qua lệnh.\n- Ô 'Chốt lời' > 0: lệnh nào lãi từ số USD đó trở lên thì bot đóng lệnh đó.\n- Mỗi lệnh bot chỉ dời SL 1 lần; sau đó bạn tự sửa SL thế nào bot cũng không đụng lại.\n- Ngoài 'Chốt lời', bot không đóng lệnh tay; không sửa TP, không nới SL ra xa. Lệnh của bot và lệnh của EA khác (Magic khác 0) không bị ảnh hưởng.",
         "how_to_set": "- TẮT (Mặc định).\n- BẬT khi bạn có vào lệnh tay và muốn bot giữ hòa vốn giúp."
     },
     "manual_be_trigger_r": {
@@ -364,9 +364,14 @@ PARAM_HELP_GUIDE = {
         "how_to_set": "- Vàng: 0.2 (Mặc định). BTC: 5 (Mặc định).\n- Mỗi mã đặt riêng vì 1 giá vàng khác hẳn 1 giá BTC.\n- 0 = dời SL về đúng Entry. Không được âm."
     },
     "manual_auto_sl": {
-        "title": "SL tự đặt cho lệnh tay chưa có SL (Giá)",
-        "what_is_it": "Lệnh tay vào mà CHƯA đặt SL thì bot tự đặt SL cách giá vào đúng số giá này: BUY đặt SL thấp hơn giá vào, SELL đặt SL cao hơn giá vào. VD vàng 10: BUY vào 3800 thì SL = 3790. TP giữ nguyên.\n- Sau khi đặt, 1R của lệnh = số giá này, nên phần tự dời SL về BE+ chạy tiếp như lệnh có SL.\n- Mỗi lệnh bot chỉ đặt 1 lần; bạn tự xóa SL đó thì bot không đặt lại.\n- Giá đã đi ngược quá số giá này (SL sẽ nằm sai phía) thì bot KHÔNG đặt và ghi nhật ký nhắc bạn tự đặt SL.",
-        "how_to_set": "- 0 = Tắt (Mặc định): lệnh tay không có SL bot bỏ qua.\n- Ví dụ: Vàng 10, BTC 200. Không được âm."
+        "title": "SL tự đặt cho lệnh tay chưa có SL (USD)",
+        "what_is_it": "Lệnh tay vào mà CHƯA đặt SL thì bot tự đặt SL sao cho nếu chạm SL thì lệnh lỗ đúng số USD này, tính theo lot của lệnh: BUY đặt SL thấp hơn giá vào, SELL đặt SL cao hơn giá vào. VD vàng 0.01 lot, ô = 10 USD: BUY vào 3800 thì SL = 3790; lệnh 0.1 lot thì SL = 3799. TP giữ nguyên.\n- Sau khi đặt, 1R của lệnh = khoảng giá tới SL này, nên phần tự dời SL về BE+ chạy tiếp như lệnh có SL.\n- Mỗi lệnh bot chỉ đặt 1 lần; bạn tự xóa SL đó thì bot không đặt lại.\n- Lệnh đã lỗ quá số USD này (SL sẽ nằm sai phía) thì bot KHÔNG đặt và ghi nhật ký nhắc bạn tự đặt SL.\n- Số lỗ thật có thể lệch vài cent do trượt giá, chưa tính phí/qua đêm.",
+        "how_to_set": "- 0 = Tắt (Mặc định): lệnh tay không có SL bot bỏ qua.\n- Ví dụ: 10 = mỗi lệnh lỗ tối đa khoảng 10 USD. Không được âm.\n- Bản 1.3.56 ô này tính theo GIÁ; từ bản này tính theo USD nên số cũ không chép sang, cần gõ lại."
+    },
+    "manual_tp_usd": {
+        "title": "Chốt lời lệnh tay theo USD",
+        "what_is_it": "Lệnh tay nào đang lãi (cột Lợi nhuận trên MT5) từ số USD này trở lên thì bot đóng lệnh đó ngay. Tính RIÊNG từng lệnh, không cộng dồn các lệnh. VD ô = 10: lệnh lãi 10.05 USD thì bot đóng.\n- Chỉ chạy khi ô BẬT quản lý lệnh tay của mã đó đang tích.\n- Lệnh đóng bằng giá thị trường nên số lãi thật có thể lệch vài cent so với lúc bot thấy.",
+        "how_to_set": "- 0 = Tắt (Mặc định).\n- Ví dụ: 10 = lãi 10 USD là chốt. Không được âm."
     },
     "structure_direction": {
         "title": "Hướng vào lệnh theo cấu trúc đỉnh/đáy (Thử nghiệm)",
@@ -1355,7 +1360,8 @@ class KronosDesktopApp:
         # Tab LỆNH TAY: cài đặt RIÊNG từng mã Vàng/BTC (không thuộc hồ sơ tab), lưu khóa "manual_mgr" trong user_settings.json
         self.manual_mgr_vars = {
             pk: {"enabled": tk.BooleanVar(value=False), "trigger_r": tk.StringVar(value=d["trigger_r"]),
-                 "be_plus": tk.StringVar(value=d["be_plus"]), "auto_sl": tk.StringVar(value=d["auto_sl"])}
+                 "be_plus": tk.StringVar(value=d["be_plus"]), "sl_usd": tk.StringVar(value=d["sl_usd"]),
+                 "tp_usd": tk.StringVar(value=d["tp_usd"])}
             for pk, d in self.MANUAL_MGR_DEFAULTS.items()
         }
 
@@ -10371,7 +10377,7 @@ class KronosDesktopApp:
                     "kr_be": "GIÁ VỀ ENTRY - THOÁT (QUY TẮC 3)", "kr_gov": "GỠ VỐN",
                     "kr_revcut": "AI ĐẢO CHIỀU - CẮT LỖ CHỦ ĐỘNG", "kr_rev": "AI ĐẢO CHIỀU - CHỐT LÃI",
                     "kr_basket": "CHỐT LỜI CHÙM LỆNH", "kr_daily": "CHẠM GIỚI HẠN LÃI/LỖ NGÀY",
-                    "kr_manual": "ĐÓNG TAY", "kr_all": "ĐÓNG TẤT CẢ (TAY)",
+                    "kr_manual": "ĐÓNG TAY", "kr_all": "ĐÓNG TẤT CẢ (TAY)", "kr_mtp": "CHỐT LỜI LỆNH TAY (USD)",
                 }
                 for _k in sorted(_kr_reasons, key=len, reverse=True):
                     if _k in cmt:
@@ -12017,9 +12023,10 @@ class KronosDesktopApp:
     # user_settings.json, không xuất/nhập theo tab, không có trong Backtest (phát lại không có lệnh tay).
     # Chạy mỗi giây trong _realtime_tick_loop, kể cả khi bot đang dừng. Mã theo dõi = mã của tab XAUUSD / BTCUSD.
     MANUAL_MGR_DEFAULTS = {
-        "XAUUSD": {"enabled": False, "trigger_r": "1.0", "be_plus": "0.2", "auto_sl": "0"},
-        "BTCUSD": {"enabled": False, "trigger_r": "1.0", "be_plus": "5.0", "auto_sl": "0"},
+        "XAUUSD": {"enabled": False, "trigger_r": "1.0", "be_plus": "0.2", "sl_usd": "0", "tp_usd": "0"},
+        "BTCUSD": {"enabled": False, "trigger_r": "1.0", "be_plus": "5.0", "sl_usd": "0", "tp_usd": "0"},
     }
+    # 30/11: SL tự đặt đổi từ số giá ("auto_sl", v1.3.56) sang số USD ("sl_usd"); khóa cũ không chuyển (khác đơn vị).
     MANUAL_MGR_NAMES = {"XAUUSD": "Vàng", "BTCUSD": "BTC"}
 
     def _manual_mgr_settings_dict(self) -> dict:
@@ -12031,7 +12038,8 @@ class KronosDesktopApp:
                 out[pk] = {"enabled": bool(v["enabled"].get()),
                            "trigger_r": str(v["trigger_r"].get()).strip(),
                            "be_plus": str(v["be_plus"].get()).strip(),
-                           "auto_sl": str(v["auto_sl"].get()).strip()}
+                           "sl_usd": str(v["sl_usd"].get()).strip(),
+                           "tp_usd": str(v["tp_usd"].get()).strip()}
             except Exception:
                 out[pk] = dict(dflt)
         return out
@@ -12060,7 +12068,8 @@ class KronosDesktopApp:
                 v["enabled"].set(self._cfg_flag(saved, "enabled"))
                 v["trigger_r"].set(str(saved.get("trigger_r", dflt["trigger_r"])).strip() or dflt["trigger_r"])
                 v["be_plus"].set(str(saved.get("be_plus", dflt["be_plus"])).strip() or dflt["be_plus"])
-                v["auto_sl"].set(str(saved.get("auto_sl", dflt["auto_sl"])).strip() or dflt["auto_sl"])
+                for k in ("sl_usd", "tp_usd"):
+                    v[k].set(str(saved.get(k, dflt[k])).strip() or dflt[k])
             # Ghi nhận trạng thái vừa nạp để lần bấm sau chỉ ghi log mã thật sự đổi bật/tắt
             self.__dict__.setdefault("_manual_mgr_last_on", {}).update(
                 {pk: bool(self.manual_mgr_vars[pk]["enabled"].get()) for pk in self.MANUAL_MGR_DEFAULTS})
@@ -12068,8 +12077,8 @@ class KronosDesktopApp:
             self._write_file_log(f"[LỆNH TAY] Lỗi nạp cài đặt: {e}", is_error=True)
 
     def _manual_mgr_cfg(self, pk: str) -> tuple:
-        """(bật, mức kích hoạt R, giá BE+, SL tự đặt (giá, 0 = tắt), lời nhắc lỗi) của 1 mã.
-        Ô gõ sai -> dùng mặc định (SL tự đặt: tắt) và báo trên tab."""
+        """(bật, mức kích hoạt R, giá BE+, SL tự đặt (USD, 0 = tắt), chốt lời (USD, 0 = tắt), lời nhắc lỗi) của 1 mã.
+        Ô gõ sai -> dùng mặc định (SL tự đặt / chốt lời: tắt) và báo trên tab."""
         dflt = self.MANUAL_MGR_DEFAULTS[pk]
         v = self.manual_mgr_vars[pk]
         errs = []
@@ -12087,14 +12096,16 @@ class KronosDesktopApp:
         except (TypeError, ValueError):
             be_plus = float(dflt["be_plus"])
             errs.append(f"Giá BE+ không được âm, đang dùng {be_plus:g}")
-        try:
-            auto_sl = float(str(v["auto_sl"].get()).strip().replace(",", ".") or "0")
-            if not auto_sl >= 0:
-                raise ValueError
-        except (TypeError, ValueError):
-            auto_sl = 0.0
-            errs.append("SL tự đặt không được âm, đang TẮT")
-        return bool(v["enabled"].get()), trig, be_plus, auto_sl, "; ".join(errs)
+        usd = {}
+        for k, name in (("sl_usd", "SL tự đặt"), ("tp_usd", "Chốt lời")):
+            try:
+                usd[k] = float(str(v[k].get()).strip().replace(",", ".") or "0")
+                if not usd[k] >= 0:
+                    raise ValueError
+            except (TypeError, ValueError):
+                usd[k] = 0.0
+                errs.append(f"{name} (USD) không được âm, đang TẮT")
+        return bool(v["enabled"].get()), trig, be_plus, usd["sl_usd"], usd["tp_usd"], "; ".join(errs)
 
     def _manual_mgr_symbol(self, pk: str) -> str:
         """Mã của tab XAUUSD / BTCUSD (lệnh tay chỉ xét mã này)."""
@@ -12109,12 +12120,15 @@ class KronosDesktopApp:
         except Exception:
             return False
 
-    def _manual_be_step(self, symbol: str, trig: float, be_plus: float, act: bool = True, auto_sl: float = 0.0):
+    def _manual_be_step(self, symbol: str, trig: float, be_plus: float, act: bool = True, sl_usd: float = 0.0,
+                        tp_usd: float = 0.0):
         """Lệnh vào tay (Magic = 0, cùng symbol) CÓ SL: lãi đạt trig x 1R (1R = |Entry - SL đầu tiên thấy ở vùng lỗ)
         -> dời SL về Entry + be_plus (giữ TP). Mỗi lệnh chỉ dời 1 lần: SL đã ở Entry trở lên (bot dời hoặc người dùng tự dời)
         thì không đụng lại. Không đóng lệnh, không nới SL. act=False (mã đang tắt): chỉ đọc để hiện bảng, không sửa lệnh.
-        Lệnh CHƯA có SL và auto_sl > 0 (người dùng yêu cầu 29/11): đặt SL cách Entry đúng auto_sl giá (BUY dưới, SELL trên),
-        1 lần mỗi lệnh (người dùng bỏ SL đó thì không đặt lại); giá đã đi ngược quá mức đó thì không đặt, chỉ báo.
+        Lệnh CHƯA có SL và sl_usd > 0 (người dùng yêu cầu 29/11, đổi sang USD 30/11): đặt SL cách Entry sao cho chạm SL
+        lỗ đúng sl_usd USD theo lot của lệnh (BUY dưới, SELL trên), 1 lần mỗi lệnh (người dùng bỏ SL đó thì không đặt lại);
+        giá đã đi ngược quá mức đó thì không đặt, chỉ báo.
+        tp_usd > 0 (người dùng yêu cầu 30/11): lệnh nào lãi (cột Profit MT5) >= tp_usd USD thì bot đóng lệnh đó (KR_MTP).
         Trạng thái nhớ RIÊNG từng symbol. Trả danh sách dòng (dict) cho bảng tab LỆNH TAY; None nếu đọc lệnh MT5 lỗi."""
         raw = self._positions_get_checked(symbol=symbol) if symbol else []
         if raw is None:
@@ -12128,6 +12142,9 @@ class KronosDesktopApp:
             r_map.pop(t, None)
         for s_ in (done, moved, sl_req, sl_done, warned):
             s_.intersection_update(open_t)
+        tp_try_ = st.get("tp_try", {})
+        for t in [t for t in tp_try_ if t not in open_t]:
+            tp_try_.pop(t, None)
         if not manual:
             return []
         tols = self._get_symbol_tolerances(symbol)
@@ -12136,6 +12153,13 @@ class KronosDesktopApp:
         with self._mt5_lock:
             sym_info = mt5.symbol_info(symbol)
         digits = sym_info.digits if sym_info else 2
+        # USD lãi/lỗ khi giá đi 1 đơn vị giá với 1 lot (vàng Exness: 100 USD); 0 = không đọc được
+        try:
+            t_size = float(getattr(sym_info, "trade_tick_size", 0.0) or 0.0)
+            t_val = float(getattr(sym_info, "trade_tick_value_loss", 0.0) or 0.0) or float(getattr(sym_info, "trade_tick_value", 0.0) or 0.0)
+            usd_per_price_lot = (t_val / t_size) if t_size > 0 and t_val > 0 else 0.0
+        except (TypeError, ValueError):
+            usd_per_price_lot = 0.0
         is_ui_thread = (threading.current_thread() is threading.main_thread())
         rows = []
         for p in manual:
@@ -12152,23 +12176,42 @@ class KronosDesktopApp:
             if sl > 0 and p.ticket in sl_req:
                 sl_req.discard(p.ticket)
                 sl_done.add(p.ticket)  # sàn đã nhận SL bot tự đặt
-            if sl <= 0:
-                sl_target = round((p.price_open - auto_sl) if is_buy else (p.price_open + auto_sl), digits)
+            profit = float(getattr(p, "profit", 0.0) or 0.0)
+            vol = float(getattr(p, "volume", 0.0) or 0.0)
+            sl_dist = (sl_usd / (vol * usd_per_price_lot)) if (sl_usd > 0 and vol > 0 and usd_per_price_lot > 0) else 0.0
+            if act and tp_usd > 0 and profit >= tp_usd:
+                status = f"Lãi {profit:.2f} USD >= {tp_usd:g} USD -> đang chốt lời"
+                tp_try = st.setdefault("tp_try", {})
+                now_m = time.monotonic()
+                if now_m - tp_try.get(p.ticket, -1e9) >= 10.0:  # đóng lỗi (vd sàn từ chối) thì 10 giây sau mới thử lại
+                    tp_try[p.ticket] = now_m
+                    log_pre = f"[Lệnh tay {symbol}] Chốt lời lệnh tay {side} #{p.ticket} (lãi >= {tp_usd:g} USD): "
+                    if is_ui_thread:
+                        self._dispatch_pos_action_async(("MANUAL_TP", p.ticket), self._close_single_pos, p, "MTP",
+                                                        log_prefix=log_pre)
+                    else:
+                        ok, msg = self._close_single_pos(p, "MTP")
+                        if ok:
+                            self.log(f"{log_pre}{msg}")
+            elif sl <= 0:
+                sl_target = round((p.price_open - sl_dist) if is_buy else (p.price_open + sl_dist), digits)
                 if p.ticket in sl_done:
                     status = "Bạn đã bỏ SL bot đặt - bot không đặt lại"
                 elif not act:
                     status = "Không có SL - mã đang TẮT"
-                elif auto_sl <= 0:
+                elif sl_usd <= 0:
                     status = "Không có SL - bot bỏ qua (SL tự đặt = 0)"
+                elif sl_dist <= 0:
+                    status = "Không có SL - không đọc được giá trị lot từ MT5, chưa đặt được SL"
                 elif (is_buy and sl_target >= p.price_current - min_stop_d) or ((not is_buy) and sl_target <= p.price_current + min_stop_d):
-                    status = f"Không có SL, giá đã đi ngược quá {auto_sl:g} giá - không đặt được, hãy tự đặt SL"
+                    status = f"Không có SL, lệnh đã lỗ quá {sl_usd:g} USD - không đặt được, hãy tự đặt SL"
                     if p.ticket not in warned:
                         warned.add(p.ticket)
-                        self.log(f"[Lệnh tay {symbol}] Lệnh tay {side} #{p.ticket} chưa có SL nhưng giá đã đi ngược quá "
-                                 f"{auto_sl:g} giá -> bot KHÔNG đặt được SL tự động, hãy tự đặt SL")
+                        self.log(f"[Lệnh tay {symbol}] Lệnh tay {side} #{p.ticket} chưa có SL nhưng đã lỗ quá "
+                                 f"{sl_usd:g} USD -> bot KHÔNG đặt được SL tự động, hãy tự đặt SL")
                 else:
-                    log_m = (f"[Lệnh tay {symbol}] Lệnh tay {side} #{p.ticket} chưa có SL -> đặt SL cách Entry "
-                             f"{auto_sl:g} giá ({sl_target:.{digits}f})")
+                    log_m = (f"[Lệnh tay {symbol}] Lệnh tay {side} #{p.ticket} chưa có SL -> đặt SL lỗ {sl_usd:g} USD "
+                             f"(cách Entry {sl_dist:.{digits}f} giá, SL {sl_target:.{digits}f})")
                     sl_req.add(p.ticket)
                     status = f"Chưa có SL -> đang đặt SL {sl_target:.{digits}f}"
                     if is_ui_thread:
@@ -12214,19 +12257,20 @@ class KronosDesktopApp:
             all_rows, parts, errs, any_on, read_err = [], [], [], False, False
             done_syms = set()
             for pk in self.MANUAL_MGR_DEFAULTS:
-                enabled, trig, be_plus, auto_sl, err = self._manual_mgr_cfg(pk)
+                enabled, trig, be_plus, sl_usd, tp_usd, err = self._manual_mgr_cfg(pk)
                 name = self.MANUAL_MGR_NAMES.get(pk, pk)
                 symbol = self._manual_mgr_symbol(pk)
                 any_on = any_on or enabled
                 parts.append(f"{name} {symbol or '---'}: " + (
                     f"BẬT, lãi {trig:g}R dời SL về Entry+{be_plus:g}"
-                    + (f", chưa có SL thì đặt SL {auto_sl:g} giá" if auto_sl > 0 else "") if enabled else "TẮT"))
+                    + (f", chưa có SL thì đặt SL lỗ {sl_usd:g} USD" if sl_usd > 0 else "")
+                    + (f", lãi {tp_usd:g} USD thì chốt" if tp_usd > 0 else "") if enabled else "TẮT"))
                 if err:
                     errs.append(f"{name}: {err}")
                 if (not enabled and not visible) or not symbol or symbol in done_syms:
                     continue
                 done_syms.add(symbol)
-                rows = self._manual_be_step(symbol, trig, be_plus, act=enabled, auto_sl=auto_sl)
+                rows = self._manual_be_step(symbol, trig, be_plus, act=enabled, sl_usd=sl_usd, tp_usd=tp_usd)
                 if rows is None:
                     read_err = True
                 else:
@@ -12252,12 +12296,13 @@ class KronosDesktopApp:
         self.save_user_settings()
         last = self.__dict__.setdefault("_manual_mgr_last_on", {})
         for pk in self.MANUAL_MGR_DEFAULTS:
-            on, trig, be_plus, auto_sl, _ = self._manual_mgr_cfg(pk)
+            on, trig, be_plus, sl_usd, tp_usd, _ = self._manual_mgr_cfg(pk)
             if last.get(pk) is not None and last.get(pk) != on:
                 name = self.MANUAL_MGR_NAMES.get(pk, pk)
                 self.log(f"[Lệnh tay] {'ĐÃ BẬT' if on else 'ĐÃ TẮT'} quản lý lệnh vào tay {name}"
                          + (f" (lãi {trig:g}R thì dời SL về Entry+{be_plus:g}"
-                            + (f"; chưa có SL thì đặt SL {auto_sl:g} giá" if auto_sl > 0 else "") + ")" if on else ""))
+                            + (f"; chưa có SL thì đặt SL lỗ {sl_usd:g} USD" if sl_usd > 0 else "")
+                            + (f"; lãi {tp_usd:g} USD thì chốt" if tp_usd > 0 else "") + ")" if on else ""))
             last[pk] = on
         self._manual_mgr_tick()
 
@@ -12277,8 +12322,9 @@ class KronosDesktopApp:
             self._create_help_badge(row, "manual_be")
             for lbl_txt, key, hkey in (("Mức kích hoạt (R):", "trigger_r", "manual_be_trigger_r"),
                                        ("Giá BE+ (Giá):", "be_plus", "manual_be_plus"),
-                                       ("SL tự đặt nếu chưa có (Giá, 0=Tắt):", "auto_sl", "manual_auto_sl")):
-                tk.Label(row, text=lbl_txt, bg=PANEL_BG, fg=TEXT_MAIN, font=("Segoe UI", 8)).pack(side=tk.LEFT, padx=(16, 2))
+                                       ("SL tự đặt nếu chưa có (USD, 0=Tắt):", "sl_usd", "manual_auto_sl"),
+                                       ("Chốt lời (USD, 0=Tắt):", "tp_usd", "manual_tp_usd")):
+                tk.Label(row, text=lbl_txt, bg=PANEL_BG, fg=TEXT_MAIN, font=("Segoe UI", 8)).pack(side=tk.LEFT, padx=(10, 2))
                 ent = tk.Entry(row, textvariable=v[key], bg="#10141d", fg=TEXT_MAIN, insertbackground=TEXT_MAIN,
                                relief=tk.FLAT, font=("Consolas", 9), width=7, justify="center")
                 ent.pack(side=tk.LEFT)
@@ -12289,9 +12335,10 @@ class KronosDesktopApp:
                                           anchor="w", padx=8)
         self.manual_status_lbl.pack(fill=tk.X)
         tk.Label(tab, text=("Chỉ xét lệnh bạn tự vào trên MT5/điện thoại (Magic = 0) của mã tab XAUUSD và mã tab BTCUSD; "
-                            "bật/tắt riêng từng mã. Lệnh chưa có SL: ô 'SL tự đặt' > 0 thì bot đặt SL cách giá vào đúng số giá đó "
-                            "(= 0 thì bỏ qua lệnh). 1R = khoảng cách giá vào tới SL ban đầu. Lãi đạt mức kích hoạt "
-                            "thì bot dời SL về Entry + BE+ đúng 1 lần; không đóng lệnh, không sửa TP. Chạy cả khi bot đang dừng, "
+                            "bật/tắt riêng từng mã. Lệnh chưa có SL: ô 'SL tự đặt' > 0 thì bot đặt SL sao cho chạm SL lỗ đúng "
+                            "số USD đó theo lot của lệnh (= 0 thì bỏ qua lệnh). 1R = khoảng cách giá vào tới SL ban đầu. Lãi đạt "
+                            "mức kích hoạt thì bot dời SL về Entry + BE+ đúng 1 lần. Ô 'Chốt lời' > 0: lệnh nào lãi từ số USD "
+                            "đó trở lên thì bot đóng lệnh đó. Không sửa TP. Chạy cả khi bot đang dừng, "
                             "chỉ cần app mở và kết nối MT5."),
                  bg=PANEL_BG, fg="#64748b", font=("Segoe UI", 8), anchor="w", justify="left", padx=8,
                  wraplength=1100).pack(fill=tk.X)
