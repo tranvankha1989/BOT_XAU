@@ -14,7 +14,9 @@ sys.path.insert(0, ROOT)
 import mt5_scalping_bot as b  # noqa: E402
 
 FAKE_MT5 = SimpleNamespace(POSITION_TYPE_BUY=0, POSITION_TYPE_SELL=1,
-                           symbol_info=lambda s: SimpleNamespace(digits=2))
+                           symbol_info=lambda s: SimpleNamespace(
+                               digits=2, trade_tick_size=(0.01 if s.startswith("BTC") else 0.001),
+                               trade_tick_value=(0.01 if s.startswith("BTC") else 0.1)))
 BUY, SELL = 0, 1
 
 
@@ -36,9 +38,9 @@ def _pos(ticket, typ=BUY, price_open=3800.0, price_current=3803.0, sl=3797.0, tp
 
 def _vars(xau_on=True, btc_on=False):
     return {"XAUUSD": {"enabled": FakeVar(xau_on), "trigger_r": FakeVar("1.0"), "be_plus": FakeVar("0.2"),
-                       "auto_sl": FakeVar("0")},
+                       "sl_usd": FakeVar("0"), "tp_usd": FakeVar("0")},
             "BTCUSD": {"enabled": FakeVar(btc_on), "trigger_r": FakeVar("1.0"), "be_plus": FakeVar("5.0"),
-                       "auto_sl": FakeVar("0")}}
+                       "sl_usd": FakeVar("0"), "tp_usd": FakeVar("0")}}
 
 
 def _app(positions=None):
@@ -192,17 +194,21 @@ class TestManualBeStep(unittest.TestCase):
 class TestManualMgrSettings(unittest.TestCase):
     def test_doc_o_so_sai_dung_mac_dinh_tung_ma(self):
         app = _app()
-        self.assertEqual(app._manual_mgr_cfg("XAUUSD"), (True, 1.0, 0.2, 0.0, ""))
-        self.assertEqual(app._manual_mgr_cfg("BTCUSD"), (False, 1.0, 5.0, 0.0, ""))
+        self.assertEqual(app._manual_mgr_cfg("XAUUSD"), (True, 1.0, 0.2, 0.0, 0.0, ""))
+        self.assertEqual(app._manual_mgr_cfg("BTCUSD"), (False, 1.0, 5.0, 0.0, 0.0, ""))
         app.manual_mgr_vars["BTCUSD"]["trigger_r"].set("0")
         app.manual_mgr_vars["BTCUSD"]["be_plus"].set("-1")
-        app.manual_mgr_vars["BTCUSD"]["auto_sl"].set("-5")
-        on, trig, be_plus, auto_sl, err = app._manual_mgr_cfg("BTCUSD")
-        self.assertEqual((trig, be_plus, auto_sl), (1.0, 5.0, 0.0))
-        self.assertIn("SL tự đặt không được âm", err)
-        app.manual_mgr_vars["BTCUSD"]["auto_sl"].set("200")
+        app.manual_mgr_vars["BTCUSD"]["sl_usd"].set("-5")
+        app.manual_mgr_vars["BTCUSD"]["tp_usd"].set("x")
+        on, trig, be_plus, sl_usd, tp_usd, err = app._manual_mgr_cfg("BTCUSD")
+        self.assertEqual((trig, be_plus, sl_usd, tp_usd), (1.0, 5.0, 0.0, 0.0))
+        self.assertIn("SL tự đặt (USD) không được âm", err)
+        self.assertIn("Chốt lời (USD) không được âm", err)
+        app.manual_mgr_vars["BTCUSD"]["tp_usd"].set("10")
+        self.assertEqual(app._manual_mgr_cfg("BTCUSD")[4], 10.0)
+        app.manual_mgr_vars["BTCUSD"]["sl_usd"].set("200")
         self.assertEqual(app._manual_mgr_cfg("BTCUSD")[3], 200.0)
-        app.manual_mgr_vars["BTCUSD"]["auto_sl"].set("")
+        app.manual_mgr_vars["BTCUSD"]["sl_usd"].set("")
         self.assertEqual(app._manual_mgr_cfg("BTCUSD")[3], 0.0)
         self.assertIn("lớn hơn 0", err)
         self.assertIn("không được âm", err)
@@ -211,19 +217,20 @@ class TestManualMgrSettings(unittest.TestCase):
 
     def test_mac_dinh(self):
         d = b.KronosDesktopApp.MANUAL_MGR_DEFAULTS
-        self.assertEqual(d["XAUUSD"], {"enabled": False, "trigger_r": "1.0", "be_plus": "0.2", "auto_sl": "0"})
-        self.assertEqual(d["BTCUSD"], {"enabled": False, "trigger_r": "1.0", "be_plus": "5.0", "auto_sl": "0"})
+        self.assertEqual(d["XAUUSD"], {"enabled": False, "trigger_r": "1.0", "be_plus": "0.2", "sl_usd": "0", "tp_usd": "0"})
+        self.assertEqual(d["BTCUSD"], {"enabled": False, "trigger_r": "1.0", "be_plus": "5.0", "sl_usd": "0", "tp_usd": "0"})
 
     def test_luu_va_nap_lai(self):
         app = _app()
         app.manual_mgr_vars["XAUUSD"]["trigger_r"].set("0.8")
         app.manual_mgr_vars["BTCUSD"]["enabled"].set(True)
         app.manual_mgr_vars["BTCUSD"]["be_plus"].set("10")
-        app.manual_mgr_vars["BTCUSD"]["auto_sl"].set("200")
+        app.manual_mgr_vars["BTCUSD"]["sl_usd"].set("200")
+        app.manual_mgr_vars["BTCUSD"]["tp_usd"].set("10")
         saved = {"manual_mgr": app._manual_mgr_settings_dict()}
         self.assertEqual(saved["manual_mgr"], {
-            "XAUUSD": {"enabled": True, "trigger_r": "0.8", "be_plus": "0.2", "auto_sl": "0"},
-            "BTCUSD": {"enabled": True, "trigger_r": "1.0", "be_plus": "10", "auto_sl": "200"}})
+            "XAUUSD": {"enabled": True, "trigger_r": "0.8", "be_plus": "0.2", "sl_usd": "0", "tp_usd": "0"},
+            "BTCUSD": {"enabled": True, "trigger_r": "1.0", "be_plus": "10", "sl_usd": "200", "tp_usd": "10"}})
         app2 = _app()
         app2.manual_mgr_vars = _vars(False, False)
         app2._manual_mgr_apply_saved(saved)
@@ -235,8 +242,8 @@ class TestManualMgrSettings(unittest.TestCase):
         app.manual_mgr_vars = _vars(False, False)
         app._manual_mgr_apply_saved({"manual_mgr": {"enabled": True, "trigger_r": "0.9", "be_plus": "0.35"}})
         d = app._manual_mgr_settings_dict()
-        self.assertEqual(d["XAUUSD"], {"enabled": True, "trigger_r": "0.9", "be_plus": "0.35", "auto_sl": "0"})
-        self.assertEqual(d["BTCUSD"], {"enabled": False, "trigger_r": "1.0", "be_plus": "5.0", "auto_sl": "0"})
+        self.assertEqual(d["XAUUSD"], {"enabled": True, "trigger_r": "0.9", "be_plus": "0.35", "sl_usd": "0", "tp_usd": "0"})
+        self.assertEqual(d["BTCUSD"], {"enabled": False, "trigger_r": "1.0", "be_plus": "5.0", "sl_usd": "0", "tp_usd": "0"})
 
     def test_chuyen_tu_o_cu_v1_3_53(self):
         app = _app()
@@ -244,7 +251,7 @@ class TestManualMgrSettings(unittest.TestCase):
         app._manual_mgr_apply_saved({"profiles": {"XAUUSD": {"manual_be": True, "manual_be_trigger_r": "0.9",
                                                              "be_plus_price": "0.3"}}})
         self.assertEqual(app._manual_mgr_settings_dict()["XAUUSD"],
-                         {"enabled": True, "trigger_r": "0.9", "be_plus": "0.3", "auto_sl": "0"})
+                         {"enabled": True, "trigger_r": "0.9", "be_plus": "0.3", "sl_usd": "0", "tp_usd": "0"})
 
     def test_file_khong_co_gi_thi_giu_mac_dinh(self):
         app = _app()
@@ -256,7 +263,7 @@ class TestManualMgrSettings(unittest.TestCase):
         for pk in ("XAUUSD", "BTCUSD"):
             self.assertNotIn("manual_be", b.DEFAULT_PROFILE_SETTINGS[pk])
             self.assertNotIn("manual_be_trigger_r", b.DEFAULT_PROFILE_SETTINGS[pk])
-        for k in ("manual_be", "manual_be_trigger_r", "manual_be_plus", "manual_auto_sl"):
+        for k in ("manual_be", "manual_be_trigger_r", "manual_be_plus", "manual_auto_sl", "manual_tp_usd"):
             self.assertIn(k, b.PARAM_HELP_GUIDE)
         with open(os.path.join(ROOT, "mt5_scalping_bot.py"), encoding="utf-8") as f:
             src = f.read()
@@ -332,8 +339,8 @@ class TestManualAutoSl(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
 
-    def _step(self, app, auto_sl=10.0, act=True, symbol="XAUUSDm", be_plus=0.2):
-        return app._manual_be_step(symbol, 1.0, be_plus, act=act, auto_sl=auto_sl)
+    def _step(self, app, sl_usd=10.0, act=True, symbol="XAUUSDm", be_plus=0.2, tp_usd=0.0):
+        return app._manual_be_step(symbol, 1.0, be_plus, act=act, sl_usd=sl_usd, tp_usd=tp_usd)
 
     def test_buy_chua_sl_dat_sl_duoi_entry_10_gia(self):
         app = _app([_pos(1, sl=0.0, price_current=3801.0)])
@@ -347,14 +354,14 @@ class TestManualAutoSl(unittest.TestCase):
         self._step(app)
         self.assertEqual(_sent(app), [(2, 3810.0, 0.0)])
 
-    def test_btc_200_gia(self):
+    def test_btc_2_usd_lot_001_la_200_gia(self):
         app = _app([_pos(9, price_open=90000.0, price_current=89950.0, sl=0.0, tp=0.0, symbol="BTCUSDm")])
-        self._step(app, auto_sl=200.0, symbol="BTCUSDm", be_plus=5.0)
+        self._step(app, sl_usd=2.0, symbol="BTCUSDm", be_plus=5.0)
         self.assertEqual(_sent(app), [(9, 89800.0, 0.0)])
 
     def test_o_bang_0_hoac_ma_tat_thi_khong_dat(self):
         app = _app([_pos(1, sl=0.0)])
-        rows = self._step(app, auto_sl=0.0)
+        rows = self._step(app, sl_usd=0.0)
         self.assertIn("SL tự đặt = 0", rows[0]["status"])
         rows = self._step(app, act=False)
         self.assertIn("mã đang TẮT", rows[0]["status"])
@@ -403,8 +410,8 @@ class TestManualAutoSl(unittest.TestCase):
         app = _app({"XAUUSDm": [_pos(1, sl=0.0, price_current=3801.0)],
                     "BTCUSDm": [_pos(9, price_open=90000.0, price_current=90010.0, sl=0.0, tp=0.0, symbol="BTCUSDm")]})
         app.manual_mgr_vars = _vars(True, True)
-        app.manual_mgr_vars["XAUUSD"]["auto_sl"].set("10")
-        app.manual_mgr_vars["BTCUSD"]["auto_sl"].set("200")
+        app.manual_mgr_vars["XAUUSD"]["sl_usd"].set("10")
+        app.manual_mgr_vars["BTCUSD"]["sl_usd"].set("2")
         app._manual_tab_visible = mock.Mock(return_value=False)
         app._manual_mgr_tick()
         self.assertEqual(sorted(_sent(app)), [(1, 3790.0, 3810.0), (9, 89800.0, 0.0)])
@@ -416,6 +423,73 @@ class TestManualAutoSl(unittest.TestCase):
         t.join()
         self.assertEqual(app._modify_position_sltp.call_args.args[1:], (3790.0, 3810.0))
         app.log.assert_called_once()
+
+
+class TestManualUsd(unittest.TestCase):
+    """30/11: SL tự đặt theo USD (theo lot) và chốt lời theo USD từng lệnh."""
+    def setUp(self):
+        p = mock.patch.object(b, "mt5", FAKE_MT5)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_sl_usd_theo_lot_0_1_lot_10_usd_la_1_gia(self):
+        p = _pos(1, sl=0.0, price_current=3800.5)
+        p.volume = 0.1
+        app = _app([p])
+        app._manual_be_step("XAUUSDm", 1.0, 0.2, act=True, sl_usd=10.0)
+        self.assertEqual(_sent(app), [(1, 3799.0, 3810.0)])
+
+    def test_khong_doc_duoc_gia_tri_lot_thi_khong_dat(self):
+        app = _app([_pos(1, sl=0.0)])
+        with mock.patch.object(b, "mt5", SimpleNamespace(POSITION_TYPE_BUY=0, POSITION_TYPE_SELL=1,
+                                                          symbol_info=lambda s: SimpleNamespace(digits=2))):
+            rows = app._manual_be_step("XAUUSDm", 1.0, 0.2, act=True, sl_usd=10.0)
+        app._dispatch_pos_action_async.assert_not_called()
+        self.assertIn("không đọc được giá trị lot", rows[0]["status"])
+
+    def test_lai_du_tp_usd_thi_dong_lenh(self):
+        p = _pos(1, price_current=3812.0)
+        p.profit = 10.05
+        app = _app([p])
+        rows = app._manual_be_step("XAUUSDm", 1.0, 0.2, act=True, tp_usd=10.0)
+        c = app._dispatch_pos_action_async.call_args
+        self.assertEqual(c.args[0], ("MANUAL_TP", 1))
+        self.assertEqual(c.args[1], app._close_single_pos)
+        self.assertEqual(c.args[2:], (p, "MTP"))
+        self.assertIn("đang chốt lời", rows[0]["status"])
+        app._manual_be_step("XAUUSDm", 1.0, 0.2, act=True, tp_usd=10.0)  # 1 giây sau: chưa thử lại
+        self.assertEqual(app._dispatch_pos_action_async.call_count, 1)
+
+    def test_chua_du_tp_hoac_tat_hoac_ma_tat_thi_khong_dong(self):
+        p = _pos(1, price_current=3801.0)
+        p.profit = 9.99
+        app = _app([p])
+        app._manual_be_step("XAUUSDm", 1.0, 0.2, act=True, tp_usd=10.0)
+        p.profit = 50.0
+        app._manual_be_step("XAUUSDm", 1.0, 0.2, act=True, tp_usd=0.0)
+        app._manual_be_step("XAUUSDm", 1.0, 0.2, act=False, tp_usd=10.0)
+        app._dispatch_pos_action_async.assert_not_called()
+
+    def test_luong_nen_dong_truc_tiep_va_ghi_log(self):
+        p = _pos(1, price_current=3812.0)
+        p.profit = 12.0
+        app = _app([p])
+        app._close_single_pos = mock.Mock(return_value=(True, "Đã đóng lệnh #1"))
+        t = threading.Thread(target=app._manual_be_step, args=("XAUUSDm", 1.0, 0.2),
+                             kwargs={"act": True, "tp_usd": 10.0})
+        t.start()
+        t.join()
+        app._close_single_pos.assert_called_once_with(p, "MTP")
+        self.assertIn("Chốt lời lệnh tay BUY #1", app.log.call_args.args[0])
+
+    def test_tick_truyen_tp_usd_tung_ma(self):
+        p = _pos(1, price_current=3812.0)
+        p.profit = 11.0
+        app = _app({"XAUUSDm": [p]})
+        app.manual_mgr_vars["XAUUSD"]["tp_usd"].set("10")
+        app._manual_tab_visible = mock.Mock(return_value=False)
+        app._manual_mgr_tick()
+        self.assertEqual(app._dispatch_pos_action_async.call_args.args[0], ("MANUAL_TP", 1))
 
 
 class TestManualTabUi(unittest.TestCase):
@@ -430,7 +504,8 @@ class TestManualTabUi(unittest.TestCase):
         app.manual_mgr_vars = {
             pk: {"enabled": tk.BooleanVar(master=root, value=False), "trigger_r": tk.StringVar(master=root, value="1.0"),
                  "be_plus": tk.StringVar(master=root, value=d["be_plus"]),
-                 "auto_sl": tk.StringVar(master=root, value="0")}
+                 "sl_usd": tk.StringVar(master=root, value="0"),
+                 "tp_usd": tk.StringVar(master=root, value="0")}
             for pk, d in b.KronosDesktopApp.MANUAL_MGR_DEFAULTS.items()}
         frame = tk.Frame(root)
         app._build_manual_tab_ui(frame)

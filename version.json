@@ -1,6 +1,6 @@
 {
-  "version": "1.3.56",
+  "version": "1.3.57",
   "name": "Trading AI PRO by Kha Tran Design",
-  "release_date": "2026-11-29",
-  "description": "Phiên bản v1.3.56:\n- Tab LỆNH TAY thêm ô 'SL tự đặt nếu chưa có (Giá, 0=Tắt)' cho từng mã Vàng và BTC. Lệnh tay vào mà chưa đặt SL thì bot tự đặt SL cách giá vào đúng số giá này (VD Vàng 10, BTC 200): BUY đặt dưới giá vào, SELL đặt trên.\n- Sau khi đặt, 1R của lệnh bằng số giá này nên phần tự dời SL về BE+ chạy tiếp như bình thường.\n- Mỗi lệnh bot chỉ đặt 1 lần; bạn tự xóa SL đó thì bot không đặt lại. Giá đã đi ngược quá số giá này thì bot không đặt mà ghi nhật ký nhắc bạn tự đặt SL.\n- Ô mặc định = 0 (tắt): sau khi cập nhật cần nhập số giá muốn dùng."
+  "release_date": "2026-11-30",
+  "description": "Phiên bản v1.3.57:\n- Tab LỆNH TAY: ô 'SL tự đặt nếu chưa có' đổi sang tính bằng USD. Gõ 10 thì bot đặt SL sao cho nếu chạm SL lệnh lỗ khoảng 10 USD, tính theo lot của lệnh (VD vàng 0.01 lot: SL cách giá vào 10 giá; 0.1 lot: cách 1 giá).\n- Thêm ô 'Chốt lời (USD, 0=Tắt)' cho từng mã Vàng và BTC: lệnh tay nào lãi từ số USD này trở lên thì bot đóng lệnh đó. Tính riêng từng lệnh, không cộng dồn.\n- Số cũ ở ô SL tự đặt (tính theo giá) không chép sang vì khác đơn vị: sau khi cập nhật cần gõ lại số USD.\n- Lãi/lỗ thật có thể lệch vài cent do trượt giá, chưa tính phí qua đêm."
 }
