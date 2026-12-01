@@ -12868,7 +12868,7 @@ class KronosDesktopApp:
             ticket = int(getattr(res, "order", 0) or 0)
             if ticket:
                 tp1_map[ticket] = tp1
-            tp_txt = f" TP {tp_r:g}" if tp_r > 0 else " không TP"
+            tp_txt = f" SL {round(sl, digits):g}" + (f" TP {tp_r:g}" if tp_r > 0 else " không TP")
             if use_market:
                 fill = float(getattr(res, "price", 0.0) or 0.0) or px
                 done_txt.append(f"#{ticket} vào ngay {vol:g} lot giá {fill:.{digits}f}{tp_txt}")
