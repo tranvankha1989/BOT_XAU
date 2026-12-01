@@ -137,3 +137,17 @@ def zone_deviation(price: float, lo: float, hi: float) -> float:
     if lo <= price <= hi:
         return 0.0
     return min(abs(price - lo), abs(price - hi))
+
+
+def entry_levels(side: str, lo: float, hi: float, n: int, step: float = 0.0) -> list:
+    """Giá vào của n lệnh, lệnh 1 ở mức Entry giá chạm TRƯỚC (SELL: mức thấp, BUY: mức cao), các lệnh sau sâu dần về phía SL.
+    step = 0: chia đều trong vùng Entry của admin (2 lệnh + 'Entry 3626 3628' -> 3626, 3628; vùng 1 số -> mọi lệnh cùng mức).
+    step > 0: lệnh i vào ở mức đầu +/- i x step (SELL cộng, BUY trừ), có thể vượt ra ngoài vùng của admin."""
+    n = max(1, int(n))
+    first, deep = (hi, lo) if side == "BUY" else (lo, hi)
+    if step > 0:
+        sgn = -1.0 if side == "BUY" else 1.0
+        return [first + sgn * step * i for i in range(n)]
+    if n == 1:
+        return [first]
+    return [first + (deep - first) * i / (n - 1) for i in range(n)]
