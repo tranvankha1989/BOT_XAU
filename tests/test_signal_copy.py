@@ -40,6 +40,13 @@ class TestParser(unittest.TestCase):
         self.assertIn("Entry", parse_signal("Buy now\nSL 3600")[1])
         self.assertIn("SL", parse_signal("Buy 3620\nTP 3630")[1])
 
+    def test_tin_doi_be(self):
+        from trading_modules.signal_parser import is_be_message
+        for t in ("SL BE", "sl be nhé ae", "Dời SL về entry", "Kéo SL về BE", "BE", "Hòa vốn nhé", "Gold buy dời SL về BE nhé"):
+            self.assertTrue(is_be_message(t), t)
+        for t in (SAMPLE, "Buy 3620 SL 3610 TP 3630", "ae tham khảo", "TP1 đã chạm", "beauty"):
+            self.assertFalse(is_be_message(t), t)
+
     def test_pick_tp_va_lech(self):
         self.assertEqual([pick_tp([1, 2], i, "each") for i in range(3)], [1, 2, 2])
         self.assertEqual(pick_tp([1, 2], 1, "tp1"), 1)
@@ -118,6 +125,20 @@ class TestHandle(unittest.TestCase):
         app = self.run_handle("Chào buổi sáng ae", 3622.0, 3622.2)
         app._send_mt5_order_with_retry.assert_not_called()
         app._telegram_queue.put.assert_not_called()
+
+    def test_tin_admin_sl_be(self):
+        app = make_app({"follow_be_msg": True})
+        app._sigcopy_be_command = mock.Mock(return_value="ok")
+        app._sigcopy_handle("SL BE nhé ae", 1, 5.0, dict(app._sigcopy_snap))
+        app._sigcopy_be_command.assert_called_once()
+        app = make_app({"follow_be_msg": False})                 # tắt ô -> im lặng
+        app._sigcopy_be_command = mock.Mock(return_value="ok")
+        app._sigcopy_handle("SL BE nhé ae", 1, 5.0, dict(app._sigcopy_snap))
+        app._sigcopy_be_command.assert_not_called()
+        app = make_app({"follow_be_msg": True})                  # tin cũ -> bỏ
+        app._sigcopy_be_command = mock.Mock(return_value="ok")
+        app._sigcopy_handle("SL BE", 1, 999.0, dict(app._sigcopy_snap))
+        app._sigcopy_be_command.assert_not_called()
 
     def test_khong_dat_tp(self):
         app = self.run_handle(SAMPLE, 3622.0, 3622.2, snap={"tp_mode": "none", "n": 1})
@@ -237,6 +258,48 @@ class TestPendingStep(unittest.TestCase):
         app, _ = self.run_step([self.order(1, setup=1000)], 3609.9, 3610.0, 99999, act=False)
         app._send_mt5_order_with_retry.assert_not_called()
 
+    def run_kill(self, orders, positions, bid, ask, on=True, app=None):
+        app = app or make_app()
+        app._positions_get_checked = mock.Mock(return_value=list(positions))
+        app._dispatch_pos_action_async = mock.Mock(side_effect=lambda key, fn, *a, **k: fn(*a))
+        app._send_mt5_order_with_retry = mock.Mock(return_value=(True, None, ""))
+        tick = types.SimpleNamespace(bid=bid, ask=ask, time=1100)
+        with mock.patch.multiple(b.mt5, create=True, orders_get=mock.Mock(return_value=list(orders)),
+                                 symbol_info_tick=mock.Mock(return_value=tick), ORDER_TYPE_BUY_LIMIT=2,
+                                 TRADE_ACTION_REMOVE=8, POSITION_TYPE_BUY=0):
+            app._sigcopy_pending_step(dict(app._sigcopy_snap, cancel_on_tp1=on), act=True)
+        return app
+
+    def spos(self, ticket, sl=3633.0, comment="KRCP 3610.00"):  # lệnh 1 SELL của kèo đã khớp ở 3623
+        return types.SimpleNamespace(ticket=ticket, type=1, price_open=3623.0, price_current=3615.0, sl=sl, tp=3610.0,
+                                     comment=comment, magic=b.KronosDesktopApp.SIGCOPY_MAGIC, symbol="XAUUSDm")
+
+    def test_lenh_1_khop_gia_cham_tp1_huy_lenh_cho_con_lai(self):
+        app = self.run_kill([self.order(2, price=3626.0, setup=1000)], [self.spos(1)], 3609.8, 3610.0)
+        self.assertEqual(app._send_mt5_order_with_retry.call_args[0][0], {"action": 8, "order": 2})
+
+    def test_lenh_1_dong_o_tp1_van_nho_kheo_da_khop(self):
+        app = make_app()
+        self.run_kill([self.order(2, price=3626.0, setup=1000)], [self.spos(1)], 3615.0, 3615.2, app=app)  # khớp, chưa TP1
+        app = self.run_kill([self.order(2, price=3626.0, setup=1000)], [], 3609.8, 3610.0, app=app)       # lệnh 1 đã đóng ở TP1
+        self.assertEqual(app._send_mt5_order_with_retry.call_args[0][0], {"action": 8, "order": 2})
+
+    def test_lenh_1_da_be_huy_lenh_cho(self):
+        app = self.run_kill([self.order(2, price=3626.0, setup=1000)], [self.spos(1, sl=3622.8)], 3615.0, 3615.2)
+        self.assertEqual(app._send_mt5_order_with_retry.call_args[0][0], {"action": 8, "order": 2})
+
+    def test_chua_khop_lenh_nao_gia_qua_tp1_van_cho(self):
+        app = self.run_kill([self.order(1, setup=1000), self.order(2, price=3626.0, setup=1000)], [], 3609.0, 3609.2)
+        app._send_mt5_order_with_retry.assert_not_called()
+
+    def test_tat_o_thi_khong_huy(self):
+        app = self.run_kill([self.order(2, price=3626.0, setup=1000)], [self.spos(1)], 3609.8, 3610.0, on=False)
+        app._send_mt5_order_with_retry.assert_not_called()
+
+    def test_keo_khac_khong_bi_huy(self):
+        app = self.run_kill([self.order(2, price=3640.0, setup=1000, comment="KRCP 3620.00")], [self.spos(1)], 3609.8, 3610.0)
+        app._send_mt5_order_with_retry.assert_not_called()
+
     def test_bao_khop(self):
         app = make_app()
         app.__dict__["_sigcopy_pend_known"] = {7: "SELL LIMIT 3623"}
@@ -308,6 +371,10 @@ class TestRoute(unittest.TestCase):
             self.assertFalse(app._sigcopy_private(self.pv(text="chào bot", mid=11), "111", "111", "111", "T"))
             self.assertFalse(app._sigcopy_private(self.pv(frm=222, mid=12), "222", "222", "111", "T"))  # không phải chủ bot
             th.assert_called_once()
+            self.assertFalse(app._sigcopy_private(self.pv(text="SL BE", mid=13), "111", "111", "111", "T"))  # ô tin BE tắt
+            app._sigcopy_snap["follow_be_msg"] = True
+            self.assertTrue(app._sigcopy_private(self.pv(text="SL BE", mid=14), "111", "111", "111", "T"))   # chuyển tiếp tin BE
+            self.assertEqual(th.call_count, 2)
 
     def test_keo_gui_rieng_khi_tat_bao_lai(self):
         app = make_app({"enabled": False})
@@ -361,7 +428,20 @@ class TestButtons(unittest.TestCase):
         a._modify_position_sltp.assert_called_once()
         self.assertEqual(a._modify_position_sltp.call_args[0][0].ticket, 1)
         self.assertAlmostEqual(a._modify_position_sltp.call_args[0][1], 3600.2)
-        self.assertIn("1/2", out)
+        # lệnh 2 quá sát Entry: vào danh sách chờ, bot tự làm tiếp
+        self.assertIn("#1", out)
+        self.assertIn("bot tự làm tiếp", out)
+        self.assertEqual(a._sigcopy_be_watch, {2})
+
+    def test_doi_be_lenh_dang_lo_doi_tp_ve_entry(self):
+        # BUY vào 3600 đang 3595 (lỗ): không dời SL được -> dời TP về 3600.2, giữ SL cũ
+        a = self.app([self.pos(1, cur=3595.0, profit=-5.0)])
+        with self.mt5():
+            out = a._sigcopy_manual_action("cp_be")
+        args = a._modify_position_sltp.call_args[0]
+        self.assertEqual((args[1], args[2]), (3590.0, 3600.2))
+        self.assertIn("dời TP về Entry+0.2", out)
+        self.assertEqual(a._sigcopy_be_tp, {1})
 
     def test_chot_50(self):
         a = self.app([self.pos(1, vol=0.05), self.pos(2, vol=0.01)])
@@ -473,6 +553,19 @@ class TestBeStep(unittest.TestCase):
         self.assertAlmostEqual(app._modify_position_sltp.call_args[0][1], 3619.2)
         self.assertAlmostEqual(app._modify_position_sltp.call_args[0][2], 3630.0)  # giữ TP1 của lệnh
         self.assertIn("Chờ lãi 5 giá", rows[1]["status"])
+
+    def test_danh_sach_cho_be_thu_lai(self):
+        p = self.pos(5, 0, 3600.0, 3603.0, 3590.0, 3630.0, comment="KRCP 3630.00")  # nay đã lãi đủ xa
+        app = make_app()
+        app._sigcopy_be_watch = {5}
+        app._positions_get_checked = mock.Mock(return_value=[p])
+        app._modify_position_sltp = mock.Mock(return_value=True)
+        app._dispatch_pos_action_async = mock.Mock(side_effect=lambda key, fn, *a, **k: fn(*a))
+        with mock.patch.multiple(b.mt5, create=True, symbol_info=mock.Mock(return_value=types.SimpleNamespace(digits=2)),
+                                 POSITION_TYPE_BUY=0):
+            app._sigcopy_be_step(dict(app._sigcopy_snap, be_mode="off"), act=True)
+        self.assertAlmostEqual(app._modify_position_sltp.call_args[0][1], 3600.2)
+        self.assertEqual(app._sigcopy_be_watch, set())
 
     def test_o_so_gia_doc_va_luu(self):
         self.assertEqual(b.KronosDesktopApp.SIGCOPY_BE_MODES["Khi lãi đạt số giá"], "price")

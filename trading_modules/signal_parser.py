@@ -132,6 +132,27 @@ def pick_tp(tps: list, idx: int, mode: str) -> float:
     return float(tps[min(idx, len(tps) - 1)])
 
 
+# Tin quản lý lệnh "dời SL về hòa vốn" của admin (người dùng yêu cầu 01/12/2026): "SL BE", "dời SL về entry", "BE", "hòa vốn"...
+_BE_RES = (
+    re.compile(r"\b(?:sl|stop\s*loss|stoploss)\b[^\n]{0,20}?(?:\bbe\b|\bentry\b|\bhòa\b|\bhoà\b|giá vào|điểm vào)"),
+    re.compile(r"\b(?:dời|kéo|đẩy|move)\b[^\n]{0,12}?(?:\bbe\b|\bentry\b)"),
+    re.compile(r"\bh(?:òa|oà|oa)\s*v(?:ốn|on)\b"),
+    re.compile(r"\bbreak\s*-?\s*even\b"),
+    re.compile(r"^[^\w\n]*be[^\w\n]*$", re.MULTILINE),
+)
+
+
+def is_be_message(text: str) -> bool:
+    """Tin bảo dời SL về Entry (hòa vốn). Tin là kèo đọc được (parse_signal không lỗi) thì KHÔNG tính."""
+    t = str(text or "").lower().strip()
+    if not t or len(t) > 300:
+        return False
+    sig, why = parse_signal(t)
+    if sig is not None and not why:
+        return False
+    return any(rx.search(t) for rx in _BE_RES)
+
+
 def zone_deviation(price: float, lo: float, hi: float) -> float:
     """Giá hiện tại cách vùng vào bao xa (0 = nằm trong vùng)."""
     if lo <= price <= hi:
