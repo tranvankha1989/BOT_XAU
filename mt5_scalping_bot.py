@@ -561,7 +561,7 @@ PARAM_HELP_GUIDE = {
     },
     "telegram_chat_id": {
         "title": "ID nhóm chat Telegram (có thể để trống)",
-        "what_is_it": "ID nhóm Telegram mà bot gửi thông báo vào (số âm, dạng -5282444977 hoặc -100...).\n- Để TRỐNG: bot gửi tin RIÊNG cho 'ID người điều khiển' (ô bên dưới).\n- Vẫn dán được ID cá nhân (số dương) như bản cũ.",
+        "what_is_it": "ID nhóm Telegram mà bot gửi thông báo vào (số âm, dạng -5282444977 hoặc -100...).\n- Để TRỐNG: bot gửi tin RIÊNG cho 'ID người điều khiển' (ô bên dưới), không nói gì trong nhóm; người điều khiển gõ lệnh (/stats@tên_bot...) trong nhóm bot vẫn làm và trả lời vào chat riêng.\n- Vẫn dán được ID cá nhân (số dương) như bản cũ.",
         "how_to_set": "- Thêm @getidsbot (hoặc @RawDataBot) vào nhóm, lấy số 'id' của phần 'This chat' (có dấu -), dán vào đây; lấy xong xóa bot đó khỏi nhóm.\n- Không dùng nhóm: để trống và điền 'ID người điều khiển'."
     },
     "telegram_admin_ids": {
@@ -7575,7 +7575,18 @@ class KronosDesktopApp:
         """Nhận tin/nút: từ đúng chat đã cài (riêng hoặc nhóm), hoặc chat riêng của người điều khiển."""
         if msg_chat and msg_chat == chat_id:
             return True
-        return bool(from_id) and msg_chat == from_id and from_id in self._tg_admin_ids()
+        admin_ok = bool(from_id) and from_id in self._tg_admin_ids()
+        if admin_ok and msg_chat == from_id:
+            return True
+        # Ô 'ID nhóm chat' TRỐNG (người dùng yêu cầu 01/12/2026: bot nằm trong nhóm người khác, không được nói trong nhóm):
+        # người điều khiển gõ lệnh trong nhóm vẫn nhận, bot trả lời vào chat riêng (chat_id = ID người điều khiển)
+        if admin_ok and str(msg_chat).startswith("-"):
+            try:
+                grp = str(getattr(self, "telegram_chat_id_var", None).get() if getattr(self, "telegram_chat_id_var", None) else "").strip()
+            except Exception:
+                grp = ""
+            return not grp
+        return False
 
     def _tg_can_control(self, chat_id: str, from_id: str) -> bool:
         """Quyền BẬT/TẮT bot (người dùng yêu cầu 19/11/2026: chỉ chủ bot):
