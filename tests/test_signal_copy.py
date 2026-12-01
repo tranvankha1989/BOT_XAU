@@ -484,11 +484,14 @@ class TestButtons(unittest.TestCase):
         a._sigcopy_button.assert_not_called()
 
     def test_admin_nhom_bam_duoc_3_nut_copy(self):
-        a = make_app()
+        a = make_app({"admin_buttons": False})
         a._tg_can_control = mock.Mock(return_value=False)
         a._sigcopy_button = mock.Mock()
         admins = {"ok": True, "result": [{"user": {"id": 555}}]}
         a._telegram_api_call = mock.Mock(side_effect=lambda tok, meth, data=None, **k: admins if meth == "getChatAdministrators" else None)
+        a._handle_telegram_callback({"id": "q3b", "data": "cp_half", "from": {"id": 555}, "message": {}}, "-100777", "T")
+        a._sigcopy_button.assert_not_called()                    # ô 'Cho admin nhóm bấm nút' TẮT -> không
+        a._sigcopy_snap["admin_buttons"] = True
         a._handle_telegram_callback({"id": "q4", "data": "cp_half", "from": {"id": 555}, "message": {}}, "-100777", "T")
         a._sigcopy_button.assert_called_once()
         a._handle_telegram_callback({"id": "q5", "data": "cp_half", "from": {"id": 666}, "message": {}}, "-100777", "T")
