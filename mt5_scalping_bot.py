@@ -425,8 +425,13 @@ PARAM_HELP_GUIDE = {
     },
     "sigcopy_be_mode": {
         "title": "Dời SL về Entry (lệnh copy)",
-        "what_is_it": "- Khi giá chạm TP1: giá đi tới TP gần nhất của kèo thì mọi lệnh copy còn mở của kèo đó dời SL về Entry + BE+.\n- Khi lãi đạt 1R: lệnh lãi bằng khoảng Entry tới SL thì dời SL về Entry + BE+.\n- Tắt: giữ nguyên SL của kèo.\nMỗi lệnh dời 1 lần; SL đã ở Entry trở lên thì không đụng.",
+        "what_is_it": "- Khi giá chạm TP1: giá đi tới TP gần nhất của kèo thì mọi lệnh copy còn mở của kèo đó dời SL về Entry + BE+.\n- Khi lãi đạt số giá: lệnh nào lãi đủ số giá ở ô 'Số giá lãi để dời BE' (vd 5 = giá đi có lợi 5 USD với Vàng) thì RIÊNG lệnh đó dời SL về Entry + BE+, lệnh khác chưa đủ thì chờ.\n- Khi lãi đạt 1R: lệnh lãi bằng khoảng Entry tới SL thì dời SL về Entry + BE+.\n- Tắt: giữ nguyên SL của kèo.\nMỗi lệnh dời 1 lần; SL đã ở Entry trở lên thì không đụng.",
         "how_to_set": "- 'Khi giá chạm TP1' (Mặc định)."
+    },
+    "sigcopy_be_price": {
+        "title": "Số giá lãi để dời BE (lệnh copy)",
+        "what_is_it": "Chỉ dùng khi 'Dời SL về Entry' = 'Khi lãi đạt số giá'. Lệnh copy nào có giá đi có lợi từ số giá này trở lên (tính từ giá vào của chính lệnh đó) thì bot dời SL lệnh đó về Entry + BE+, mỗi lệnh 1 lần. TP1, TP2 của từng lệnh giữ nguyên.\n- Vàng: 5 = 5 USD giá.",
+        "how_to_set": "- 5 (Mặc định)."
     },
     "sigcopy_be_plus": {
         "title": "Giá BE+ (lệnh copy)",
@@ -12547,7 +12552,18 @@ class KronosDesktopApp:
         sv["entry_mode"].trace_add("write", _sync_dev)
         _sync_dev()
         _combo(sec7.content, "TP:", sv["tp_mode"], list(self.SIGCOPY_TP_MODES), "sigcopy_tp_mode", on_s, 28)
-        _combo(sec7.content, "Dời SL về Entry:", sv["be_mode"], list(self.SIGCOPY_BE_MODES), "sigcopy_be_mode", on_s, 16)
+        _combo(sec7.content, "Dời SL về Entry:", sv["be_mode"], list(self.SIGCOPY_BE_MODES), "sigcopy_be_mode", on_s, 18)
+        ent_bep = _entry(sec7.content, "Số giá lãi để dời BE (từng lệnh):", sv["be_price"], "sigcopy_be_price", on_s)
+
+        def _sync_bep(*_a):
+            try:
+                on = self.SIGCOPY_BE_MODES.get(str(sv["be_mode"].get()).strip()) == "price"
+                ent_bep.config(state=(tk.NORMAL if on else tk.DISABLED), disabledbackground="#1a1f2b",
+                               disabledforeground="#5b6475")
+            except Exception:
+                pass
+        sv["be_mode"].trace_add("write", _sync_bep)
+        _sync_bep()
         _entry(sec7.content, "Giá BE+:", sv["be_plus"], "sigcopy_be_plus", on_s)
         _note(sec7.content, "Chép hoặc chuyển tiếp tin kèo của admin vào chat riêng với bot là bot vào lệnh. Đổi ô là lưu ngay. "
                             "Bảng lệnh, kèo gần đây xem ở tab COPY KÈO phía dưới.")
@@ -12632,12 +12648,13 @@ class KronosDesktopApp:
     # Luồng nghe Telegram (nền) chỉ đọc bản sao cài đặt _sigcopy_snap (luồng giao diện cập nhật mỗi giây), không đọc ô Tk.
     SIGCOPY_MAGIC = 20261201
     SIGCOPY_TP_MODES = {"Theo tin (lệnh 1 TP1, lệnh 2 TP2...)": "each", "Tất cả lệnh lấy TP1": "tp1", "Không đặt TP": "none"}
-    SIGCOPY_BE_MODES = {"Khi giá chạm TP1": "tp1", "Khi lãi đạt 1R": "1r", "Tắt": "off"}
+    # "price" (người dùng yêu cầu 01/12/2026): lệnh nào lãi đủ N giá thì riêng lệnh đó dời SL về Entry + BE+
+    SIGCOPY_BE_MODES = {"Khi giá chạm TP1": "tp1", "Khi lãi đạt số giá": "price", "Khi lãi đạt 1R": "1r", "Tắt": "off"}
     # Cách vào (01/12/2026, người dùng muốn vào từng bước theo các mức Entry admin nhắn): lệnh chờ Limit ở từng mức
     SIGCOPY_ENTRY_MODES = {"Từng mức Entry (lệnh chờ)": "levels", "Vào ngay giá hiện tại": "market"}
     SIGCOPY_DEFAULTS = {"enabled": False, "group_id": "", "sender_ids": "", "num_orders": "1", "lot": "0.01",
                         "tp_mode": "Theo tin (lệnh 1 TP1, lệnh 2 TP2...)", "max_dev": "2.0",
-                        "be_mode": "Khi giá chạm TP1", "be_plus": "0.2",
+                        "be_mode": "Khi giá chạm TP1", "be_plus": "0.2", "be_price": "5",
                         "entry_mode": "Từng mức Entry (lệnh chờ)", "entry_step": "0", "pending_hours": "2"}
     SIGCOPY_MAX_AGE_S = 180.0  # tin kèo cũ hơn 3 phút (app vừa mở lại, mạng chậm) -> không vào
     # Lệnh Telegram bật/tắt từ xa (chỉ người điều khiển; gõ đúng nguyên lệnh)
@@ -12681,7 +12698,7 @@ class KronosDesktopApp:
                 if (k == "tp_mode" and val not in self.SIGCOPY_TP_MODES) or (k == "be_mode" and val not in self.SIGCOPY_BE_MODES) \
                         or (k == "entry_mode" and val not in self.SIGCOPY_ENTRY_MODES):
                     val = d
-                if k in ("num_orders", "lot", "max_dev", "be_plus", "entry_step", "pending_hours") and not val:
+                if k in ("num_orders", "lot", "max_dev", "be_plus", "be_price", "entry_step", "pending_hours") and not val:
                     val = d
                 self.sigcopy_vars[k].set(val)
             self.__dict__["_sigcopy_last_on"] = bool(self.sigcopy_vars["enabled"].get())
@@ -12711,6 +12728,7 @@ class KronosDesktopApp:
         lot = _num("lot", "Lot (0.01-100)", 0.01, 100.0)
         max_dev = _num("max_dev", "Lệch tối đa (>= 0)", 0.0, 100000.0)
         be_plus = _num("be_plus", "Giá BE+ (>= 0)", 0.0, 100000.0)
+        be_price = _num("be_price", "Số giá lãi để dời BE (> 0)", 0.01, 100000.0)
         entry_step = _num("entry_step", "Bước giá giữa các lệnh (>= 0)", 0.0, 100000.0)
         pending_hours = _num("pending_hours", "Thời gian chờ (0-72 giờ)", 0.0, 72.0)
         gid = str(v["group_id"].get()).strip()
@@ -12727,6 +12745,7 @@ class KronosDesktopApp:
         return {"enabled": bool(v["enabled"].get()), "group_id": gid, "senders": senders, "n": n, "lot": lot,
                 "tp_mode": self.SIGCOPY_TP_MODES.get(str(v["tp_mode"].get()).strip(), "each"), "max_dev": max_dev,
                 "be_mode": self.SIGCOPY_BE_MODES.get(str(v["be_mode"].get()).strip(), "tp1"), "be_plus": be_plus,
+                "be_price": be_price,
                 "entry_mode": self.SIGCOPY_ENTRY_MODES.get(str(v["entry_mode"].get()).strip(), "levels"),
                 "entry_step": entry_step, "pending_hours": pending_hours,
                 "symbol": self._manual_mgr_symbol("XAUUSD"), "errs": "; ".join(errs)}
@@ -13217,6 +13236,7 @@ class KronosDesktopApp:
             sym_info = mt5.symbol_info(symbol)
         digits = sym_info.digits if sym_info else 2
         be_mode, be_plus = cfg.get("be_mode", "tp1"), float(cfg.get("be_plus", 0.2))
+        be_price = float(cfg.get("be_price", 5.0))
         tp1_map = self.__dict__.get("_sigcopy_tp1", {})
         is_ui_thread = (threading.current_thread() is threading.main_thread())
         rows = []
@@ -13251,6 +13271,10 @@ class KronosDesktopApp:
                     else:
                         hit = (p.price_current >= tp1) if is_buy else (p.price_current <= tp1)
                         status = f"Chờ giá chạm TP1 {tp1:g}"
+                elif be_mode == "price":
+                    # Từng lệnh riêng: giá đi có lợi >= be_price tính từ giá vào của chính lệnh đó
+                    hit = move >= be_price - 1e-9
+                    status = f"Chờ lãi {be_price:g} giá (đang {move:+.2f})"
                 elif one_r is None:
                     status = "Không có SL - không tính được 1R"
                 else:
@@ -13261,7 +13285,7 @@ class KronosDesktopApp:
                         status = "Đủ điều kiện, chờ giá cách mức BE+ đủ xa"
                     else:
                         log_m = (f"[Copy kèo {symbol}] Dời SL lệnh copy {side} #{p.ticket} về Entry+{be_plus:g} "
-                                 f"({target:.{digits}f}) ({'giá chạm TP1' if be_mode == 'tp1' else 'lãi 1R'})")
+                                 f"({target:.{digits}f}) ({'giá chạm TP1' if be_mode == 'tp1' else (f'lãi {be_price:g} giá' if be_mode == 'price' else 'lãi 1R')})")
                         st["moved"].add(p.ticket)
                         status = f"Đang dời SL về {target:.{digits}f}"
                         if is_ui_thread:
@@ -15964,6 +15988,9 @@ class KronosDesktopApp:
                     if src == "SIGNAL" and snap.get("be_mode", "tp1") == "tp1":
                         m = re.match(r"KRCP\s+([\d.]+)", str(getattr(p, "comment", "") or ""))
                         trig = float(m.group(1)) if m else float(tp1_map.get(p.ticket, 0.0) or 0.0)
+                    elif src == "SIGNAL" and snap.get("be_mode") == "price":
+                        d_p = float(snap.get("be_price", 5.0))
+                        trig = (p.price_open + d_p) if is_buy else (p.price_open - d_p)
                     elif src == "SIGNAL" and snap.get("be_mode") == "1r":
                         one_r = sig_r.get(p.ticket) or (abs(p.price_open - sl) if sl > 0 else 0.0)
                         trig = (p.price_open + one_r) if (one_r and is_buy) else ((p.price_open - one_r) if one_r else 0.0)
