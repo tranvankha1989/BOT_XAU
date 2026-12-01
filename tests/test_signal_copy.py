@@ -380,13 +380,11 @@ class TestButtons(unittest.TestCase):
         self.assertEqual(a._close_single_pos.call_count, 2)
         self.assertIn("hủy 1 lệnh chờ", out)
 
-    def test_dong_het_phai_bam_2_lan_va_chi_chu_bot(self):
+    def test_dong_het_bam_1_lan_va_chi_chu_bot(self):
         a = make_app()
         a._telegram_api_call = mock.Mock()
         with mock.patch.object(b.threading, "Thread") as th:
             a._sigcopy_button("cp_close", "q1", "111", "T")
-            th.assert_not_called()
-            a._sigcopy_button("cp_close", "q2", "111", "T")
             th.assert_called_once()
         a._tg_can_control = mock.Mock(return_value=False)
         a._sigcopy_button = mock.Mock()

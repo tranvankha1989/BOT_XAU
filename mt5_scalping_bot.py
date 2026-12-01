@@ -12936,20 +12936,14 @@ class KronosDesktopApp:
         return ok
 
     def _sigcopy_button(self, data: str, cq_id: str, chat_id: str, token: str):
-        """Nút Dời BE / Chốt 50% / Đóng hết (luồng nghe Telegram, đã kiểm quyền). 'Đóng hết' phải bấm 2 lần trong 15 giây
-        (chống bấm nhầm). Việc gửi lệnh MT5 chạy ở luồng riêng; đang chạy dở thì bỏ lần bấm mới (chống bấm đúp)."""
+        """Nút Dời BE / Chốt 50% / Đóng hết (luồng nghe Telegram, đã kiểm quyền). Bấm 1 lần là làm.
+        Việc gửi lệnh MT5 chạy ở luồng riêng; đang chạy dở thì bỏ lần bấm mới (chống bấm đúp)."""
         def _ans(text, alert=False):
             self._telegram_api_call(token, "answerCallbackQuery", {"callback_query_id": cq_id, "text": text, "show_alert": alert})
         if self.__dict__.get("_sigcopy_btn_busy"):
             _ans("Đang xử lý lần bấm trước, chờ chút.")
             return
-        if data == "cp_close":
-            now = time.monotonic()
-            if now - float(self.__dict__.get("_sigcopy_close_arm", -1e9)) > 15.0:
-                self.__dict__["_sigcopy_close_arm"] = now
-                _ans("Bấm 'Đóng hết' LẦN NỮA trong 15 giây để đóng mọi lệnh copy kèo và hủy lệnh chờ.", alert=True)
-                return
-            self.__dict__["_sigcopy_close_arm"] = -1e9
+        # 'Đóng hết' bấm 1 lần là làm (người dùng chọn 01/12/2026, bỏ bước bấm 2 lần xác nhận)
         self.__dict__["_sigcopy_btn_busy"] = True
         _ans("Đang xử lý...")
         threading.Thread(target=self._sigcopy_button_run, args=(data, chat_id, token), daemon=True).start()
