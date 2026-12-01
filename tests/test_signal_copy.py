@@ -454,11 +454,23 @@ class TestButtons(unittest.TestCase):
         self.assertIn("quá nhỏ", out)
 
     def test_dong_het(self):
-        a = self.app([self.pos(1), self.pos(2), self.pos(3, magic=0)])
+        # Đóng hết = lệnh copy + lệnh tay (Magic 0) + hủy lệnh chờ của cả hai; lệnh bot AI không đụng (01/12/2026)
+        a = self.app([self.pos(1), self.pos(2), self.pos(3, magic=0), self.pos(4, magic=20260501)])
         with self.mt5():
             out = a._sigcopy_manual_action("cp_close")
-        self.assertEqual(a._close_single_pos.call_count, 2)
+        self.assertEqual(sorted(c.args[0].ticket for c in a._close_single_pos.call_args_list), [1, 2, 3])
+        a._sigcopy_cancel_all.assert_called_once_with("bạn bấm Đóng hết trên Telegram", include_manual=True)
         self.assertIn("hủy 1 lệnh chờ", out)
+        self.assertIn("1 lệnh tay", out)
+
+    def test_huy_lenh_cho_gom_lenh_tay(self):
+        a = make_app()
+        a._sigcopy_remove_order = mock.Mock(return_value=True)
+        ords = [types.SimpleNamespace(ticket=1, magic=b.KronosDesktopApp.SIGCOPY_MAGIC), types.SimpleNamespace(ticket=2, magic=0),
+                types.SimpleNamespace(ticket=3, magic=20260501)]
+        with mock.patch.multiple(b.mt5, create=True, orders_get=mock.Mock(return_value=ords)):
+            self.assertEqual(a._sigcopy_cancel_all("x"), 1)                       # /copy_cancel: chỉ lệnh chờ copy
+            self.assertEqual(a._sigcopy_cancel_all("x", include_manual=True), 2)  # Đóng hết: cả lệnh chờ tay
 
     def test_dong_het_bam_1_lan_va_chi_chu_bot(self):
         a = make_app()
