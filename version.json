@@ -1,6 +1,6 @@
 {
-  "version": "1.3.58",
+  "version": "1.3.59",
   "name": "Trading AI PRO by Kha Tran Design",
   "release_date": "2026-12-01",
-  "description": "Phiên bản v1.3.58:\n- Thêm tab COPY KÈO: bot đọc tin bắn kèo của admin trong nhóm Telegram (BUY/SELL, Entry, SL, TP) và tự vào lệnh Vàng. Mặc định TẮT, bật ở tab COPY KÈO.\n- Bot KHÔNG gửi bất kỳ tin nào vào nhóm bắn kèo; kết quả từng kèo báo vào 'ID nhóm chat' Mục 5 (nhóm riêng của bạn).\n- Cài được: số lệnh mỗi kèo, lot mỗi lệnh, cách đặt TP, mức lệch giá tối đa, dời SL về Entry khi chạm TP1 hoặc lãi 1R.\n- Telegram: để trống 'ID nhóm chat' thì người điều khiển gõ lệnh trong nhóm bot vẫn làm, trả lời vào chat riêng.\n- Cần tắt Privacy của bot ở @BotFather và thêm lại bot vào nhóm. Nên chạy thử trên tài khoản DEMO trước."
+  "description": "Phiên bản v1.3.59:\n- Bật/tắt COPY KÈO từ xa qua Telegram: /copy_on (bật), /copy_off (tắt), /copy (xem trạng thái). Chỉ 'ID người điều khiển' dùng được.\n- (v1.3.58) Tab COPY KÈO: bot đọc tin bắn kèo của admin trong nhóm Telegram và tự vào lệnh Vàng; không gửi tin nào vào nhóm bắn kèo; báo kết quả vào 'ID nhóm chat' Mục 5. Mặc định TẮT. Nên chạy thử trên DEMO trước."
 }

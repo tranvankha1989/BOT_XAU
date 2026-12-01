@@ -172,6 +172,35 @@ class TestRoute(unittest.TestCase):
             uo.assert_not_called()
 
 
+class TestRemoteToggle(unittest.TestCase):
+    def app(self):
+        a = make_app()
+        a.root = types.SimpleNamespace(after=lambda ms, fn=None: None)
+        a._ui_after = mock.Mock()
+        a._telegram_api_call = mock.Mock()
+        a.telegram_admin_ids_var = types.SimpleNamespace(get=lambda: "111")
+        return a
+
+    def test_chu_bot_bat_tat(self):
+        for cmd, on in (("/copy_on", True), ("/copy_off", False), ("tắt copy", False), ("/copy_on@bot_x", True)):
+            a = self.app()
+            a._tg_bot_username = "bot_x"
+            a._handle_telegram_command(cmd, "111", "T", from_id="111")
+            a._ui_after.assert_called_once_with(0, a._sigcopy_set_enabled, on)
+            self.assertIn("COPY KÈO", a._telegram_api_call.call_args[0][2]["text"])
+
+    def test_nguoi_la_khong_bat_duoc(self):
+        a = self.app()
+        a._handle_telegram_command("/copy_on", "-5282444977", "T", from_id="222", in_group=True)
+        a._ui_after.assert_not_called()
+
+    def test_xem_trang_thai(self):
+        a = self.app()
+        a._handle_telegram_command("/copy", "111", "T", from_id="111")
+        a._ui_after.assert_not_called()
+        self.assertIn("đang BẬT", a._telegram_api_call.call_args[0][2]["text"])
+
+
 class TestBeStep(unittest.TestCase):
     def pos(self, ticket, typ, open_p, cur, sl, tp, comment="KRCP 3610.00"):
         return types.SimpleNamespace(ticket=ticket, type=typ, price_open=open_p, price_current=cur, sl=sl, tp=tp,

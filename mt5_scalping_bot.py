@@ -8409,7 +8409,8 @@ class KronosDesktopApp:
                 return  # lệnh gửi cho bot KHÁC trong nhóm
         now_str = datetime.now(tz=VN_TZ).strftime("%H:%M:%S")
         from_id = chat_id if from_id is None else str(from_id)
-        control_cmds = ("tạm dừng", "/pause", "/stop", "bật bot", "chạy", "/resume", "/run", "/start_bot")
+        control_cmds = ("tạm dừng", "/pause", "/stop", "bật bot", "chạy", "/resume", "/run", "/start_bot") + \
+            self.SIGCOPY_CMD_ON + self.SIGCOPY_CMD_OFF
         if norm_txt in control_cmds and not self._tg_can_control(chat_id, from_id):
             self._telegram_api_call(token, "sendMessage", {"chat_id": chat_id, "text": self._tg_deny_control_text(chat_id)})
             return
@@ -8457,11 +8458,29 @@ class KronosDesktopApp:
             )
             self._telegram_send_with_keyboard(token, chat_id, resp)
 
+        elif norm_txt in self.SIGCOPY_CMD_ON + self.SIGCOPY_CMD_OFF + self.SIGCOPY_CMD_STATUS:
+            # Bật/tắt COPY KÈO từ xa (người dùng yêu cầu 01/12/2026). Đổi ô Tk trên luồng giao diện qua _ui_after.
+            snap = self.__dict__.get("_sigcopy_snap") or {}
+            if norm_txt in self.SIGCOPY_CMD_STATUS:
+                on = bool(snap.get("enabled"))
+                head = f"COPY KÈO đang {'BẬT' if on else 'TẮT'}"
+            else:
+                on = norm_txt in self.SIGCOPY_CMD_ON
+                self._ui_after(0, self._sigcopy_set_enabled, on)
+                head = f"Đã {'BẬT' if on else 'TẮT'} COPY KÈO ({now_str})"
+            lines = [head]
+            if on:
+                lines.append(f"Nhóm bắn kèo: {snap.get('group_id') or 'CHƯA ĐIỀN (bot chưa nghe nhóm nào)'}")
+                lines.append(f"Mỗi kèo {snap.get('n', 1)} lệnh x {float(snap.get('lot', 0.01)):g} lot, "
+                             f"lệch tối đa {float(snap.get('max_dev', 2.0)):g} giá")
+            lines.append("Lệnh: /copy_on (bật), /copy_off (tắt), /copy (xem trạng thái)")
+            self._telegram_api_call(token, "sendMessage", {"chat_id": chat_id, "text": "\n".join(lines)})
+
         elif not in_group:
             # Tin nhắn thường (không phải đúng một lệnh): KHÔNG kích hoạt gì, chỉ gợi ý lệnh hợp lệ (trong nhóm thì im lặng, tránh spam)
             self._telegram_api_call(token, "sendMessage", {
                 "chat_id": chat_id,
-                "text": "ℹ️ Lệnh hợp lệ (gõ đúng nguyên lệnh): /menu, /stats (hoặc 'thống kê'), /ai (hoặc 'phân tích'), /pause (hoặc 'tạm dừng'), /resume (hoặc 'bật bot', 'chạy').",
+                "text": "ℹ️ Lệnh hợp lệ (gõ đúng nguyên lệnh): /menu, /stats (hoặc 'thống kê'), /ai (hoặc 'phân tích'), /pause (hoặc 'tạm dừng'), /resume (hoặc 'bật bot', 'chạy'), /copy_on, /copy_off, /copy (copy kèo).",
             })
         elif in_group:
             self._tg_diag("ignore_group", f"Tin trong nhóm không phải lệnh hợp lệ nên bot im lặng: '{text[:30]}' (gõ đúng nguyên lệnh: /menu /stats /ai /pause /resume).", 60.0)
@@ -12502,6 +12521,18 @@ class KronosDesktopApp:
                         "tp_mode": "Theo tin (lệnh 1 TP1, lệnh 2 TP2...)", "max_dev": "2.0",
                         "be_mode": "Khi giá chạm TP1", "be_plus": "0.2"}
     SIGCOPY_MAX_AGE_S = 180.0  # tin kèo cũ hơn 3 phút (app vừa mở lại, mạng chậm) -> không vào
+    # Lệnh Telegram bật/tắt từ xa (chỉ người điều khiển; gõ đúng nguyên lệnh)
+    SIGCOPY_CMD_ON = ("/copy_on", "bật copy")
+    SIGCOPY_CMD_OFF = ("/copy_off", "tắt copy")
+    SIGCOPY_CMD_STATUS = ("/copy",)
+
+    def _sigcopy_set_enabled(self, on: bool):
+        """Lệnh Telegram /copy_on, /copy_off (luồng giao diện): đổi ô bật, lưu cài đặt, ghi log như bấm tay."""
+        try:
+            self.sigcopy_vars["enabled"].set(bool(on))
+            self._sigcopy_on_change()
+        except Exception as e:
+            self._write_file_log(f"[COPY KÈO] Lỗi bật/tắt từ Telegram: {e}", is_error=True)
 
     def _sigcopy_settings_dict(self) -> dict:
         out = {}
