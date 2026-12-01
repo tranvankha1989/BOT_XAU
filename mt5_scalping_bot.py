@@ -423,6 +423,16 @@ PARAM_HELP_GUIDE = {
         "what_is_it": "Lệnh chờ copy kèo quá số giờ này chưa khớp thì bot tự hủy (tính theo giờ server MT5). 0 = không bao giờ tự hủy.",
         "how_to_set": "- 2 (Mặc định). Tối đa 72."
     },
+    "sigcopy_cancel_on_tp1": {
+        "title": "Hủy lệnh chờ còn lại khi chạm TP1 / lệnh 1 dời BE",
+        "what_is_it": "Bật: kèo đã có lệnh KHỚP mà giá chạm TP1, hoặc lệnh của kèo đã dời SL về Entry (tự dời, nút Dời BE hay tin BE của admin) thì bot hủy các lệnh chờ CÒN LẠI của cùng kèo đó. Kèo chưa khớp lệnh nào thì vẫn chờ như cũ (kể cả khi giá đã vượt TP1).\nTắt: lệnh chờ chỉ hủy khi quá thời gian chờ.",
+        "how_to_set": "- Tắt (Mặc định). Nên bật để Entry 2 không khớp muộn sau khi kèo đã xong."
+    },
+    "sigcopy_follow_be_msg": {
+        "title": "Làm theo tin dời BE của admin",
+        "what_is_it": "Bật: admin nhắn kiểu 'SL BE', 'dời SL về entry', 'BE', 'hòa vốn' (trong nhóm, hoặc bạn chuyển tiếp vào chat riêng với bot) thì bot làm như bấm nút Dời BE cho mọi lệnh copy đang mở: lệnh đang lãi đủ xa thì dời SL về Entry + BE+; lệnh đang lỗ thì dời TP về Entry + BE+ (giá quay về hòa vốn là thoát lệnh).",
+        "how_to_set": "- Tắt (Mặc định)."
+    },
     "sigcopy_be_mode": {
         "title": "Dời SL về Entry (lệnh copy)",
         "what_is_it": "- Khi giá chạm TP1: giá đi tới TP gần nhất của kèo thì mọi lệnh copy còn mở của kèo đó dời SL về Entry + BE+.\n- Khi lãi đạt số giá: lệnh nào lãi đủ số giá ở ô 'Số giá lãi để dời BE' (vd 5 = giá đi có lợi 5 USD với Vàng) thì RIÊNG lệnh đó dời SL về Entry + BE+, lệnh khác chưa đủ thì chờ.\n- Khi lãi đạt 1R: lệnh lãi bằng khoảng Entry tới SL thì dời SL về Entry + BE+.\n- Tắt: giữ nguyên SL của kèo.\nMỗi lệnh dời 1 lần; SL đã ở Entry trở lên thì không đụng.",
@@ -1166,7 +1176,7 @@ from trading_modules.indicators import calculate_atr
 from trading_modules.kronos_sampling import compute_adaptive_sampling_params
 from trading_modules.backtest_report import _BT_WIN_EPS, build_backtest_report, format_backtest_report, export_backtest_csv
 from trading_modules.ai_selfcheck import selfcheck_step, new_state as selfcheck_new_state, clean_state as selfcheck_clean_state
-from trading_modules.signal_parser import parse_signal, pick_tp, zone_deviation, entry_levels
+from trading_modules.signal_parser import parse_signal, pick_tp, zone_deviation, entry_levels, is_be_message
 
 
 class _UiSafeRLock:
@@ -12539,6 +12549,9 @@ class KronosDesktopApp:
         _combo(sec7.content, "Cách vào:", sv["entry_mode"], list(self.SIGCOPY_ENTRY_MODES), "sigcopy_entry_mode", on_s, 22)
         _entry(sec7.content, "Bước giá giữa các lệnh (0 = theo Entry admin):", sv["entry_step"], "sigcopy_entry_step", on_s)
         _entry(sec7.content, "Thời gian chờ khớp (giờ, 0 = không hủy):", sv["pending_hours"], "sigcopy_pending_hours", on_s)
+        _check(sec7.content, "Hủy lệnh chờ còn lại khi chạm TP1 / lệnh 1 dời BE", sv["cancel_on_tp1"],
+               "sigcopy_cancel_on_tp1", on_s)
+        _check(sec7.content, "Làm theo tin dời BE của admin (SL BE)", sv["follow_be_msg"], "sigcopy_follow_be_msg", on_s)
         ent_dev = _entry(sec7.content, "Lệch tối đa (giá, chỉ khi 'Vào ngay'):", sv["max_dev"], "sigcopy_max_dev", on_s)
 
         # Ô 'Lệch tối đa' chỉ dùng cho cách vào 'Vào ngay giá hiện tại': cách vào lệnh chờ thì làm mờ, khóa (01/12/2026)
@@ -12645,7 +12658,9 @@ class KronosDesktopApp:
     SIGCOPY_DEFAULTS = {"enabled": False, "group_id": "", "sender_ids": "", "num_orders": "1", "lot": "0.01",
                         "tp_mode": "Theo tin (lệnh 1 TP1, lệnh 2 TP2...)", "max_dev": "2.0",
                         "be_mode": "Khi giá chạm TP1", "be_plus": "0.2", "be_price": "5",
-                        "entry_mode": "Từng mức Entry (lệnh chờ)", "entry_step": "0", "pending_hours": "2"}
+                        "entry_mode": "Từng mức Entry (lệnh chờ)", "entry_step": "0", "pending_hours": "2",
+                        # Người dùng yêu cầu 01/12/2026: hủy lệnh chờ còn lại khi chạm TP1/lệnh 1 BE; làm theo tin BE admin
+                        "cancel_on_tp1": False, "follow_be_msg": False}
     SIGCOPY_MAX_AGE_S = 180.0  # tin kèo cũ hơn 3 phút (app vừa mở lại, mạng chậm) -> không vào
     # Lệnh Telegram bật/tắt từ xa (chỉ người điều khiển; gõ đúng nguyên lệnh)
     SIGCOPY_CMD_ON = ("/copy_on", "bật copy")
@@ -12736,6 +12751,7 @@ class KronosDesktopApp:
                 "tp_mode": self.SIGCOPY_TP_MODES.get(str(v["tp_mode"].get()).strip(), "each"), "max_dev": max_dev,
                 "be_mode": self.SIGCOPY_BE_MODES.get(str(v["be_mode"].get()).strip(), "tp1"), "be_plus": be_plus,
                 "be_price": be_price,
+                "cancel_on_tp1": bool(v["cancel_on_tp1"].get()), "follow_be_msg": bool(v["follow_be_msg"].get()),
                 "entry_mode": self.SIGCOPY_ENTRY_MODES.get(str(v["entry_mode"].get()).strip(), "levels"),
                 "entry_step": entry_step, "pending_hours": pending_hours,
                 "symbol": self._manual_mgr_symbol("XAUUSD"), "errs": "; ".join(errs)}
@@ -12827,9 +12843,10 @@ class KronosDesktopApp:
             if not text or text.startswith("/"):
                 return False
             _sig, why = parse_signal(text)
-            if why == "not_signal":
-                return False
             snap = self.__dict__.get("_sigcopy_snap") or {}
+            be_msg = (why != "" and bool(snap.get("enabled")) and bool(snap.get("follow_be_msg")) and is_be_message(text))
+            if why == "not_signal" and not be_msg:
+                return False
             if not snap.get("enabled"):
                 self._telegram_api_call(token, "sendMessage", {"chat_id": sender, "text": (
                     "[COPY KÈO] Đã nhận tin kèo nhưng Copy kèo đang TẮT nên không vào lệnh. Gõ /copy_on để bật rồi gửi lại tin.")})
@@ -12861,6 +12878,13 @@ class KronosDesktopApp:
     def _sigcopy_handle_inner(self, text: str, mid, age: float, snap: dict):
         short = " / ".join(ln.strip() for ln in str(text).splitlines() if ln.strip())[:160]
         sig, why = parse_signal(text)
+        if sig is None and snap.get("follow_be_msg") and is_be_message(text):
+            # Tin admin "SL BE / dời SL về entry" (người dùng yêu cầu 01/12/2026)
+            if age > self.SIGCOPY_MAX_AGE_S:
+                self._sigcopy_event(f"Bỏ tin dời BE: tin đã gửi {int(age)} giây trước. Tin: {short}")
+                return
+            self._sigcopy_event(f"Admin nhắn dời BE ({short}). " + self._sigcopy_be_command("admin nhắn dời SL về Entry"))
+            return
         if sig is None:
             if why != "not_signal":
                 self._sigcopy_event(f"Tin của admin giống kèo nhưng KHÔNG vào: {why}. Tin: {short}")
@@ -13080,24 +13104,8 @@ class KronosDesktopApp:
         digits = int(getattr(info, "digits", 2) or 2) if info else 2
         done, skip = [], []
         if data == "cp_be":
-            tols = self._get_symbol_tolerances(symbol)
-            min_d, eps = float(tols.get("min_stop_dist", 0.0) or 0.0), tols.get("eps_equal", 0.05)
-            be_plus = float(snap.get("be_plus", 0.2) or 0.0)
-            st = self.__dict__.setdefault("_sigcopy_be_state", {"r": {}, "done": set(), "moved": set()})
-            for p in mine:
-                is_buy = (p.type == mt5.POSITION_TYPE_BUY)
-                target = round((p.price_open + be_plus) if is_buy else (p.price_open - be_plus), digits)
-                if self._is_pos_at_be(p, eps):
-                    skip.append(f"#{p.ticket} SL đã ở Entry")
-                elif (is_buy and target >= p.price_current - min_d) or ((not is_buy) and target <= p.price_current + min_d):
-                    skip.append(f"#{p.ticket} chưa lãi đủ xa Entry")
-                elif self._modify_position_sltp(p, target, p.tp):
-                    st["done"].add(p.ticket)
-                    st["moved"].add(p.ticket)
-                    done.append(f"#{p.ticket}")
-                else:
-                    skip.append(f"#{p.ticket} MT5 từ chối")
-            head = f"Dời BE: đã dời SL về Entry+{be_plus:g} cho {len(done)}/{len(mine)} lệnh copy"
+            # Nút Dời BE (01/12/2026): lệnh lãi đủ xa -> dời SL về Entry + BE+; lệnh đang lỗ -> dời TP về Entry + BE+
+            return self._sigcopy_be_command("bạn bấm Dời BE trên Telegram")
         elif data == "cp_half":
             step = float(getattr(info, "volume_step", 0.01) or 0.01) if info else 0.01
             vmin = float(getattr(info, "volume_min", step) or step) if info else step
@@ -13120,6 +13128,108 @@ class KronosDesktopApp:
             return "Nút không rõ."
         return head + (f": {', '.join(done)}" if done else "") + (f". Bỏ qua: {'; '.join(skip)}." if skip else ".")
 
+    def _sigcopy_key(self, obj, is_order: bool = False) -> tuple:
+        """Khóa nhận kèo của 1 lệnh copy: (BUY?, TP1). TP1 lấy ở comment 'KRCP <TP1>' hoặc bảng _sigcopy_tp1."""
+        if is_order:
+            is_buy = int(getattr(obj, "type", -1)) in (2, 4, 6)
+        else:
+            is_buy = (getattr(obj, "type", -1) == getattr(mt5, "POSITION_TYPE_BUY", 0))
+        m = re.match(r"KRCP\s+([\d.]+)", str(getattr(obj, "comment", "") or ""))
+        try:
+            tp1 = float(m.group(1)) if m else float(self.__dict__.get("_sigcopy_tp1", {}).get(obj.ticket, 0.0) or 0.0)
+        except (TypeError, ValueError):
+            tp1 = 0.0
+        return (bool(is_buy), round(tp1, 2))
+
+    def _sigcopy_be_try(self, p, be_plus: float, min_d: float, digits: int) -> str:
+        """Dời BE 1 lệnh copy theo lệnh (nút / tin admin): giá đã qua Entry + BE+ đủ xa -> dời SL về đó ('sl');
+        giá còn ở phía lỗ đủ xa -> dời TP về Entry + BE+ để giá quay về hòa vốn là thoát ('tp');
+        giá quá sát mức đó -> 'wait' (thử lại sau); MT5 từ chối -> 'fail'. Luồng nền."""
+        is_buy = (p.type == mt5.POSITION_TYPE_BUY)
+        target = round((p.price_open + be_plus) if is_buy else (p.price_open - be_plus), digits)
+        cur = float(p.price_current)
+        if (is_buy and target < cur - min_d) or ((not is_buy) and target > cur + min_d):
+            return "sl" if self._modify_position_sltp(p, target, p.tp) else "fail"
+        if (is_buy and target > cur + min_d) or ((not is_buy) and target < cur - min_d):
+            return "tp" if self._modify_position_sltp(p, p.sl, target) else "fail"
+        return "wait"
+
+    def _sigcopy_be_watch_apply(self, p, be_plus: float, min_d: float, digits: int) -> bool:
+        """Thử lại dời BE cho lệnh đang chờ (danh sách _sigcopy_be_watch). Luồng nền (qua _dispatch_pos_action_async)."""
+        res = self._sigcopy_be_try(p, be_plus, min_d, digits)
+        st = self.__dict__.setdefault("_sigcopy_be_state", {"r": {}, "done": set(), "moved": set()})
+        watch = self.__dict__.setdefault("_sigcopy_be_watch", set())
+        side = "BUY" if p.type == mt5.POSITION_TYPE_BUY else "SELL"
+        if res == "sl":
+            st["done"].add(p.ticket)
+            st["moved"].add(p.ticket)
+            watch.discard(p.ticket)
+            self.log(f"[Copy kèo] Dời BE lệnh copy {side} #{p.ticket}: SL về Entry+{be_plus:g}")
+            return True
+        if res == "tp":
+            self.__dict__.setdefault("_sigcopy_be_tp", set()).add(p.ticket)
+            watch.discard(p.ticket)
+            self.log(f"[Copy kèo] Dời BE lệnh copy {side} #{p.ticket}: đang lỗ, TP về Entry+{be_plus:g} (giá về hòa vốn là thoát)")
+            return True
+        return False
+
+    def _sigcopy_be_command(self, why: str) -> str:
+        """Lệnh dời BE cho MỌI lệnh copy đang mở (nút Dời BE / tin 'SL BE' của admin, người dùng yêu cầu 01/12/2026).
+        Lệnh lãi đủ xa: SL về Entry + BE+. Lệnh đang lỗ: TP về Entry + BE+ (chờ giá về hòa vốn thì thoát).
+        Lệnh quá sát mức đó: ghi vào danh sách chờ, _sigcopy_be_step thử lại mỗi giây. Kèo của các lệnh này được
+        đánh dấu 'đã BE' để hủy lệnh chờ còn lại (nếu bật ô). Luồng nền; trả câu báo kết quả."""
+        snap = self.__dict__.get("_sigcopy_snap") or {}
+        symbol = str(snap.get("symbol", "") or "")
+        if not symbol:
+            return "Chưa có mã Vàng ở tab XAUUSD."
+        raw = self._positions_get_checked(symbol=symbol)
+        if raw is None:
+            return "Không đọc được lệnh từ MT5, thử lại sau."
+        mine = [p for p in raw if getattr(p, "magic", None) == self.SIGCOPY_MAGIC]
+        if not mine:
+            return "Không có lệnh copy kèo nào đang mở."
+        with self._mt5_lock:
+            info = mt5.symbol_info(symbol)
+        digits = int(getattr(info, "digits", 2) or 2) if info else 2
+        tols = self._get_symbol_tolerances(symbol)
+        min_d, eps = float(tols.get("min_stop_dist", 0.0) or 0.0), tols.get("eps_equal", 0.05)
+        be_plus = float(snap.get("be_plus", 0.2) or 0.0)
+        st = self.__dict__.setdefault("_sigcopy_be_state", {"r": {}, "done": set(), "moved": set()})
+        watch = self.__dict__.setdefault("_sigcopy_be_watch", set())
+        tp_set = self.__dict__.setdefault("_sigcopy_be_tp", set())
+        be_keys = self.__dict__.setdefault("_sigcopy_be_keys", set())
+        sl_n, tp_n, wait_n, skip = [], [], [], []
+        for p in mine:
+            be_keys.add(self._sigcopy_key(p))
+            if self._is_pos_at_be(p, eps):
+                skip.append(f"#{p.ticket} SL đã ở Entry")
+                continue
+            res = self._sigcopy_be_try(p, be_plus, min_d, digits)
+            if res == "sl":
+                st["done"].add(p.ticket)
+                st["moved"].add(p.ticket)
+                watch.discard(p.ticket)
+                sl_n.append(f"#{p.ticket}")
+            elif res == "tp":
+                tp_set.add(p.ticket)
+                watch.discard(p.ticket)
+                tp_n.append(f"#{p.ticket}")
+            else:
+                watch.add(p.ticket)
+                wait_n.append(f"#{p.ticket}" + (" (MT5 từ chối, thử lại)" if res == "fail" else ""))
+        self.log(f"[Copy kèo {symbol}] Dời BE ({why}): SL về Entry+{be_plus:g}: {len(sl_n)} lệnh, "
+                 f"chờ giá về Entry+{be_plus:g} thoát: {len(tp_n)} lệnh, đang chờ: {len(wait_n)} lệnh")
+        parts = [f"Dời BE ({why}):"]
+        if sl_n:
+            parts.append(f"dời SL về Entry+{be_plus:g}: {', '.join(sl_n)}.")
+        if tp_n:
+            parts.append(f"đang lỗ, đã dời TP về Entry+{be_plus:g} (giá về hòa vốn là thoát): {', '.join(tp_n)}.")
+        if wait_n:
+            parts.append(f"giá đang sát Entry, bot tự làm tiếp khi giá cách đủ xa: {', '.join(wait_n)}.")
+        if skip:
+            parts.append(f"Bỏ qua: {'; '.join(skip)}.")
+        return " ".join(parts)
+
     def _sigcopy_cancel_all(self, why: str = "bạn hủy bằng lệnh /copy_cancel") -> int:
         """Lệnh Telegram /copy_cancel (luồng nền): hủy mọi lệnh chờ copy kèo của mã Vàng. Trả số lệnh đã gửi hủy."""
         symbol = str((self.__dict__.get("_sigcopy_snap") or {}).get("symbol", "") or "")
@@ -13133,6 +13243,44 @@ class KronosDesktopApp:
             if getattr(o, "magic", None) == self.SIGCOPY_MAGIC and self._sigcopy_remove_order(o, why):
                 n += 1
         return n
+
+    def _sigcopy_kill_keys(self, symbol: str, tick, orders: list) -> dict:
+        """Kèo (khóa (BUY?, TP1)) cần hủy lệnh chờ còn lại -> lý do (người dùng yêu cầu 01/12/2026):
+        kèo đã có lệnh KHỚP và giá chạm TP1 (nhớ cả khi lệnh đã đóng ở TP1), hoặc lệnh của kèo đã dời SL về Entry
+        (tự dời / nút Dời BE / tin BE admin). Kèo không còn lệnh chờ lẫn lệnh mở thì quên. Đọc lệnh MT5 lỗi -> {} (không hủy)."""
+        filled = self.__dict__.setdefault("_sigcopy_filled_keys", set())
+        be_keys = self.__dict__.setdefault("_sigcopy_be_keys", set())
+        tp1_hit = self.__dict__.setdefault("_sigcopy_tp1_hit_keys", set())
+        try:
+            pos = self._positions_get_checked(symbol=symbol)
+            if pos is None:
+                return {}
+            eps = self._get_symbol_tolerances(symbol).get("eps_equal", 0.05)
+            live = {self._sigcopy_key(o, is_order=True) for o in orders}
+            for p in pos:
+                if getattr(p, "magic", None) != self.SIGCOPY_MAGIC:
+                    continue
+                k = self._sigcopy_key(p)
+                live.add(k)
+                filled.add(k)
+                if self._is_pos_at_be(p, eps):
+                    be_keys.add(k)
+            for st in (filled, be_keys, tp1_hit):
+                st.intersection_update(live)
+            bid = float(getattr(tick, "bid", 0.0) or 0.0) if tick is not None else 0.0
+            ask = float(getattr(tick, "ask", 0.0) or 0.0) if tick is not None else 0.0
+            out = {}
+            for k in filled:
+                is_buy, tp1 = k
+                if k not in tp1_hit and tp1 > 0 and bid > 0 and ((is_buy and bid >= tp1) or ((not is_buy) and ask <= tp1)):
+                    tp1_hit.add(k)
+                if k in tp1_hit:
+                    out[k] = f"kèo đã có lệnh khớp và giá đã chạm TP1 {tp1:g}"
+            for k in be_keys:
+                out.setdefault(k, "lệnh của kèo đã dời SL về Entry")
+            return out
+        except Exception:
+            return {}
 
     def _sigcopy_pending_step(self, cfg: dict, act: bool):
         """Lệnh chờ copy kèo đang treo (luồng giao diện, mỗi giây): báo khi khớp / bị hủy; act=True thì tự hủy khi
@@ -13166,6 +13314,10 @@ class KronosDesktopApp:
                         self._sigcopy_event(f"Lệnh chờ #{t} ({info}) không còn trên MT5 (đã khớp rồi đóng, hoặc bị hủy ngoài bot).")
         hours = float(cfg.get("pending_hours", 2.0) or 0.0)
         is_ui_thread = (threading.current_thread() is threading.main_thread())
+        # Kèo đã có lệnh khớp mà giá chạm TP1, hoặc lệnh của kèo đã dời BE -> hủy lệnh chờ còn lại (ô cancel_on_tp1, 01/12/2026)
+        kill_why = self._sigcopy_kill_keys(symbol, tick, list(mine.values()))
+        if not cfg.get("cancel_on_tp1"):
+            kill_why = {}
         rows = []
         for t, o in mine.items():
             is_buy = (o.type == getattr(mt5, "ORDER_TYPE_BUY_LIMIT", 2))
@@ -13173,9 +13325,11 @@ class KronosDesktopApp:
             known.setdefault(t, f"{side} {o.price_open:g}")
             age_s = (float(tick.time) - float(getattr(o, "time_setup", 0) or 0)) if tick is not None else 0.0
             why = None
-            # Giá chạy tới TP1 mà chưa khớp: KHÔNG hủy, đợi giá quay về vùng Entry (người dùng yêu cầu 01/12/2026)
+            # Giá chạy tới TP1 mà CHƯA khớp lệnh nào của kèo: KHÔNG hủy, đợi giá quay về vùng Entry (người dùng yêu cầu 01/12/2026)
             if hours > 0 and age_s > hours * 3600.0:
                 why = f"quá {hours:g} giờ chưa khớp"
+            if why is None:
+                why = kill_why.get(self._sigcopy_key(o, is_order=True))
             if t in rm_why:
                 status = "Đang hủy..."
             elif why and act:
@@ -13217,6 +13371,11 @@ class KronosDesktopApp:
             st["r"].pop(t, None)
         st["done"].intersection_update(open_t)
         st["moved"].intersection_update(open_t)
+        # Lệnh đã nhận lệnh dời BE (nút / tin admin): chờ giá cách Entry đủ xa (watch) hoặc đã dời TP về Entry+ (tp_set)
+        watch = self.__dict__.setdefault("_sigcopy_be_watch", set())
+        tp_set = self.__dict__.setdefault("_sigcopy_be_tp", set())
+        watch.intersection_update(open_t)
+        tp_set.intersection_update(open_t)
         if not mine:
             return []
         tols = self._get_symbol_tolerances(symbol)
@@ -13248,7 +13407,18 @@ class KronosDesktopApp:
             target = round((p.price_open + be_plus) if is_buy else (p.price_open - be_plus), digits)
             if p.ticket in st["done"] or at_be:
                 st["done"].add(p.ticket)
+                watch.discard(p.ticket)
                 status = "Bot đã dời SL về Entry, không đụng lại" if p.ticket in st["moved"] else "SL đã ở Entry trở lên"
+            elif p.ticket in tp_set:
+                status = f"Đang lỗ: chờ giá về Entry+{be_plus:g} để thoát (TP đã dời về đó)"
+            elif p.ticket in watch:
+                status = "Đã nhận lệnh dời BE: chờ giá cách Entry đủ xa để dời"
+                if act:
+                    if is_ui_thread:
+                        self._dispatch_pos_action_async(("SIGCOPY_BEW", p.ticket), self._sigcopy_be_watch_apply,
+                                                        p, be_plus, min_stop_d, digits)
+                    else:
+                        self._sigcopy_be_watch_apply(p, be_plus, min_stop_d, digits)
             elif be_mode == "off":
                 status = "Dời SL về Entry: Tắt"
             elif not act:
