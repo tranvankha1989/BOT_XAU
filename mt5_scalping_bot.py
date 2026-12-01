@@ -405,7 +405,7 @@ PARAM_HELP_GUIDE = {
     },
     "sigcopy_max_dev": {
         "title": "Giá lệch tối đa so với vùng vào",
-        "what_is_it": "Lúc nhận tin, giá hiện tại nằm trong vùng Entry hoặc cách vùng không quá số giá này thì bot vào ngay giá thị trường; xa hơn thì bỏ kèo (báo lý do).\n- Vàng: 1.0 = 1 USD giá (100 pip kiểu 0.01).",
+        "what_is_it": "CHỈ dùng khi Cách vào = 'Vào ngay giá hiện tại' (cách vào lệnh chờ Limit thì ô này bị khóa, không có tác dụng: lệnh chờ khớp đúng giá đặt). Lúc nhận tin, giá hiện tại nằm trong vùng Entry hoặc cách vùng không quá số giá này thì bot vào ngay giá thị trường; xa hơn thì bỏ kèo (báo lý do).\n- Vàng: 1.0 = 1 USD giá (100 pip kiểu 0.01).",
         "how_to_set": "- 2.0 (Mặc định cho Vàng)."
     },
     "sigcopy_entry_mode": {
@@ -425,8 +425,13 @@ PARAM_HELP_GUIDE = {
     },
     "sigcopy_be_mode": {
         "title": "Dời SL về Entry (lệnh copy)",
-        "what_is_it": "- Khi giá chạm TP1: giá đi tới TP gần nhất của kèo thì mọi lệnh copy còn mở của kèo đó dời SL về Entry + BE+.\n- Khi lãi đạt 1R: lệnh lãi bằng khoảng Entry tới SL thì dời SL về Entry + BE+.\n- Tắt: giữ nguyên SL của kèo.\nMỗi lệnh dời 1 lần; SL đã ở Entry trở lên thì không đụng.",
+        "what_is_it": "- Khi giá chạm TP1: giá đi tới TP gần nhất của kèo thì mọi lệnh copy còn mở của kèo đó dời SL về Entry + BE+.\n- Khi lãi đạt số giá: lệnh nào lãi đủ số giá ở ô 'Số giá lãi để dời BE' (vd 5 = giá đi có lợi 5 USD với Vàng) thì RIÊNG lệnh đó dời SL về Entry + BE+, lệnh khác chưa đủ thì chờ.\n- Khi lãi đạt 1R: lệnh lãi bằng khoảng Entry tới SL thì dời SL về Entry + BE+.\n- Tắt: giữ nguyên SL của kèo.\nMỗi lệnh dời 1 lần; SL đã ở Entry trở lên thì không đụng.",
         "how_to_set": "- 'Khi giá chạm TP1' (Mặc định)."
+    },
+    "sigcopy_be_price": {
+        "title": "Số giá lãi để dời BE (lệnh copy)",
+        "what_is_it": "Chỉ dùng khi 'Dời SL về Entry' = 'Khi lãi đạt số giá'. Lệnh copy nào có giá đi có lợi từ số giá này trở lên (tính từ giá vào của chính lệnh đó) thì bot dời SL lệnh đó về Entry + BE+, mỗi lệnh 1 lần. TP1, TP2 của từng lệnh giữ nguyên.\n- Vàng: 5 = 5 USD giá.",
+        "how_to_set": "- 5 (Mặc định)."
     },
     "sigcopy_be_plus": {
         "title": "Giá BE+ (lệnh copy)",
@@ -3407,7 +3412,7 @@ class KronosDesktopApp:
 
         tk.Label(
             chart_toolbar, text="(Biểu đồ lệnh: BOT = lệnh AI, TAY = lệnh bạn tự vào, SIGNAL = lệnh copy kèo; "
-                                "tam giác = vào lệnh, dấu x = đóng lệnh)",
+                                "lệnh đã đóng xem ở tab Lịch sử)",
             bg="#131822", fg="#64748b", font=("Segoe UI", 7, "italic")
         ).pack(side=tk.LEFT, padx=(8, 0))
 
@@ -12490,6 +12495,7 @@ class KronosDesktopApp:
             ent.pack(side=tk.RIGHT)
             ent.bind("<FocusOut>", on_change)
             ent.bind("<Return>", on_change)
+            return ent
 
         def _combo(parent, label, var, values, hkey, on_change, width):
             cb = ttk.Combobox(_row(parent, label, hkey), textvariable=var, values=values, state="readonly",
@@ -12533,9 +12539,31 @@ class KronosDesktopApp:
         _combo(sec7.content, "Cách vào:", sv["entry_mode"], list(self.SIGCOPY_ENTRY_MODES), "sigcopy_entry_mode", on_s, 22)
         _entry(sec7.content, "Bước giá giữa các lệnh (0 = theo Entry admin):", sv["entry_step"], "sigcopy_entry_step", on_s)
         _entry(sec7.content, "Thời gian chờ khớp (giờ, 0 = không hủy):", sv["pending_hours"], "sigcopy_pending_hours", on_s)
-        _entry(sec7.content, "Lệch tối đa (giá, khi vào ngay):", sv["max_dev"], "sigcopy_max_dev", on_s)
+        ent_dev = _entry(sec7.content, "Lệch tối đa (giá, chỉ khi 'Vào ngay'):", sv["max_dev"], "sigcopy_max_dev", on_s)
+
+        # Ô 'Lệch tối đa' chỉ dùng cho cách vào 'Vào ngay giá hiện tại': cách vào lệnh chờ thì làm mờ, khóa (01/12/2026)
+        def _sync_dev(*_a):
+            try:
+                on = self.SIGCOPY_ENTRY_MODES.get(str(sv["entry_mode"].get()).strip()) == "market"
+                ent_dev.config(state=(tk.NORMAL if on else tk.DISABLED), disabledbackground="#1a1f2b",
+                               disabledforeground="#5b6475")
+            except Exception:
+                pass
+        sv["entry_mode"].trace_add("write", _sync_dev)
+        _sync_dev()
         _combo(sec7.content, "TP:", sv["tp_mode"], list(self.SIGCOPY_TP_MODES), "sigcopy_tp_mode", on_s, 28)
-        _combo(sec7.content, "Dời SL về Entry:", sv["be_mode"], list(self.SIGCOPY_BE_MODES), "sigcopy_be_mode", on_s, 16)
+        _combo(sec7.content, "Dời SL về Entry:", sv["be_mode"], list(self.SIGCOPY_BE_MODES), "sigcopy_be_mode", on_s, 18)
+        ent_bep = _entry(sec7.content, "Số giá lãi để dời BE (từng lệnh):", sv["be_price"], "sigcopy_be_price", on_s)
+
+        def _sync_bep(*_a):
+            try:
+                on = self.SIGCOPY_BE_MODES.get(str(sv["be_mode"].get()).strip()) == "price"
+                ent_bep.config(state=(tk.NORMAL if on else tk.DISABLED), disabledbackground="#1a1f2b",
+                               disabledforeground="#5b6475")
+            except Exception:
+                pass
+        sv["be_mode"].trace_add("write", _sync_bep)
+        _sync_bep()
         _entry(sec7.content, "Giá BE+:", sv["be_plus"], "sigcopy_be_plus", on_s)
         _note(sec7.content, "Chép hoặc chuyển tiếp tin kèo của admin vào chat riêng với bot là bot vào lệnh. Đổi ô là lưu ngay. "
                             "Bảng lệnh, kèo gần đây xem ở tab COPY KÈO phía dưới.")
@@ -12620,12 +12648,13 @@ class KronosDesktopApp:
     # Luồng nghe Telegram (nền) chỉ đọc bản sao cài đặt _sigcopy_snap (luồng giao diện cập nhật mỗi giây), không đọc ô Tk.
     SIGCOPY_MAGIC = 20261201
     SIGCOPY_TP_MODES = {"Theo tin (lệnh 1 TP1, lệnh 2 TP2...)": "each", "Tất cả lệnh lấy TP1": "tp1", "Không đặt TP": "none"}
-    SIGCOPY_BE_MODES = {"Khi giá chạm TP1": "tp1", "Khi lãi đạt 1R": "1r", "Tắt": "off"}
+    # "price" (người dùng yêu cầu 01/12/2026): lệnh nào lãi đủ N giá thì riêng lệnh đó dời SL về Entry + BE+
+    SIGCOPY_BE_MODES = {"Khi giá chạm TP1": "tp1", "Khi lãi đạt số giá": "price", "Khi lãi đạt 1R": "1r", "Tắt": "off"}
     # Cách vào (01/12/2026, người dùng muốn vào từng bước theo các mức Entry admin nhắn): lệnh chờ Limit ở từng mức
     SIGCOPY_ENTRY_MODES = {"Từng mức Entry (lệnh chờ)": "levels", "Vào ngay giá hiện tại": "market"}
     SIGCOPY_DEFAULTS = {"enabled": False, "group_id": "", "sender_ids": "", "num_orders": "1", "lot": "0.01",
                         "tp_mode": "Theo tin (lệnh 1 TP1, lệnh 2 TP2...)", "max_dev": "2.0",
-                        "be_mode": "Khi giá chạm TP1", "be_plus": "0.2",
+                        "be_mode": "Khi giá chạm TP1", "be_plus": "0.2", "be_price": "5",
                         "entry_mode": "Từng mức Entry (lệnh chờ)", "entry_step": "0", "pending_hours": "2"}
     SIGCOPY_MAX_AGE_S = 180.0  # tin kèo cũ hơn 3 phút (app vừa mở lại, mạng chậm) -> không vào
     # Lệnh Telegram bật/tắt từ xa (chỉ người điều khiển; gõ đúng nguyên lệnh)
@@ -12669,7 +12698,7 @@ class KronosDesktopApp:
                 if (k == "tp_mode" and val not in self.SIGCOPY_TP_MODES) or (k == "be_mode" and val not in self.SIGCOPY_BE_MODES) \
                         or (k == "entry_mode" and val not in self.SIGCOPY_ENTRY_MODES):
                     val = d
-                if k in ("num_orders", "lot", "max_dev", "be_plus", "entry_step", "pending_hours") and not val:
+                if k in ("num_orders", "lot", "max_dev", "be_plus", "be_price", "entry_step", "pending_hours") and not val:
                     val = d
                 self.sigcopy_vars[k].set(val)
             self.__dict__["_sigcopy_last_on"] = bool(self.sigcopy_vars["enabled"].get())
@@ -12699,6 +12728,7 @@ class KronosDesktopApp:
         lot = _num("lot", "Lot (0.01-100)", 0.01, 100.0)
         max_dev = _num("max_dev", "Lệch tối đa (>= 0)", 0.0, 100000.0)
         be_plus = _num("be_plus", "Giá BE+ (>= 0)", 0.0, 100000.0)
+        be_price = _num("be_price", "Số giá lãi để dời BE (> 0)", 0.01, 100000.0)
         entry_step = _num("entry_step", "Bước giá giữa các lệnh (>= 0)", 0.0, 100000.0)
         pending_hours = _num("pending_hours", "Thời gian chờ (0-72 giờ)", 0.0, 72.0)
         gid = str(v["group_id"].get()).strip()
@@ -12715,6 +12745,7 @@ class KronosDesktopApp:
         return {"enabled": bool(v["enabled"].get()), "group_id": gid, "senders": senders, "n": n, "lot": lot,
                 "tp_mode": self.SIGCOPY_TP_MODES.get(str(v["tp_mode"].get()).strip(), "each"), "max_dev": max_dev,
                 "be_mode": self.SIGCOPY_BE_MODES.get(str(v["be_mode"].get()).strip(), "tp1"), "be_plus": be_plus,
+                "be_price": be_price,
                 "entry_mode": self.SIGCOPY_ENTRY_MODES.get(str(v["entry_mode"].get()).strip(), "levels"),
                 "entry_step": entry_step, "pending_hours": pending_hours,
                 "symbol": self._manual_mgr_symbol("XAUUSD"), "errs": "; ".join(errs)}
@@ -13205,6 +13236,7 @@ class KronosDesktopApp:
             sym_info = mt5.symbol_info(symbol)
         digits = sym_info.digits if sym_info else 2
         be_mode, be_plus = cfg.get("be_mode", "tp1"), float(cfg.get("be_plus", 0.2))
+        be_price = float(cfg.get("be_price", 5.0))
         tp1_map = self.__dict__.get("_sigcopy_tp1", {})
         is_ui_thread = (threading.current_thread() is threading.main_thread())
         rows = []
@@ -13239,6 +13271,10 @@ class KronosDesktopApp:
                     else:
                         hit = (p.price_current >= tp1) if is_buy else (p.price_current <= tp1)
                         status = f"Chờ giá chạm TP1 {tp1:g}"
+                elif be_mode == "price":
+                    # Từng lệnh riêng: giá đi có lợi >= be_price tính từ giá vào của chính lệnh đó
+                    hit = move >= be_price - 1e-9
+                    status = f"Chờ lãi {be_price:g} giá (đang {move:+.2f})"
                 elif one_r is None:
                     status = "Không có SL - không tính được 1R"
                 else:
@@ -13249,7 +13285,7 @@ class KronosDesktopApp:
                         status = "Đủ điều kiện, chờ giá cách mức BE+ đủ xa"
                     else:
                         log_m = (f"[Copy kèo {symbol}] Dời SL lệnh copy {side} #{p.ticket} về Entry+{be_plus:g} "
-                                 f"({target:.{digits}f}) ({'giá chạm TP1' if be_mode == 'tp1' else 'lãi 1R'})")
+                                 f"({target:.{digits}f}) ({'giá chạm TP1' if be_mode == 'tp1' else (f'lãi {be_price:g} giá' if be_mode == 'price' else 'lãi 1R')})")
                         st["moved"].add(p.ticket)
                         status = f"Đang dời SL về {target:.{digits}f}"
                         if is_ui_thread:
@@ -15826,7 +15862,8 @@ class KronosDesktopApp:
     # VẼ BIỂU ĐỒ HỢP NHẤT REAL-TIME & DỰ BÁO AI (400 NẾN LỊCH SỬ + CROSSHAIR TRADINGVIEW)
     # =========================================================================
     # ── Biểu đồ lệnh (người dùng yêu cầu 01/12/2026): thay dự báo AI bằng lệnh TAY (Magic 0), SIGNAL (copy kèo),
-    # lệnh chờ, mức Entry/SL/TP/dời BE và lịch sử lệnh đã đóng, ghi rõ nguồn lệnh. Chỉ đọc MT5, không sửa lệnh.
+    # lệnh chờ, mức Entry/SL/TP/dời BE, ghi rõ nguồn lệnh. Lệnh ĐÃ ĐÓNG không vẽ (người dùng chỉ xem ở tab Lịch sử).
+    # Chỉ đọc MT5, không sửa lệnh.
     CHART_SRC_COLORS = {"BOT": "#ffd54f", "TAY": "#40c4ff", "SIGNAL": "#e040fb"}
     CHART_ORDER_TYPES = {2: "BUY LIMIT", 3: "SELL LIMIT", 4: "BUY STOP", 5: "SELL STOP", 6: "BUY STOP LIMIT", 7: "SELL STOP LIMIT"}
 
@@ -15847,62 +15884,14 @@ class KronosDesktopApp:
             pass
         return ""
 
-    def _chart_closed_trades(self, symbol: str) -> list:
-        """Lệnh đã đóng ~30 giờ gần nhất của symbol (BOT/TAY/SIGNAL, nguồn theo Magic deal vào). Đọc lại tối đa mỗi 15 giây;
-        đọc lỗi -> giữ kết quả cũ. Giờ là giờ SERVER như nến MT5."""
-        cache = self.__dict__.get("_chart_hist_cache")
-        now_m = time.monotonic()
-        if cache and cache[0] == symbol and (now_m - cache[1]) < 15.0:
-            return cache[2]
-        old = cache[2] if (cache and cache[0] == symbol) else []
-        try:
-            q_from = datetime.fromtimestamp(time.time() - 30 * 3600)
-            q_to = datetime.fromtimestamp(time.time() + 7200)
-            with self._mt5_lock:
-                deals = mt5.history_deals_get(q_from, q_to)
-                if deals is None:
-                    err = mt5.last_error()
-                    if isinstance(err, (tuple, list)) and err and err[0] == 1:
-                        deals = ()
-            if deals is None:
-                return old
-            ins, outs = {}, {}
-            out_codes = (getattr(mt5, "DEAL_ENTRY_OUT", 1), getattr(mt5, "DEAL_ENTRY_OUT_BY", 3))
-            for d in deals:
-                if str(getattr(d, "symbol", "")) != symbol:
-                    continue
-                if d.entry == getattr(mt5, "DEAL_ENTRY_IN", 0):
-                    ins[d.position_id] = d
-                elif d.entry in out_codes:
-                    outs.setdefault(d.position_id, []).append(d)
-            trades = []
-            for pid, d_in in ins.items():
-                ds_out = outs.get(pid)
-                src = self._chart_src_of_magic(getattr(d_in, "magic", -1))
-                if not ds_out or not src:
-                    continue
-                last = max(ds_out, key=lambda x: x.time)
-                pnl = sum(float(getattr(x, k, 0.0) or 0.0) for x in ds_out for k in ("profit", "commission", "swap", "fee"))
-                pnl += float(getattr(d_in, "commission", 0.0) or 0.0)
-                trades.append({"pid": int(pid), "src": src, "buy": d_in.type == getattr(mt5, "DEAL_TYPE_BUY", 0),
-                               "open_ts": int(d_in.time), "open_p": float(d_in.price),
-                               "close_ts": int(last.time), "close_p": float(last.price), "pnl": pnl})
-            trades.sort(key=lambda t: t["close_ts"])
-            trades = trades[-40:]
-        except Exception:
-            return old
-        self.__dict__["_chart_hist_cache"] = (symbol, now_m, trades)
-        return trades
-
     def _chart_extra_orders(self, symbol: str) -> dict:
-        """Lệnh đang mở TAY/SIGNAL (lệnh BOT đang mở vẽ ở phần cũ), lệnh chờ BOT/TAY/SIGNAL và lệnh đã đóng của symbol.
+        """Lệnh đang mở TAY/SIGNAL (lệnh BOT đang mở vẽ ở phần cũ), lệnh chờ BOT/TAY/SIGNAL của symbol.
         Lỗi đọc -> phần đó rỗng."""
-        out = {"pos": [], "ord": [], "hist": [], "open_ids": set()}
+        out = {"pos": [], "ord": []}
         if not MT5_AVAILABLE or not symbol:
             return out
         try:
             raw = self._positions_get_checked(symbol=symbol) or []
-            out["open_ids"] = {int(p.ticket) for p in raw}
             out["pos"] = [p for p in raw if self._chart_src_of_magic(getattr(p, "magic", -1)) in ("TAY", "SIGNAL")]
         except Exception:
             pass
@@ -15913,18 +15902,15 @@ class KronosDesktopApp:
                           and int(getattr(o, "type", -1)) in self.CHART_ORDER_TYPES]
         except Exception:
             pass
-        out["hist"] = self._chart_closed_trades(symbol)
         return out
 
     @staticmethod
     def _chart_extra_sig(ex: dict) -> tuple:
-        """Chữ ký phần lệnh vẽ thêm: đổi lệnh/SL/TP/lệnh chờ/lịch sử -> vẽ lại cả biểu đồ."""
+        """Chữ ký phần lệnh vẽ thêm: đổi lệnh/SL/TP/lệnh chờ -> vẽ lại cả biểu đồ."""
         try:
             return (
                 tuple((p.ticket, round(float(p.sl), 2), round(float(p.tp), 2)) for p in ex.get("pos", [])),
                 tuple((o.ticket, round(float(o.price_open), 2), round(float(o.sl), 2), round(float(o.tp), 2)) for o in ex.get("ord", [])),
-                tuple(t["pid"] for t in ex.get("hist", [])),
-                tuple(sorted(ex.get("open_ids", ()))),
             )
         except Exception:
             return ()
@@ -15934,7 +15920,7 @@ class KronosDesktopApp:
         return f" {src} #{p.ticket} {side} {float(p.volume):g} vào {p.price_open:.2f} ({p.profit:+.1f}$){be_tag} "
 
     def _draw_chart_extra_orders(self, symbol: str, hist, tf: str, base_label_x: float, col_step_x: float, col0: int):
-        """Vẽ lệnh TAY/SIGNAL đang mở, lệnh chờ, mức SL/TP/dời BE (gộp mức trùng) và lệnh đã đóng (tam giác vào, x đóng)."""
+        """Vẽ lệnh TAY/SIGNAL đang mở, lệnh chờ, mức SL/TP/dời BE (gộp mức trùng)."""
         ex = self._chart_extra_orders(symbol)
         self._chart_extra_sig_drawn = self._chart_extra_sig(ex)
         self._chart_extra_entry_lbls = {}
@@ -16002,6 +15988,9 @@ class KronosDesktopApp:
                     if src == "SIGNAL" and snap.get("be_mode", "tp1") == "tp1":
                         m = re.match(r"KRCP\s+([\d.]+)", str(getattr(p, "comment", "") or ""))
                         trig = float(m.group(1)) if m else float(tp1_map.get(p.ticket, 0.0) or 0.0)
+                    elif src == "SIGNAL" and snap.get("be_mode") == "price":
+                        d_p = float(snap.get("be_price", 5.0))
+                        trig = (p.price_open + d_p) if is_buy else (p.price_open - d_p)
                     elif src == "SIGNAL" and snap.get("be_mode") == "1r":
                         one_r = sig_r.get(p.ticket) or (abs(p.price_open - sl) if sl > 0 else 0.0)
                         trig = (p.price_open + one_r) if (one_r and is_buy) else ((p.price_open - one_r) if one_r else 0.0)
@@ -16044,37 +16033,6 @@ class KronosDesktopApp:
                                                         lw=0.7, alpha=0.88),
                            fontsize=6.8, va="center", clip_on=True, zorder=17)
             self._pos_text_artists.append((t_lv, lv["col"] % 5))
-
-        # Lịch sử: tam giác ở nến vào lệnh, dấu x ở nến đóng lệnh, chữ nguồn + lãi/lỗ
-        try:
-            n_h = len(hist)
-            if n_h == 0 or not ex["hist"]:
-                return
-            # Giây epoch của nến (không phụ thuộc độ phân giải datetime64 của pandas)
-            ts = ((pd.to_datetime(hist["timestamps"]) - pd.Timestamp(0)) // pd.Timedelta(seconds=1)).to_numpy(dtype="int64")
-            tf_sec = {"M1": 60, "M5": 300, "M15": 900, "H1": 3600}.get(tf, 300)
-
-            def _idx(t):
-                k = int(np.searchsorted(ts, t, side="right")) - 1
-                return k if (0 <= k < n_h and t < ts[k] + tf_sec * 2) else -1
-
-            for tr in ex["hist"]:
-                if tr["pid"] in ex["open_ids"]:
-                    continue  # mới chốt một phần, lệnh còn mở
-                k_o, k_c = _idx(tr["open_ts"]), _idx(tr["close_ts"])
-                if k_c < 0:
-                    continue
-                c_src = colors[tr["src"]]
-                c_pnl = GREEN_UP if tr["pnl"] >= 0 else RED_DOWN
-                if k_o >= 0:
-                    ax.plot([k_o, k_c], [tr["open_p"], tr["close_p"]], color=c_src, linestyle=":", linewidth=0.9, alpha=0.75, zorder=29)
-                    ax.plot(k_o, tr["open_p"], marker=("^" if tr["buy"] else "v"), markersize=7, color=c_src,
-                            markeredgecolor="#000000", markeredgewidth=0.6, zorder=30)
-                ax.plot(k_c, tr["close_p"], marker="x", markersize=7, color=c_pnl, markeredgewidth=1.6, zorder=30)
-                ax.text(k_c + 0.6, tr["close_p"], f"{tr['src']} {tr['pnl']:+.1f}$", color=c_pnl, fontsize=6.8,
-                        fontweight="bold", va="bottom", clip_on=True, zorder=31)
-        except Exception:
-            pass
 
     def _draw_candlestick_chart(self, df_hist, scenarios, mean_df, action, sl_price, tp_price, symbol, tf, has_forming_candle=True):
         self.ax.clear()
@@ -16350,7 +16308,7 @@ class KronosDesktopApp:
                         )
                         self._pos_text_artists.append((t_tp, idx_p))
 
-        # 2a. Lệnh TAY / SIGNAL (copy kèo), lệnh chờ, mức dời BE và lịch sử lệnh đã đóng (01/12/2026)
+        # 2a. Lệnh TAY / SIGNAL (copy kèo), lệnh chờ, mức dời BE (01/12/2026)
         self._chart_extra_sig_drawn = None
         self._chart_extra_entry_lbls = {}
         try:

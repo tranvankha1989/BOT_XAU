@@ -1,4 +1,4 @@
-"""Biểu đồ lệnh (01/12/2026): bỏ dự báo AI, vẽ lệnh TAY/SIGNAL/lệnh chờ/lịch sử. Toàn bộ mock, không MT5 thật."""
+"""Biểu đồ lệnh (01/12/2026): bỏ dự báo AI, vẽ lệnh TAY/SIGNAL/lệnh chờ; lệnh đã đóng không vẽ. Toàn bộ mock, không MT5 thật."""
 import os
 import sys
 import types
@@ -56,19 +56,7 @@ class TestChartOrders(unittest.TestCase):
         self.assertEqual([app._chart_src_of_magic(m) for m in (0, b.KronosDesktopApp.SIGCOPY_MAGIC, BOT_MAGIC, 999)],
                          ["TAY", "SIGNAL", "BOT", ""])
 
-    def test_lich_su_ghep_vao_ra_bo_magic_la(self):
-        app = make_app()
-        deals = [deal(1, 0, 0, 1000, 3620.0), deal(1, 1, 0, 1600, 3625.0, profit=5.0),
-                 deal(2, 0, b.KronosDesktopApp.SIGCOPY_MAGIC, 1100, 3630.0, typ=1),
-                 deal(2, 1, b.KronosDesktopApp.SIGCOPY_MAGIC, 1700, 3635.0, profit=-5.0),
-                 deal(3, 0, 999, 1200, 3600.0), deal(3, 1, 999, 1300, 3601.0),   # Magic lạ: bỏ
-                 deal(4, 0, 0, 1800, 3640.0)]                                       # còn mở: bỏ
-        with mock.patch.object(b, "mt5", fake_mt5(deals=deals)):
-            tr = app._chart_closed_trades(SYM)
-        self.assertEqual([(t["pid"], t["src"], t["buy"], round(t["pnl"], 2)) for t in tr],
-                         [(1, "TAY", True, 5.0), (2, "SIGNAL", False, -5.0)])
-
-    def test_ve_lenh_tay_signal_lenh_cho_va_lich_su(self):
+    def test_ve_lenh_tay_signal_lenh_cho(self):
         cm = b.KronosDesktopApp.SIGCOPY_MAGIC
         p_tay = pos(11, 0)
         p_sig = pos(12, cm, tp=3630.0, comment="KRCP 3630")
@@ -90,7 +78,8 @@ class TestChartOrders(unittest.TestCase):
         self.assertIn("SIGNAL 2 lệnh SL lệnh chờ 3607.00", joined)  # SL trùng của 2 lệnh chờ gộp 1 nhãn
         self.assertIn("TAY #11 dời BE khi tới 3630.00", joined)    # 1R = 10, kích hoạt 1R
         self.assertNotIn("SIGNAL #12 dời BE", joined)              # dời BE tại TP1 = đúng TP của lệnh -> không vẽ trùng
-        self.assertIn("TAY +2.0$", joined)                         # lệnh đã đóng
+        self.assertNotIn("đóng", joined)                           # lệnh đã đóng KHÔNG vẽ (xem tab Lịch sử)
+        self.assertEqual(app.ax.lines and [l for l in app.ax.lines if l.get_marker() in ("^", "v", "x")], [])
         self.assertIsNotNone(app._chart_extra_sig_drawn)
         self.assertIn(11, app._chart_extra_entry_lbls)
 

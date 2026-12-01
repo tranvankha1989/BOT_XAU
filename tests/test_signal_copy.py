@@ -457,6 +457,28 @@ class TestBeStep(unittest.TestCase):
         app, _ = self.run_step([self.pos(1, 0, 3600.0, 3610.5, 3590.0, 3650.0, comment="")], be_mode="1r")  # BUY lãi 1.05R
         self.assertAlmostEqual(app._modify_position_sltp.call_args[0][1], 3600.2)
 
+    def test_lai_du_so_gia_doi_rieng_tung_lenh(self):
+        # BUY vào 3619 đang 3624.1 (lãi 5.1 giá) -> dời riêng lệnh này; SELL vào 3630 đang 3627 (lãi 3 giá) -> chờ
+        p1 = self.pos(1, 0, 3619.0, 3624.1, 3507.0, 3630.0, comment="KRCP 3630.00")
+        p2 = self.pos(2, 1, 3630.0, 3627.0, 3640.0, 3600.0, comment="KRCP 3610.00")
+        app = make_app()
+        app._positions_get_checked = mock.Mock(return_value=[p1, p2])
+        app._modify_position_sltp = mock.Mock(return_value=True)
+        app._dispatch_pos_action_async = mock.Mock(side_effect=lambda key, fn, *a, **k: fn(*a))
+        with mock.patch.multiple(b.mt5, create=True, symbol_info=mock.Mock(return_value=types.SimpleNamespace(digits=2)),
+                                 POSITION_TYPE_BUY=0):
+            rows = app._sigcopy_be_step(dict(app._sigcopy_snap, be_mode="price", be_price=5.0), act=True)
+        app._modify_position_sltp.assert_called_once()
+        self.assertIs(app._modify_position_sltp.call_args[0][0], p1)
+        self.assertAlmostEqual(app._modify_position_sltp.call_args[0][1], 3619.2)
+        self.assertAlmostEqual(app._modify_position_sltp.call_args[0][2], 3630.0)  # giữ TP1 của lệnh
+        self.assertIn("Chờ lãi 5 giá", rows[1]["status"])
+
+    def test_o_so_gia_doc_va_luu(self):
+        self.assertEqual(b.KronosDesktopApp.SIGCOPY_BE_MODES["Khi lãi đạt số giá"], "price")
+        self.assertEqual(b.KronosDesktopApp.SIGCOPY_DEFAULTS["be_price"], "5")
+        self.assertEqual(b.KronosDesktopApp.SIGCOPY_DEFAULTS["be_mode"], "Khi giá chạm TP1")  # mặc định không đổi
+
 
 if __name__ == "__main__":
     unittest.main()
