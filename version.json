@@ -1,6 +1,6 @@
 {
-  "version": "1.3.62",
+  "version": "1.3.63",
   "name": "Trading AI PRO by Kha Tran Design",
   "release_date": "2026-12-01",
-  "description": "Phiên bản v1.3.62:\n- COPY KÈO làm đúng theo tin: giá đã chạy quá TP1 vẫn đặt lệnh chờ ở vùng Entry admin nhắn và đợi giá quay về (trước đây bỏ kèo). Lệnh chờ chỉ tự hủy khi quá 'Thời gian chờ khớp' (0 = không bao giờ hủy).\n- Chặn kèo trùng: gửi lại cùng một kèo (cùng chiều, SL, TP1) khi kèo đó còn lệnh chờ hoặc lệnh đang mở thì bot không vào thêm, báo 'kèo này đã có lệnh'.\n- Nên chạy thử trên DEMO trước."
+  "description": "Phiên bản v1.3.63:\n- COPY KÈO: nút 'Đóng hết' trên Telegram bấm 1 lần là đóng mọi lệnh copy và hủy lệnh chờ (bỏ bước bấm 2 lần).\n- Tin báo vào lệnh copy ghi rõ SL của từng lệnh."
 }
