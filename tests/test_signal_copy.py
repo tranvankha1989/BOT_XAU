@@ -54,6 +54,7 @@ def make_app(snap=None):
     app.__dict__.update(
         _mt5_lock=mock.MagicMock(), _telegram_queue=mock.Mock(), log=mock.Mock(), _write_file_log=mock.Mock(),
         _tg_diag=mock.Mock(), _get_symbol_tolerances=mock.Mock(return_value={"min_stop_dist": 0.1, "eps_equal": 0.05}),
+        _positions_get_checked=mock.Mock(return_value=[]),
     )
     s = {"enabled": True, "group_id": GID, "senders": ["777"], "n": 2, "lot": 0.01, "tp_mode": "each",
          "max_dev": 2.0, "be_mode": "tp1", "be_plus": 0.2, "symbol": "XAUUSDm", "errs": "",
@@ -66,7 +67,8 @@ def make_app(snap=None):
 def fake_mt5(bid, ask):
     tick = types.SimpleNamespace(bid=bid, ask=ask)
     info = types.SimpleNamespace(digits=3, volume_step=0.01, volume_min=0.01, volume_max=100.0, point=0.001)
-    return mock.patch.multiple(b.mt5, create=True, symbol_select=mock.Mock(return_value=True),
+    return mock.patch.multiple(b.mt5, create=True, symbol_select=mock.Mock(return_value=True), orders_get=mock.Mock(return_value=[]),
+                               POSITION_TYPE_BUY=0,
                                symbol_info_tick=mock.Mock(return_value=tick), symbol_info=mock.Mock(return_value=info),
                                TRADE_ACTION_DEAL=1, ORDER_TYPE_BUY=0, ORDER_TYPE_SELL=1, ORDER_TIME_GTC=0,
                                ORDER_FILLING_IOC=1, TRADE_ACTION_PENDING=5, ORDER_TYPE_BUY_LIMIT=2,
@@ -122,6 +124,37 @@ class TestHandle(unittest.TestCase):
         self.assertEqual(app._send_mt5_order_with_retry.call_args[0][0]["tp"], 0.0)
 
 
+class TestDupAndPassedTp1(unittest.TestCase):
+    """01/12/2026: giá đã vượt TP1 vẫn đặt lệnh chờ ở vùng Entry; kèo trùng đang còn lệnh thì không vào thêm."""
+    BUY = "Buy scalp\nEntry 3617 - 3619\nSL 3507\nTP 3630- 3635 - 3660"
+
+    def go(self, existing_orders=(), existing_pos=()):
+        app = make_app({"entry_mode": "levels", "n": 2})
+        app._positions_get_checked = mock.Mock(return_value=list(existing_pos))
+        app._send_mt5_order_with_retry = mock.Mock(side_effect=[(True, types.SimpleNamespace(order=10 + i, price=0.0), "") for i in range(5)])
+        with fake_mt5(3638.0, 3638.2):
+            b.mt5.orders_get.return_value = list(existing_orders)
+            app._sigcopy_handle_inner(self.BUY, 1, 5.0, app._sigcopy_snap)
+        return app
+
+    def test_gia_da_qua_tp1_van_dat_lenh_cho(self):
+        app = self.go()
+        reqs = [c[0][0] for c in app._send_mt5_order_with_retry.call_args_list]
+        self.assertEqual([(r["action"], r["type"], r["price"]) for r in reqs], [(5, 2, 3619.0), (5, 2, 3617.0)])
+
+    def test_keo_trung_khong_vao_them(self):
+        o = types.SimpleNamespace(ticket=10, magic=b.KronosDesktopApp.SIGCOPY_MAGIC, type=2, sl=3507.0, comment="KRCP 3630.00")
+        app = self.go(existing_orders=[o])
+        app._send_mt5_order_with_retry.assert_not_called()
+        self.assertIn("đã có 1 lệnh copy", app._telegram_queue.put.call_args[0][0][0])
+        p = types.SimpleNamespace(ticket=11, magic=b.KronosDesktopApp.SIGCOPY_MAGIC, type=0, sl=3619.2, comment="KRCP 3630.00")
+        app = self.go(existing_pos=[p])  # lệnh đã khớp, SL đã dời BE: vẫn là kèo trùng
+        app._send_mt5_order_with_retry.assert_not_called()
+        khac = types.SimpleNamespace(ticket=12, magic=b.KronosDesktopApp.SIGCOPY_MAGIC, type=2, sl=3600.0, comment="KRCP 3640.00")
+        app = self.go(existing_orders=[khac])  # kèo khác -> vẫn vào
+        self.assertEqual(app._send_mt5_order_with_retry.call_count, 2)
+
+
 class TestLevels(unittest.TestCase):
     LV = {"entry_mode": "levels"}
 
@@ -157,9 +190,9 @@ class TestLevels(unittest.TestCase):
         app = self.run_handle(SAMPLE, 3615.0, 3615.2, snap={"n": 3, "entry_step": 6.0})   # 3627 ok, 3633 = SL -> bỏ
         self.assertEqual([x["price"] for x in self.reqs(app)], [3621.0, 3627.0])
 
-    def test_gia_da_toi_tp1_bo_keo(self):
-        app = self.run_handle(SAMPLE, 3609.0, 3609.2)
-        app._send_mt5_order_with_retry.assert_not_called()
+    def test_gia_da_toi_tp1_van_dat_lenh_cho(self):
+        app = self.run_handle(SAMPLE, 3609.0, 3609.2)                    # SELL, giá đã dưới TP1 -> vẫn chờ ở vùng Entry
+        self.assertEqual(app._send_mt5_order_with_retry.call_count, 2)
 
     def test_buy_tin_mau_2(self):
         txt = "Buy scalp\nEntry 3564 - 3566\nSL 3544\nTP 3578- 3590 - 3625"
@@ -196,9 +229,9 @@ class TestPendingStep(unittest.TestCase):
         app, _ = self.run_step([self.order(1, setup=1000)], 3615.0, 3615.2, 1000 + 2 * 3600 + 1)
         self.assertEqual(app._send_mt5_order_with_retry.call_args[0][0], {"action": 8, "order": 1})
 
-    def test_gia_toi_tp1_thi_huy(self):
+    def test_gia_toi_tp1_khong_huy(self):
         app, _ = self.run_step([self.order(1, setup=1000)], 3609.9, 3610.0, 1100)
-        app._send_mt5_order_with_retry.assert_called_once()
+        app._send_mt5_order_with_retry.assert_not_called()
 
     def test_dang_tat_khong_huy(self):
         app, _ = self.run_step([self.order(1, setup=1000)], 3609.9, 3610.0, 99999, act=False)
