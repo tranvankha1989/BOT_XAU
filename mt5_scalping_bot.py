@@ -216,6 +216,11 @@ PARAM_HELP_GUIDE = {
         "what_is_it": "Số luồng CPU dùng để chạy phân tích AI. Chỉ ảnh hưởng TỐC ĐỘ, không làm AI chính xác hơn. Hai máy đặt CÙNG số luồng sẽ cho kết quả phân tích AI giống nhau (khác số luồng thì sai số làm tròn khác, đôi khi đổi kịch bản AI). Áp dụng chung cho cả XAUUSD và BTCUSD.",
         "how_to_set": "- Auto (mặc định): bot tự chọn mức an toàn của máy (tối đa 4 luồng và không quá 1/2 số luồng CPU).\n- Muốn 2 máy ra cùng kết quả: đặt cùng một số trên cả 2 máy, chọn số mà máy YẾU hơn chạy được (vd. 2).\n- Chọn vượt mức an toàn của máy (vd. 6, 8 trên máy 4 luồng): bot tự hạ về mức an toàn và ghi log, để chống quá tải/sập nguồn."
     },
+    "paper_trade": {
+        "title": "Lệnh ẢO (không gửi lệnh lên MT5)",
+        "what_is_it": "Bật: bot AI vẫn phân tích và vào lệnh như thường nhưng lệnh KHÔNG gửi lên MT5. Lệnh chạy trong phần mềm theo giá thật: SL/TP khớp theo giá thật, dời BE/trailing vẫn chạy, lãi/lỗ và thống kê tính riêng (Magic ảo riêng, tab Lịch sử khi bật chỉ hiện lệnh ảo). Tin Telegram ghi [LỆNH ẢO]. Copy kèo và lệnh tay vẫn chạy THẬT. Không chép khi Xuất/Nhập cấu hình.",
+        "how_to_set": "- Tắt (Mặc định).\n- Bật để thử AI/cài đặt mới bằng giá thật mà không mất tiền. Lệnh ảo đang mở vẫn tự khớp SL/TP khi bạn tắt chế độ này (chỉ khi app đang mở)."
+    },
     "magic_number": {
         "title": "Mã định danh lệnh (Magic Number)",
         "what_is_it": "Mã số định danh riêng biệt gắn vào mỗi lệnh của bot trên MT5, giúp bot nhận diện và chỉ quản lý đúng các lệnh của mình, hoàn toàn không can thiệp vào lệnh tay của bạn hoặc của bot khác.",
@@ -666,6 +671,7 @@ DEFAULT_PROFILE_SETTINGS = {
         "magic_number": "20260501",
         "mt5_path": DEFAULT_MT5_PATH,
         "ai_threads": "Auto",
+        "paper_trade": False,
         "scenarios": "8",
         "consensus": "75",
         "max_dispersion": "2.5",
@@ -742,6 +748,7 @@ DEFAULT_PROFILE_SETTINGS = {
         "magic_number": "20260502",
         "mt5_path": DEFAULT_MT5_PATH,
         "ai_threads": "Auto",
+        "paper_trade": False,
         "scenarios": "8",
         "consensus": "75",
         "max_dispersion": "2.5",
@@ -1177,6 +1184,7 @@ from trading_modules.kronos_sampling import compute_adaptive_sampling_params
 from trading_modules.backtest_report import _BT_WIN_EPS, build_backtest_report, format_backtest_report, export_backtest_csv
 from trading_modules.ai_selfcheck import selfcheck_step, new_state as selfcheck_new_state, clean_state as selfcheck_clean_state
 from trading_modules.signal_parser import parse_signal, pick_tp, zone_deviation, entry_levels, is_be_message
+from trading_modules.paper_broker import PaperBroker, is_paper_ticket
 
 
 class _UiSafeRLock:
@@ -1447,6 +1455,7 @@ class KronosDesktopApp:
 
         self._cleanup_workspace_junk()
         self._init_file_logger()
+        self._install_paper_broker()
         self._setup_styles()
         self._build_ui()
         self.load_user_settings()
@@ -2884,6 +2893,9 @@ class KronosDesktopApp:
         self.magic_number_var = self._add_labeled_entry(sec1.content, "Magic Number (Mã lệnh):", "20260501", help_key="magic_number")
         self.mt5_path_var = self._add_labeled_entry(sec1.content, "Đường dẫn MT5:", DEFAULT_MT5_PATH, entry_width=18, help_key="mt5_path")
         self.ai_threads_var = self._add_labeled_combo(sec1.content, "Số luồng AI (CPU):", AI_THREAD_CHOICES, "Auto", help_key="ai_threads")
+        # Chế độ LỆNH ẢO (người dùng yêu cầu 01/12/2026): bot AI vào lệnh trong phần mềm, không gửi lên MT5
+        self.paper_trade_var = tk.BooleanVar(value=False)
+        self._add_checkbutton(sec1.content, "Lệnh ẢO (không gửi lệnh lên MT5):", self.paper_trade_var, help_key="paper_trade")
         tk.Button(
             sec1.content, text="↺ Khôi phục mặc định Mục 1 (Cài đặt cơ bản)", bg="#161e2e", fg="#94a3b8",
             activebackground="#25334c", activeforeground=GOLD_ACCENT,
@@ -6705,6 +6717,7 @@ class KronosDesktopApp:
             "magic_number": self.magic_number_var,
             "mt5_path": self.mt5_path_var,
             "ai_threads": self.ai_threads_var,
+            "paper_trade": self.paper_trade_var,
             "scenarios": self.scenarios_var,
             "consensus": self.consensus_var,
             "max_dispersion": self.max_dispersion_var,
@@ -6939,7 +6952,7 @@ class KronosDesktopApp:
 
     # Thông số riêng từng máy: KHÔNG chép khi Xuất / Nhập file cấu hình (người dùng yêu cầu 19/11, tránh đè dữ liệu máy khác):
     # Magic, đường dẫn MT5, số luồng AI (Mục 1) và toàn bộ Mục 5 Telegram (mỗi máy giữ bot / nhóm Telegram riêng)
-    MACHINE_LOCAL_KEYS = ("magic_number", "mt5_path", "ai_threads",
+    MACHINE_LOCAL_KEYS = ("magic_number", "mt5_path", "ai_threads", "paper_trade",
                           "telegram_enabled", "telegram_bot_token", "telegram_chat_id", "telegram_admin_ids", "telegram_notify_open", "telegram_notify_close")
     # Trạng thái riêng từng máy (tab đang mở, chiều cao bảng dưới, bot đang chạy tự động để bật lại sau cập nhật): cũng không chép
     MACHINE_LOCAL_STATE_KEYS = ("last_active_tab", "bottom_panel_height", "auto_running_profiles")
@@ -7333,7 +7346,7 @@ class KronosDesktopApp:
 
     # Danh sách khóa cấu hình theo từng Mục của menu (nút Khôi phục mặc định + bảng thông số Backtest dùng chung)
     SETTINGS_SECTION_MAP = {
-        1: ("Mục 1: Cài đặt cơ bản", ["symbol", "analysis_tf", "tf", "lot", "max_pos", "magic_number", "mt5_path", "ai_threads"]),
+        1: ("Mục 1: Cài đặt cơ bản", ["symbol", "analysis_tf", "tf", "lot", "max_pos", "magic_number", "mt5_path", "ai_threads", "paper_trade"]),
         2: ("Mục 2: Bộ lọc Entry & Nhồi lệnh", ["scenarios", "consensus", "max_dispersion", "min_move", "expected_move_k", "max_spread", "sl_atr", "sl_buffer", "max_sl_price", "rr", "min_real_rr", "min_entry_spacing", "halve_spacing_with_sl", "entry_mode", "allow_opposite_entry", "one_order_per_candle", "trend_filter", "confirm_entry_pa", "pa_fail_open", "pa_min_confirmations", "structure_conflict_mode", "use_confidence_gate", "blocked_trading_windows", "structure_direction"]),
         3: ("Mục 3: Quản lý lệnh & Chốt lời", ["auto_be", "be_trigger_r", "auto_trail", "trail_dist_r", "auto_rev_close", "rev_consensus", "rev_be_consensus", "rev_min_move", "be_plus_price", "rev_loss_mode", "basket_tp_usd", "basket_cooldown_mins", "max_hold_mins", "max_hold_action", "daily_tp_usd", "daily_sl_usd", "max_consec_loss", "cooldown_mins", "fast_sl_cooldown_candles", "fast_sl_same_dir", "recovery_close", "stack_half_be", "recovery_mode", "ai_selfcheck_n", "ai_selfcheck_candles", "ai_selfcheck_min_pct"]),
         4: ("Mục 4: Phân tích AI & Mô hình", ["engine", "model", "hf_space", "hf_token", "lookback", "pred_len", "ai_temperature", "debug_trace"]),
@@ -8351,9 +8364,11 @@ class KronosDesktopApp:
                 "callback_query_id": cq_id, "text": self._tg_deny_control_text(chat_id), "show_alert": True})
             return
         if data in dict((d, t) for t, d in self.SIGCOPY_BUTTONS):
-            if not self._tg_can_control(chat_id, cq_from):
+            # Admin nhóm Telegram của bạn cũng bấm được 3 nút này (người dùng chọn 01/12/2026); việc khác vẫn chỉ ID Mục 5
+            grp_admin = str(chat_id).startswith("-") and bool(cq_from) and cq_from in self._tg_group_admin_ids(token, str(chat_id))
+            if not (self._tg_can_control(chat_id, cq_from) or grp_admin):
                 self._telegram_api_call(token, "answerCallbackQuery", {
-                    "callback_query_id": cq_id, "text": "Chỉ chủ bot được quản lý lệnh copy kèo.", "show_alert": True})
+                    "callback_query_id": cq_id, "text": "Chỉ chủ bot hoặc admin nhóm được quản lý lệnh copy kèo.", "show_alert": True})
                 return
             if msg_id:
                 self._tg_mark_kb_stale(chat_id, msg_id)
@@ -8701,6 +8716,8 @@ class KronosDesktopApp:
             f"{dir_dot} {sym_tag} {action} {lot:.2f} @ {price:.2f} · {now_str}\n"
             f"SL {sl:.2f} (-{sl_dist:.2f}) · TP {tp:.2f} (+{tp_dist:.2f} · {rr_val:.1f}R){ai_str} · #{ticket}"
         )
+        if is_paper_ticket(ticket):
+            msg = "[LỆNH ẢO] " + msg
         self._telegram_queue.put((msg, None))
 
     def _telegram_notify_order_closed(self, cd: dict, day_pnl: float = None):
@@ -8745,6 +8762,8 @@ class KronosDesktopApp:
             f"{icon + ' ' if icon else ''}{sym_tag} {cd.get('type')} {net_pnl:+.2f}${r_suffix} · {status_short}\n"
             f"{open_p:.2f} → {close_p:.2f} · giữ {dur_str} · Ngày {float(day_pnl):+.2f}$ · #{cd.get('ticket')}"
         )
+        if is_paper_ticket(cd.get("ticket")):
+            msg = "[LỆNH ẢO] " + msg
         self._telegram_queue.put((msg, None))
 
     def _telegram_fresh_closed_deals(self, pk: str, symbol: str, positions, closed_deals: list) -> list:
@@ -10320,6 +10339,8 @@ class KronosDesktopApp:
                         self._check_pending_pullback_order(bg_sym, bg_tick, profile_key=bg_pk)
                         self._pb_heartbeat(bg_pk, bg_sym, bg_tick)
 
+                # Lệnh ẢO: khớp SL/TP theo tick thật (01/12/2026)
+                self._paper_tick()
                 # Quản lý lệnh vào tay (tab LỆNH TAY, bật/tắt riêng, chạy cả khi bot đang dừng)
                 self._manual_mgr_tick()
                 # Copy kèo Telegram (tab COPY KÈO): dời SL về Entry cho lệnh copy, chạy cả khi bot đang dừng
@@ -11143,6 +11164,36 @@ class KronosDesktopApp:
             self._write_file_log(f"[POSITIONS_GET_EX] mt5.positions_get({kwargs}) ngoại lệ: {e}", is_error=True)
             return None
 
+    def _install_paper_broker(self):
+        """Gắn PaperBroker thay biến mt5 của module (chỉ app thật; replay không chạy __init__ nên không gắn).
+        Khi không có lệnh nào dùng magic ảo / ticket ảo, PaperBroker chuyển thẳng mọi lời gọi sang MT5 thật."""
+        global mt5
+        self._paper = None
+        if not MT5_AVAILABLE or mt5 is None:
+            return
+        try:
+            if not isinstance(mt5, PaperBroker):
+                mt5 = PaperBroker(mt5, os.path.join(SETTINGS_DIR, "paper_trades.json"))
+            self._paper = mt5
+        except Exception as e:
+            self._write_file_log(f"[LỆNH ẢO] Không bật được bộ lệnh ảo: {e}", is_error=True)
+
+    def _paper_tick(self):
+        """Mỗi giây (luồng giao diện): lệnh ảo chạm SL/TP theo tick thật thì đóng. Không có lệnh ảo -> không làm gì."""
+        pb = self.__dict__.get("_paper")
+        if pb is None or not pb.has_open():
+            return
+        try:
+            with self._mt5_lock:
+                closed = pb.process()
+            for t, how, px, pnl in closed:
+                self.log(f"[LỆNH ẢO] Lệnh ảo #{t} chạm {'SL' if how == 'sl' else 'TP'} ở {px:.2f}, lãi/lỗ {pnl:+.2f}$")
+        except Exception as e:
+            now_m = time.monotonic()
+            if now_m - self.__dict__.get("_paper_err_ts", -1e9) >= 60.0:
+                self.__dict__["_paper_err_ts"] = now_m
+                self._write_file_log(f"[LỆNH ẢO] Lỗi khớp SL/TP lệnh ảo: {e}", is_error=True)
+
     def _get_bot_positions(self, symbol: str, profile_key: str = None) -> list:
         """
         Lấy danh sách lệnh đang mở trên MT5 thuộc quyền quản lý của Bot cho một profile và symbol cụ thể.
@@ -11157,17 +11208,26 @@ class KronosDesktopApp:
             return []
         pk = profile_key or self._resolve_profile_by_symbol(sym_str)
         target_magic = self._get_profile_magic_number(pk)
+        # Gồm cả lệnh của magic thật và magic ẢO (01/12/2026): đổi chế độ lệnh ảo khi còn lệnh mở thì bot vẫn quản lý lệnh cũ
+        base_magic = self._get_profile_base_magic(pk)
+        magics = {target_magic, base_magic, self._paper_magic_of(base_magic)}
         try:
             raw_pos = self._positions_get_checked(symbol=sym_str)
             if not raw_pos:
                 return []
-            return [p for p in raw_pos if getattr(p, "magic", 0) == target_magic]
+            return [p for p in raw_pos if getattr(p, "magic", 0) in magics]
         except Exception as e:
             self.log_error("GET_BOT_POSITIONS", e, show_in_ui=False)
             return []
 
-    def _get_profile_magic_number(self, profile_key: str = None) -> int:
-        """Lấy Magic Number do người dùng thiết lập cho từng Tab (XAUUSD mặc định 20260501, BTCUSD mặc định 20260502)."""
+    # Chế độ LỆNH ẢO (01/12/2026): magic ảo = 900000000 + (magic thật % 100000000), chỉ dùng cho lệnh ảo
+    PAPER_MAGIC_BASE = 900_000_000
+
+    def _paper_magic_of(self, base_magic: int) -> int:
+        return self.PAPER_MAGIC_BASE + (int(base_magic) % 100_000_000)
+
+    def _get_profile_base_magic(self, profile_key: str = None) -> int:
+        """Magic Number THẬT người dùng đặt cho Tab (XAUUSD mặc định 20260501, BTCUSD mặc định 20260502)."""
         pk = profile_key or self.active_profile_key
         cfg = self._get_profile_cfg(pk)
         default_magic = 20260502 if pk == "BTCUSD" else 20260501
@@ -11177,6 +11237,30 @@ class KronosDesktopApp:
             return m_val if m_val > 0 else default_magic
         except Exception:
             return default_magic
+
+    def _paper_on(self, profile_key: str = None) -> bool:
+        pk = profile_key or self.active_profile_key
+        try:
+            return self._cfg_flag(self._get_profile_cfg(pk), "paper_trade")
+        except Exception:
+            return False
+
+    def _get_profile_magic_number(self, profile_key: str = None) -> int:
+        """Magic Number của bot cho Tab: Magic thật; chế độ LỆNH ẢO bật thì là magic ảo (lệnh mở với magic ảo được
+        PaperBroker xử lý trong phần mềm, không gửi lên MT5). Đồng thời cập nhật danh sách magic ảo của PaperBroker."""
+        pk = profile_key or self.active_profile_key
+        base = self._get_profile_base_magic(pk)
+        on = self._paper_on(pk)
+        pb = self.__dict__.get("_paper")
+        if pb is not None:
+            try:
+                if on:
+                    pb.paper_magics.add(self._paper_magic_of(base))
+                else:
+                    pb.paper_magics.discard(self._paper_magic_of(base))
+            except Exception:
+                pass
+        return self._paper_magic_of(base) if on else base
 
     def _resolve_position_magic(self, pid: int, entry_by_pos: dict = None):
         """
@@ -12795,6 +12879,20 @@ class KronosDesktopApp:
         except Exception:
             pass
 
+    def _tg_group_admin_ids(self, token: str, gid: str) -> set:
+        """ID admin của nhóm Telegram (getChatAdministrators, nhớ 10 phút; lỗi -> danh sách cũ, thử lại sau 1 phút). Luồng nền."""
+        cache = self.__dict__.setdefault("_tg_grp_admins", {})
+        ts, ids = cache.get(gid, (0.0, set()))
+        if time.time() - ts >= 600.0:
+            res = self._telegram_api_call(token, "getChatAdministrators", {"chat_id": gid}, timeout=15)
+            if isinstance(res, dict) and res.get("ok"):
+                ids = {str((m.get("user") or {}).get("id", "")) for m in (res.get("result") or []) if isinstance(m, dict)}
+                ids.discard("")
+                cache[gid] = (time.time(), ids)
+            else:
+                cache[gid] = (time.time() - 540.0, ids)
+        return ids
+
     def _sigcopy_admin_ids(self, token: str, gid: str) -> set:
         """ID admin nhóm bắn kèo (getChatAdministrators, nhớ 10 phút; lỗi thì thử lại sau 1 phút). Luồng nền."""
         cache = self.__dict__.setdefault("_sigcopy_admins", {})
@@ -13860,7 +13958,7 @@ class KronosDesktopApp:
 
             tag = "profit_pos" if pos.profit >= 0 else "profit_neg"
             pos_vals = (
-                str(pos.ticket), open_time, dur_str, pos.symbol, type_str, f"{pos.volume:.2f}",
+                str(pos.ticket), open_time, dur_str, pos.symbol, (type_str + " ẢO") if is_paper_ticket(pos.ticket) else type_str, f"{pos.volume:.2f}",
                 f"{pos.price_open:.2f}", f"{pos.price_current:.2f}",
                 f"{pos.sl:.2f}" if pos.sl > 0 else "---",
                 f"{pos.tp:.2f}" if pos.tp > 0 else "---",
@@ -14658,6 +14756,8 @@ class KronosDesktopApp:
                             self.ax.set_ylim(self.saved_ylim)
 
                     mode_label = "BIỂU ĐỒ REAL-TIME & DỰ BÁO AI" if show_ai_ov else "BIỂU ĐỒ LỆNH REAL-TIME"
+                    if self._paper_on(self.active_profile_key):
+                        mode_label = "LỆNH ẢO - " + mode_label
                     zoom_hint = " [Nháy đúp để Reset]" if self.user_zoomed else ""
                     if show_ai_ov and active_tf != ana_tf:
                         zoom_hint = f" [💡 Bấm nút {ana_tf} để xem 6 nến dự báo AI]"
@@ -16777,6 +16877,8 @@ class KronosDesktopApp:
         )
 
         mode_label = "BIỂU ĐỒ REAL-TIME & DỰ BÁO AI" if show_ai_ov else "BIỂU ĐỒ LỆNH REAL-TIME"
+        if self._paper_on(self.active_profile_key):
+            mode_label = "LỆNH ẢO - " + mode_label
         zoom_hint = " [Nháy đúp để Reset]" if self.user_zoomed else ""
         ana_tf_hint = self.analysis_tf_var.get().strip()
         if show_ai_ov and tf != ana_tf_hint:
