@@ -1,6 +1,6 @@
 {
-  "version": "1.3.69",
+  "version": "1.3.70",
   "name": "Trading AI PRO by Kha Tran Design",
   "release_date": "2026-12-01",
-  "description": "Phiên bản v1.3.69:\n- Nút 'Đóng hết' trên Telegram: đóng cả lệnh copy kèo VÀ lệnh tay (Vàng), hủy mọi lệnh chờ Limit của cả hai. Lệnh của bot AI không bị đụng."
+  "description": "Phiên bản v1.3.70:\n- COPY KÈO (Menu Mục 7): thêm ô 'Cho admin nhóm bấm nút Dời BE / Chốt 50% / Đóng hết' (mặc định tắt). Tắt: chỉ người có ID ở Mục 5 bấm được 3 nút; bật: admin nhóm Telegram của bạn cũng bấm được."
 }
