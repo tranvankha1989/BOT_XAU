@@ -438,6 +438,11 @@ PARAM_HELP_GUIDE = {
         "what_is_it": "Bật: admin trong nhóm Telegram của bạn (ô 'ID nhóm chat' Mục 5) bấm được 3 nút Dời BE / Chốt 50% / Đóng hết (Đóng hết đóng cả lệnh copy kèo + lệnh tay Vàng và hủy lệnh chờ). Tắt: chỉ người có ID ở ô 'ID người điều khiển' Mục 5 bấm được. Bật/tắt bot và các lệnh khác luôn chỉ người có ID.",
         "how_to_set": "- Tắt (Mặc định)."
     },
+    "sigcopy_all_buttons": {
+        "title": "Cho MỌI thành viên nhóm bấm nút copy kèo",
+        "what_is_it": "Bật: BẤT KỲ ai trong nhóm Telegram của bạn (ô 'ID nhóm chat' Mục 5) bấm được 3 nút Dời BE / Chốt 50% / Đóng hết dưới tin bot gửi trong nhóm đó, không cần là admin. Đóng hết đóng cả lệnh copy kèo + lệnh tay Vàng và hủy lệnh chờ. Bật/tắt bot và các lệnh khác vẫn chỉ người có ID ở ô 'ID người điều khiển'.",
+        "how_to_set": "- Tắt (Mặc định). Chỉ bật khi nhóm toàn người tin cậy: thành viên mới vào nhóm cũng bấm Đóng hết được."
+    },
     "sigcopy_follow_be_msg": {
         "title": "Làm theo tin dời BE của admin",
         "what_is_it": "Bật: admin nhắn kiểu 'SL BE', 'dời SL về entry', 'BE', 'hòa vốn' (trong nhóm, hoặc bạn chuyển tiếp vào chat riêng với bot) thì bot làm như bấm nút Dời BE cho mọi lệnh copy đang mở: lệnh đang lãi đủ xa thì dời SL về Entry + BE+; lệnh đang lỗ thì dời TP về Entry + BE+ (giá quay về hòa vốn là thoát lệnh).",
@@ -8370,9 +8375,13 @@ class KronosDesktopApp:
             return
         if data in dict((d, t) for t, d in self.SIGCOPY_BUTTONS):
             # Admin nhóm Telegram của bạn cũng bấm được 3 nút này (người dùng chọn 01/12/2026); việc khác vẫn chỉ ID Mục 5
-            grp_admin = (bool((self.__dict__.get("_sigcopy_snap") or {}).get("admin_buttons")) and str(chat_id).startswith("-")
+            snap = self.__dict__.get("_sigcopy_snap") or {}
+            # Ô 'Cho MỌI thành viên nhóm bấm' (người dùng yêu cầu 01/12/2026): ai trong nhóm Mục 5 bấm cũng được
+            cq_chat = str((msg_obj.get("chat") or {}).get("id", ""))
+            grp_member = bool(snap.get("all_buttons")) and str(chat_id).startswith("-") and cq_chat == str(chat_id)
+            grp_admin = (not grp_member and bool(snap.get("admin_buttons")) and str(chat_id).startswith("-")
                          and bool(cq_from) and cq_from in self._tg_group_admin_ids(token, str(chat_id)))
-            if not (self._tg_can_control(chat_id, cq_from) or grp_admin):
+            if not (grp_member or self._tg_can_control(chat_id, cq_from) or grp_admin):
                 self._telegram_api_call(token, "answerCallbackQuery", {
                     "callback_query_id": cq_id, "text": "Chỉ chủ bot hoặc admin nhóm được quản lý lệnh copy kèo.", "show_alert": True})
                 return
@@ -12668,6 +12677,8 @@ class KronosDesktopApp:
         _check(sec7.content, "Làm theo tin dời BE của admin (SL BE)", sv["follow_be_msg"], "sigcopy_follow_be_msg", on_s)
         _check(sec7.content, "Cho admin nhóm bấm nút Dời BE / Chốt 50% / Đóng hết", sv["admin_buttons"],
                "sigcopy_admin_buttons", on_s)
+        _check(sec7.content, "Cho MỌI thành viên nhóm bấm nút Dời BE / Chốt 50% / Đóng hết", sv["all_buttons"],
+               "sigcopy_all_buttons", on_s)
         ent_dev = _entry(sec7.content, "Lệch tối đa (giá, chỉ khi 'Vào ngay'):", sv["max_dev"], "sigcopy_max_dev", on_s)
 
         # Ô 'Lệch tối đa' chỉ dùng cho cách vào 'Vào ngay giá hiện tại': cách vào lệnh chờ thì làm mờ, khóa (01/12/2026)
@@ -12778,7 +12789,9 @@ class KronosDesktopApp:
                         # Người dùng yêu cầu 01/12/2026: hủy lệnh chờ còn lại khi chạm TP1/lệnh 1 BE; làm theo tin BE admin
                         "cancel_on_tp1": False, "follow_be_msg": False,
                         # Cho admin nhóm Telegram bấm 3 nút Dời BE / Chốt 50% / Đóng hết (người dùng yêu cầu ô bật/tắt 01/12/2026)
-                        "admin_buttons": False}
+                        "admin_buttons": False,
+                        # Cho MỌI thành viên nhóm Mục 5 bấm 3 nút đó (người dùng yêu cầu 01/12/2026)
+                        "all_buttons": False}
     SIGCOPY_MAX_AGE_S = 180.0  # tin kèo cũ hơn 3 phút (app vừa mở lại, mạng chậm) -> không vào
     # Lệnh Telegram bật/tắt từ xa (chỉ người điều khiển; gõ đúng nguyên lệnh)
     SIGCOPY_CMD_ON = ("/copy_on", "bật copy")
@@ -12870,7 +12883,7 @@ class KronosDesktopApp:
                 "be_mode": self.SIGCOPY_BE_MODES.get(str(v["be_mode"].get()).strip(), "tp1"), "be_plus": be_plus,
                 "be_price": be_price,
                 "cancel_on_tp1": bool(v["cancel_on_tp1"].get()), "follow_be_msg": bool(v["follow_be_msg"].get()),
-                "admin_buttons": bool(v["admin_buttons"].get()),
+                "admin_buttons": bool(v["admin_buttons"].get()), "all_buttons": bool(v["all_buttons"].get()),
                 "entry_mode": self.SIGCOPY_ENTRY_MODES.get(str(v["entry_mode"].get()).strip(), "levels"),
                 "entry_step": entry_step, "pending_hours": pending_hours,
                 "symbol": self._manual_mgr_symbol("XAUUSD"), "errs": "; ".join(errs)}
