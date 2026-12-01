@@ -8364,9 +8364,11 @@ class KronosDesktopApp:
                 "callback_query_id": cq_id, "text": self._tg_deny_control_text(chat_id), "show_alert": True})
             return
         if data in dict((d, t) for t, d in self.SIGCOPY_BUTTONS):
-            if not self._tg_can_control(chat_id, cq_from):
+            # Admin nhóm Telegram của bạn cũng bấm được 3 nút này (người dùng chọn 01/12/2026); việc khác vẫn chỉ ID Mục 5
+            grp_admin = str(chat_id).startswith("-") and bool(cq_from) and cq_from in self._tg_group_admin_ids(token, str(chat_id))
+            if not (self._tg_can_control(chat_id, cq_from) or grp_admin):
                 self._telegram_api_call(token, "answerCallbackQuery", {
-                    "callback_query_id": cq_id, "text": "Chỉ chủ bot được quản lý lệnh copy kèo.", "show_alert": True})
+                    "callback_query_id": cq_id, "text": "Chỉ chủ bot hoặc admin nhóm được quản lý lệnh copy kèo.", "show_alert": True})
                 return
             if msg_id:
                 self._tg_mark_kb_stale(chat_id, msg_id)
@@ -12876,6 +12878,20 @@ class KronosDesktopApp:
                 q.put((text, None))  # tin Telegram không ghi "[COPY KÈO]" (người dùng yêu cầu 01/12/2026); dispatcher gửi vào ID nhóm chat Mục 5 / chat riêng, không bao giờ vào nhóm bắn kèo
         except Exception:
             pass
+
+    def _tg_group_admin_ids(self, token: str, gid: str) -> set:
+        """ID admin của nhóm Telegram (getChatAdministrators, nhớ 10 phút; lỗi -> danh sách cũ, thử lại sau 1 phút). Luồng nền."""
+        cache = self.__dict__.setdefault("_tg_grp_admins", {})
+        ts, ids = cache.get(gid, (0.0, set()))
+        if time.time() - ts >= 600.0:
+            res = self._telegram_api_call(token, "getChatAdministrators", {"chat_id": gid}, timeout=15)
+            if isinstance(res, dict) and res.get("ok"):
+                ids = {str((m.get("user") or {}).get("id", "")) for m in (res.get("result") or []) if isinstance(m, dict)}
+                ids.discard("")
+                cache[gid] = (time.time(), ids)
+            else:
+                cache[gid] = (time.time() - 540.0, ids)
+        return ids
 
     def _sigcopy_admin_ids(self, token: str, gid: str) -> set:
         """ID admin nhóm bắn kèo (getChatAdministrators, nhớ 10 phút; lỗi thì thử lại sau 1 phút). Luồng nền."""
