@@ -1361,7 +1361,8 @@ class KronosDesktopApp:
         self.side_sub_frames_by_profile = {}
         self.side_mode_btns_by_profile = {}
         self.side_toggle_btn_by_profile = {}
-        self.show_ai_chart_overlay = True
+        # Biểu đồ KHÔNG vẽ dự báo AI (người dùng yêu cầu 01/12/2026): chỉ vẽ lệnh (bot/tay/signal), lệnh chờ, lịch sử
+        self.show_ai_chart_overlay = False
         self.cross_vline = None
         self.cross_hline = None
         self.cross_price_annot = None
@@ -2534,7 +2535,7 @@ class KronosDesktopApp:
 
         # 3. Khởi tạo bổ sung các thuộc tính mới (nếu phiên bản mới vừa thêm vào __init__)
         default_new_attrs = {
-            "show_ai_chart_overlay": True,
+            "show_ai_chart_overlay": False,
             "_chart_pred_gap": 0,
             "pos_tree_by_profile": {},
             "pos_summary_lbl_by_profile": {},
@@ -3140,6 +3141,12 @@ class KronosDesktopApp:
             command=lambda: self.reset_section_settings(5)
         ).pack(fill=tk.X, pady=(4, 2))
 
+        # Mục 6 (Lệnh tay) + Mục 7 (Copy kèo): cài đặt chuyển từ tab dưới lên menu (01/12/2026)
+        try:
+            self._build_menu_manual_sigcopy(menu_body)
+        except Exception as _e:
+            self._write_file_log(f"[MENU] Không dựng được Mục 6/7: {_e}", is_error=True)
+
         # KHỐI LƯU CÀI ĐẶT DUY NHẤT Ở ĐÁY CÙNG MENU TRÁI (DƯỚI CÙNG GIAO DIỆN)
         save_card = tk.Frame(left_panel, bg="#121722", padx=8, pady=6, highlightthickness=1, highlightbackground="#263147")
         save_card.pack(side=tk.BOTTOM, fill=tk.X, pady=(4, 4))
@@ -3396,12 +3403,13 @@ class KronosDesktopApp:
             font=("Segoe UI", 8, "bold"), relief=tk.FLAT, padx=8, pady=1, cursor="hand2",
             command=self.toggle_ai_chart_overlay
         )
-        self.ai_overlay_btn.pack(side=tk.LEFT, padx=(8, 2))
+        # Nút Dự báo AI ẩn (người dùng yêu cầu 01/12/2026 bỏ dự báo AI khỏi biểu đồ); giữ đối tượng cho code cũ tham chiếu
 
         tk.Label(
-            chart_toolbar, text="(Gộp chung Lệnh Live & Dự báo AI trên cùng biểu đồ)",
+            chart_toolbar, text="(Biểu đồ lệnh: BOT = lệnh AI, TAY = lệnh bạn tự vào, SIGNAL = lệnh copy kèo; "
+                                "tam giác = vào lệnh, dấu x = đóng lệnh)",
             bg="#131822", fg="#64748b", font=("Segoe UI", 7, "italic")
-        ).pack(side=tk.LEFT, padx=(6, 0))
+        ).pack(side=tk.LEFT, padx=(8, 0))
 
         self.ohlc_hover_lbl = tk.Label(
             chart_toolbar, text="Rê chuột lên nến để xem giá OHLC & Thời gian",
@@ -8450,12 +8458,19 @@ class KronosDesktopApp:
                 "────────────────────────\n"
                 "Hệ thống đang kết nối trực tuyến. Bạn có thể điều khiển trực tiếp trạng thái chạy của bot hoặc xem thống kê qua các nút bấm bên dưới:"
             )
-            # Gỡ bỏ phím Reply Keyboard cũ ở đáy màn hình
-            self._telegram_api_call(token, "sendMessage", {
+            # Gỡ bỏ phím Reply Keyboard cũ ở đáy màn hình (Telegram bắt gửi kèm 1 tin) rồi XÓA ngay tin đó
+            # (người dùng không muốn thấy tin "Đã kích hoạt chế độ phím bấm", 01/12/2026)
+            rm = self._telegram_api_call(token, "sendMessage", {
                 "chat_id": chat_id,
-                "text": "🔄 Đã kích hoạt chế độ phím bấm trực tiếp (Inline Buttons).",
+                "text": ".",
                 "reply_markup": {"remove_keyboard": True}
             })
+            try:
+                rm_id = ((rm or {}).get("result") or {}).get("message_id")
+                if rm_id:
+                    self._telegram_api_call(token, "deleteMessage", {"chat_id": chat_id, "message_id": rm_id})
+            except Exception:
+                pass
             self._telegram_send_with_keyboard(token, chat_id, welcome)
 
         elif norm_txt in ("thống kê", "/stats", "/status"):
@@ -12455,31 +12470,84 @@ class KronosDesktopApp:
             last[pk] = on
         self._manual_mgr_tick()
 
+    def _build_menu_manual_sigcopy(self, menu_body):
+        """Menu trái Mục 6 (Lệnh tay) và Mục 7 (Copy kèo): ô cài đặt chuyển từ 2 tab dưới lên menu (người dùng yêu cầu
+        01/12/2026). Dùng chung biến manual_mgr_vars / sigcopy_vars, đổi ô là lưu ngay như trước (không theo nút Lưu,
+        không theo ổ khóa thông số, không xuất/nhập theo tab)."""
+        def _row(parent, label, hkey):
+            row = tk.Frame(parent, bg=PANEL_BG)
+            row.pack(fill=tk.X, pady=2)
+            lf = tk.Frame(row, bg=PANEL_BG)
+            lf.pack(side=tk.LEFT, fill=tk.X, expand=True)
+            tk.Label(lf, text=label, bg=PANEL_BG, fg=TEXT_MAIN, font=("Segoe UI", 8), anchor="w").pack(side=tk.LEFT)
+            if hkey and hkey in PARAM_HELP_GUIDE:
+                self._create_help_badge(lf, hkey)
+            return row
+
+        def _entry(parent, label, var, hkey, on_change, width=8):
+            ent = tk.Entry(_row(parent, label, hkey), textvariable=var, bg="#10141d", fg=TEXT_MAIN, insertbackground=TEXT_MAIN,
+                           relief=tk.FLAT, font=("Consolas", 8), width=width, justify="center")
+            ent.pack(side=tk.RIGHT)
+            ent.bind("<FocusOut>", on_change)
+            ent.bind("<Return>", on_change)
+
+        def _combo(parent, label, var, values, hkey, on_change, width):
+            cb = ttk.Combobox(_row(parent, label, hkey), textvariable=var, values=values, state="readonly",
+                              width=width, font=("Segoe UI", 8))
+            cb.pack(side=tk.RIGHT)
+            cb.bind("<<ComboboxSelected>>", on_change)
+
+        def _check(parent, text, var, hkey, on_change):
+            row = tk.Frame(parent, bg=PANEL_BG)
+            row.pack(fill=tk.X, pady=(4, 2))
+            tk.Checkbutton(row, text=text, variable=var, bg=PANEL_BG, fg=GOLD_ACCENT, selectcolor=BG_DARK,
+                           activebackground=PANEL_BG, font=("Segoe UI", 8, "bold"), anchor="w",
+                           command=on_change).pack(side=tk.LEFT)
+            if hkey and hkey in PARAM_HELP_GUIDE:
+                self._create_help_badge(row, hkey)
+
+        def _note(parent, text):
+            tk.Label(parent, text=text, bg=PANEL_BG, fg="#64748b", font=("Segoe UI", 7, "italic"), justify=tk.LEFT,
+                     anchor="w", wraplength=330).pack(fill=tk.X, pady=(2, 4))
+
+        sec6 = CollapsibleSection(menu_body, "6. Lệnh tay (quản lý lệnh bạn tự vào)", initially_open=False,
+                                  group_list=self.accordion_sections)
+        on_m = self._manual_mgr_on_change
+        for pk in self.MANUAL_MGR_DEFAULTS:
+            v = self.manual_mgr_vars[pk]
+            _check(sec6.content, f"BẬT quản lý lệnh vào tay {self.MANUAL_MGR_NAMES.get(pk, pk)}", v["enabled"], "manual_be", on_m)
+            _entry(sec6.content, "Mức kích hoạt dời BE (R):", v["trigger_r"], "manual_be_trigger_r", on_m)
+            _entry(sec6.content, "Giá BE+ (Giá):", v["be_plus"], "manual_be_plus", on_m)
+            _entry(sec6.content, "SL tự đặt nếu chưa có (USD, 0=Tắt):", v["sl_usd"], "manual_auto_sl", on_m)
+            _entry(sec6.content, "Chốt lời (USD, 0=Tắt):", v["tp_usd"], "manual_tp_usd", on_m)
+        _note(sec6.content, "Chỉ xét lệnh bạn tự vào trên MT5/điện thoại (Magic = 0). Đổi ô là lưu ngay. "
+                            "Bảng lệnh và trạng thái xem ở tab LỆNH TAY phía dưới.")
+
+        sec7 = CollapsibleSection(menu_body, "7. Copy kèo Telegram", initially_open=False, group_list=self.accordion_sections)
+        sv, on_s = self.sigcopy_vars, self._sigcopy_on_change
+        _check(sec7.content, "BẬT copy kèo (Vàng)", sv["enabled"], "sigcopy_enabled", on_s)
+        _entry(sec7.content, "ID nhóm bắn kèo (trống = chỉ kèo gửi riêng):", sv["group_id"], "sigcopy_group_id", on_s, 15)
+        _entry(sec7.content, "ID người bắn kèo (trống = admin nhóm):", sv["sender_ids"], "sigcopy_sender_ids", on_s, 15)
+        _entry(sec7.content, "Số lệnh mỗi kèo:", sv["num_orders"], "sigcopy_num_orders", on_s)
+        _entry(sec7.content, "Lot mỗi lệnh:", sv["lot"], "sigcopy_lot", on_s)
+        _combo(sec7.content, "Cách vào:", sv["entry_mode"], list(self.SIGCOPY_ENTRY_MODES), "sigcopy_entry_mode", on_s, 22)
+        _entry(sec7.content, "Bước giá giữa các lệnh (0 = theo Entry admin):", sv["entry_step"], "sigcopy_entry_step", on_s)
+        _entry(sec7.content, "Thời gian chờ khớp (giờ, 0 = không hủy):", sv["pending_hours"], "sigcopy_pending_hours", on_s)
+        _entry(sec7.content, "Lệch tối đa (giá, khi vào ngay):", sv["max_dev"], "sigcopy_max_dev", on_s)
+        _combo(sec7.content, "TP:", sv["tp_mode"], list(self.SIGCOPY_TP_MODES), "sigcopy_tp_mode", on_s, 28)
+        _combo(sec7.content, "Dời SL về Entry:", sv["be_mode"], list(self.SIGCOPY_BE_MODES), "sigcopy_be_mode", on_s, 16)
+        _entry(sec7.content, "Giá BE+:", sv["be_plus"], "sigcopy_be_plus", on_s)
+        _note(sec7.content, "Chép hoặc chuyển tiếp tin kèo của admin vào chat riêng với bot là bot vào lệnh. Đổi ô là lưu ngay. "
+                            "Bảng lệnh, kèo gần đây xem ở tab COPY KÈO phía dưới.")
+
     def _build_manual_tab_ui(self, tab: tk.Frame):
         """Tab LỆNH TAY: mỗi mã (Vàng, BTC) 1 dòng: ô bật/tắt riêng + 2 ô số; dòng trạng thái; bảng lệnh vào tay đang mở."""
         last = self.__dict__.setdefault("_manual_mgr_last_on", {})
         for pk in self.MANUAL_MGR_DEFAULTS:
-            v = self.manual_mgr_vars[pk]
-            last[pk] = bool(v["enabled"].get())
-            row = tk.Frame(tab, bg=PANEL_BG, pady=2, padx=6)
-            row.pack(fill=tk.X)
-            tk.Checkbutton(
-                row, text=f"BẬT quản lý lệnh vào tay {self.MANUAL_MGR_NAMES.get(pk, pk)}", variable=v["enabled"],
-                bg=PANEL_BG, fg=GOLD_ACCENT, selectcolor=BG_DARK, activebackground=PANEL_BG,
-                font=("Segoe UI", 9, "bold"), width=30, anchor="w", command=self._manual_mgr_on_change
-            ).pack(side=tk.LEFT)
-            self._create_help_badge(row, "manual_be")
-            for lbl_txt, key, hkey in (("Mức kích hoạt (R):", "trigger_r", "manual_be_trigger_r"),
-                                       ("Giá BE+ (Giá):", "be_plus", "manual_be_plus"),
-                                       ("SL tự đặt nếu chưa có (USD, 0=Tắt):", "sl_usd", "manual_auto_sl"),
-                                       ("Chốt lời (USD, 0=Tắt):", "tp_usd", "manual_tp_usd")):
-                tk.Label(row, text=lbl_txt, bg=PANEL_BG, fg=TEXT_MAIN, font=("Segoe UI", 8)).pack(side=tk.LEFT, padx=(10, 2))
-                ent = tk.Entry(row, textvariable=v[key], bg="#10141d", fg=TEXT_MAIN, insertbackground=TEXT_MAIN,
-                               relief=tk.FLAT, font=("Consolas", 9), width=7, justify="center")
-                ent.pack(side=tk.LEFT)
-                ent.bind("<FocusOut>", self._manual_mgr_on_change)
-                ent.bind("<Return>", self._manual_mgr_on_change)
-                self._create_help_badge(row, hkey)
+            last[pk] = bool(self.manual_mgr_vars[pk]["enabled"].get())
+        # Ô cài đặt đã chuyển lên Menu trái, Mục 6 (01/12/2026)
+        tk.Label(tab, text="Cài đặt Lệnh tay: Menu bên trái, Mục 6.", bg=PANEL_BG, fg=GOLD_ACCENT,
+                 font=("Segoe UI", 8, "bold"), anchor="w", padx=8).pack(fill=tk.X, pady=(2, 0))
         self.manual_status_lbl = tk.Label(tab, text="", bg=PANEL_BG, fg="#94a3b8", font=("Segoe UI", 8, "bold"),
                                           anchor="w", padx=8)
         self.manual_status_lbl.pack(fill=tk.X)
@@ -13251,46 +13319,10 @@ class KronosDesktopApp:
 
     def _build_sigcopy_tab_ui(self, tab: tk.Frame):
         """Tab COPY KÈO: 2 dòng cài đặt, dòng trạng thái, bảng lệnh copy đang mở, danh sách kèo gần đây."""
-        v = self.sigcopy_vars
-        self.__dict__["_sigcopy_last_on"] = bool(v["enabled"].get())
-
-        def _entry(row, label, key, width, hkey):
-            tk.Label(row, text=label, bg=PANEL_BG, fg=TEXT_MAIN, font=("Segoe UI", 8)).pack(side=tk.LEFT, padx=(10, 2))
-            ent = tk.Entry(row, textvariable=v[key], bg="#10141d", fg=TEXT_MAIN, insertbackground=TEXT_MAIN,
-                           relief=tk.FLAT, font=("Consolas", 9), width=width, justify="center")
-            ent.pack(side=tk.LEFT)
-            ent.bind("<FocusOut>", self._sigcopy_on_change)
-            ent.bind("<Return>", self._sigcopy_on_change)
-            self._create_help_badge(row, hkey)
-
-        def _combo(row, label, key, values, width, hkey):
-            tk.Label(row, text=label, bg=PANEL_BG, fg=TEXT_MAIN, font=("Segoe UI", 8)).pack(side=tk.LEFT, padx=(10, 2))
-            cb = ttk.Combobox(row, textvariable=v[key], values=values, state="readonly", width=width, font=("Segoe UI", 8))
-            cb.pack(side=tk.LEFT)
-            cb.bind("<<ComboboxSelected>>", self._sigcopy_on_change)
-            self._create_help_badge(row, hkey)
-
-        r1 = tk.Frame(tab, bg=PANEL_BG, pady=2, padx=6)
-        r1.pack(fill=tk.X)
-        tk.Checkbutton(r1, text="BẬT copy kèo từ nhóm Telegram (Vàng)", variable=v["enabled"], bg=PANEL_BG, fg=GOLD_ACCENT,
-                       selectcolor=BG_DARK, activebackground=PANEL_BG, font=("Segoe UI", 9, "bold"), anchor="w",
-                       command=self._sigcopy_on_change).pack(side=tk.LEFT)
-        self._create_help_badge(r1, "sigcopy_enabled")
-        _entry(r1, "ID nhóm bắn kèo:", "group_id", 16, "sigcopy_group_id")
-        _entry(r1, "ID người bắn kèo (trống = admin nhóm):", "sender_ids", 22, "sigcopy_sender_ids")
-        r2 = tk.Frame(tab, bg=PANEL_BG, pady=2, padx=6)
-        r2.pack(fill=tk.X)
-        _entry(r2, "Số lệnh mỗi kèo:", "num_orders", 4, "sigcopy_num_orders")
-        _entry(r2, "Lot mỗi lệnh:", "lot", 6, "sigcopy_lot")
-        _combo(r2, "TP:", "tp_mode", list(self.SIGCOPY_TP_MODES), 30, "sigcopy_tp_mode")
-        _entry(r2, "Lệch tối đa (giá, khi vào ngay):", "max_dev", 5, "sigcopy_max_dev")
-        _combo(r2, "Dời SL về Entry:", "be_mode", list(self.SIGCOPY_BE_MODES), 16, "sigcopy_be_mode")
-        _entry(r2, "Giá BE+:", "be_plus", 5, "sigcopy_be_plus")
-        r3 = tk.Frame(tab, bg=PANEL_BG, pady=2, padx=6)
-        r3.pack(fill=tk.X)
-        _combo(r3, "Cách vào:", "entry_mode", list(self.SIGCOPY_ENTRY_MODES), 24, "sigcopy_entry_mode")
-        _entry(r3, "Bước giá giữa các lệnh (0 = theo Entry admin):", "entry_step", 5, "sigcopy_entry_step")
-        _entry(r3, "Thời gian chờ khớp (giờ, 0 = không hủy):", "pending_hours", 5, "sigcopy_pending_hours")
+        self.__dict__["_sigcopy_last_on"] = bool(self.sigcopy_vars["enabled"].get())
+        # Ô cài đặt đã chuyển lên Menu trái, Mục 7 (01/12/2026)
+        tk.Label(tab, text="Cài đặt Copy kèo: Menu bên trái, Mục 7.", bg=PANEL_BG, fg=GOLD_ACCENT,
+                 font=("Segoe UI", 8, "bold"), anchor="w", padx=8).pack(fill=tk.X, pady=(2, 0))
         self.sigcopy_status_lbl = tk.Label(tab, text="", bg=PANEL_BG, fg="#94a3b8", font=("Segoe UI", 8, "bold"), anchor="w", padx=8)
         self.sigcopy_status_lbl.pack(fill=tk.X)
         tk.Label(tab, text=("Bot đọc tin của admin trong nhóm bắn kèo (BUY/SELL + Entry + SL, có thể kèm TP) và vào lệnh Vàng: "
@@ -14324,7 +14356,19 @@ class KronosDesktopApp:
                     round(float(self.cached_tp), 2) if getattr(self, "cached_tp", None) is not None else None,
                 )
 
-                if cur_key == self._last_drawn_chart_key and (pos_sig, pb_sig, ai_sl_tp_sig) == self._last_drawn_pos_sig:
+                # Lệnh TAY/SIGNAL/lệnh chờ/lịch sử đổi -> vẽ lại cả biểu đồ (01/12/2026)
+                ex_now = self._chart_extra_orders(symbol)
+                ex_sig = self._chart_extra_sig(ex_now)
+                if cur_key == self._last_drawn_chart_key and (pos_sig, pb_sig, ai_sl_tp_sig, ex_sig) == self._last_drawn_pos_sig:
+                    # Cập nhật số lãi/lỗ trên nhãn lệnh TAY/SIGNAL
+                    try:
+                        lbls = getattr(self, "_chart_extra_entry_lbls", {}) or {}
+                        for p_x in ex_now.get("pos", []):
+                            it = lbls.get(p_x.ticket)
+                            if it is not None:
+                                it[0].set_text(self._chart_extra_entry_text(it[1], p_x, it[2]))
+                    except Exception:
+                        pass
                     idx_last = len(self._chart_hist_df) - 1
                     o = float(last_row["open"])
                     h = float(last_row["high"])
@@ -15781,6 +15825,257 @@ class KronosDesktopApp:
     # =========================================================================
     # VẼ BIỂU ĐỒ HỢP NHẤT REAL-TIME & DỰ BÁO AI (400 NẾN LỊCH SỬ + CROSSHAIR TRADINGVIEW)
     # =========================================================================
+    # ── Biểu đồ lệnh (người dùng yêu cầu 01/12/2026): thay dự báo AI bằng lệnh TAY (Magic 0), SIGNAL (copy kèo),
+    # lệnh chờ, mức Entry/SL/TP/dời BE và lịch sử lệnh đã đóng, ghi rõ nguồn lệnh. Chỉ đọc MT5, không sửa lệnh.
+    CHART_SRC_COLORS = {"BOT": "#ffd54f", "TAY": "#40c4ff", "SIGNAL": "#e040fb"}
+    CHART_ORDER_TYPES = {2: "BUY LIMIT", 3: "SELL LIMIT", 4: "BUY STOP", 5: "SELL STOP", 6: "BUY STOP LIMIT", 7: "SELL STOP LIMIT"}
+
+    def _chart_src_of_magic(self, magic) -> str:
+        """Nguồn lệnh theo Magic: 0 = TAY, SIGCOPY_MAGIC = SIGNAL, Magic hồ sơ đang mở = BOT; Magic khác -> '' (không vẽ)."""
+        try:
+            m = int(magic)
+        except (TypeError, ValueError):
+            return ""
+        if m == 0:
+            return "TAY"
+        if m == self.SIGCOPY_MAGIC:
+            return "SIGNAL"
+        try:
+            if m == int(self._get_profile_magic_number(self.active_profile_key)):
+                return "BOT"
+        except Exception:
+            pass
+        return ""
+
+    def _chart_closed_trades(self, symbol: str) -> list:
+        """Lệnh đã đóng ~30 giờ gần nhất của symbol (BOT/TAY/SIGNAL, nguồn theo Magic deal vào). Đọc lại tối đa mỗi 15 giây;
+        đọc lỗi -> giữ kết quả cũ. Giờ là giờ SERVER như nến MT5."""
+        cache = self.__dict__.get("_chart_hist_cache")
+        now_m = time.monotonic()
+        if cache and cache[0] == symbol and (now_m - cache[1]) < 15.0:
+            return cache[2]
+        old = cache[2] if (cache and cache[0] == symbol) else []
+        try:
+            q_from = datetime.fromtimestamp(time.time() - 30 * 3600)
+            q_to = datetime.fromtimestamp(time.time() + 7200)
+            with self._mt5_lock:
+                deals = mt5.history_deals_get(q_from, q_to)
+                if deals is None:
+                    err = mt5.last_error()
+                    if isinstance(err, (tuple, list)) and err and err[0] == 1:
+                        deals = ()
+            if deals is None:
+                return old
+            ins, outs = {}, {}
+            out_codes = (getattr(mt5, "DEAL_ENTRY_OUT", 1), getattr(mt5, "DEAL_ENTRY_OUT_BY", 3))
+            for d in deals:
+                if str(getattr(d, "symbol", "")) != symbol:
+                    continue
+                if d.entry == getattr(mt5, "DEAL_ENTRY_IN", 0):
+                    ins[d.position_id] = d
+                elif d.entry in out_codes:
+                    outs.setdefault(d.position_id, []).append(d)
+            trades = []
+            for pid, d_in in ins.items():
+                ds_out = outs.get(pid)
+                src = self._chart_src_of_magic(getattr(d_in, "magic", -1))
+                if not ds_out or not src:
+                    continue
+                last = max(ds_out, key=lambda x: x.time)
+                pnl = sum(float(getattr(x, k, 0.0) or 0.0) for x in ds_out for k in ("profit", "commission", "swap", "fee"))
+                pnl += float(getattr(d_in, "commission", 0.0) or 0.0)
+                trades.append({"pid": int(pid), "src": src, "buy": d_in.type == getattr(mt5, "DEAL_TYPE_BUY", 0),
+                               "open_ts": int(d_in.time), "open_p": float(d_in.price),
+                               "close_ts": int(last.time), "close_p": float(last.price), "pnl": pnl})
+            trades.sort(key=lambda t: t["close_ts"])
+            trades = trades[-40:]
+        except Exception:
+            return old
+        self.__dict__["_chart_hist_cache"] = (symbol, now_m, trades)
+        return trades
+
+    def _chart_extra_orders(self, symbol: str) -> dict:
+        """Lệnh đang mở TAY/SIGNAL (lệnh BOT đang mở vẽ ở phần cũ), lệnh chờ BOT/TAY/SIGNAL và lệnh đã đóng của symbol.
+        Lỗi đọc -> phần đó rỗng."""
+        out = {"pos": [], "ord": [], "hist": [], "open_ids": set()}
+        if not MT5_AVAILABLE or not symbol:
+            return out
+        try:
+            raw = self._positions_get_checked(symbol=symbol) or []
+            out["open_ids"] = {int(p.ticket) for p in raw}
+            out["pos"] = [p for p in raw if self._chart_src_of_magic(getattr(p, "magic", -1)) in ("TAY", "SIGNAL")]
+        except Exception:
+            pass
+        try:
+            with self._mt5_lock:
+                ords = mt5.orders_get(symbol=symbol)
+            out["ord"] = [o for o in (ords or ()) if self._chart_src_of_magic(getattr(o, "magic", -1))
+                          and int(getattr(o, "type", -1)) in self.CHART_ORDER_TYPES]
+        except Exception:
+            pass
+        out["hist"] = self._chart_closed_trades(symbol)
+        return out
+
+    @staticmethod
+    def _chart_extra_sig(ex: dict) -> tuple:
+        """Chữ ký phần lệnh vẽ thêm: đổi lệnh/SL/TP/lệnh chờ/lịch sử -> vẽ lại cả biểu đồ."""
+        try:
+            return (
+                tuple((p.ticket, round(float(p.sl), 2), round(float(p.tp), 2)) for p in ex.get("pos", [])),
+                tuple((o.ticket, round(float(o.price_open), 2), round(float(o.sl), 2), round(float(o.tp), 2)) for o in ex.get("ord", [])),
+                tuple(t["pid"] for t in ex.get("hist", [])),
+                tuple(sorted(ex.get("open_ids", ()))),
+            )
+        except Exception:
+            return ()
+
+    def _chart_extra_entry_text(self, src: str, p, be_tag: str) -> str:
+        side = "BUY" if p.type == mt5.POSITION_TYPE_BUY else "SELL"
+        return f" {src} #{p.ticket} {side} {float(p.volume):g} vào {p.price_open:.2f} ({p.profit:+.1f}$){be_tag} "
+
+    def _draw_chart_extra_orders(self, symbol: str, hist, tf: str, base_label_x: float, col_step_x: float, col0: int):
+        """Vẽ lệnh TAY/SIGNAL đang mở, lệnh chờ, mức SL/TP/dời BE (gộp mức trùng) và lệnh đã đóng (tam giác vào, x đóng)."""
+        ex = self._chart_extra_orders(symbol)
+        self._chart_extra_sig_drawn = self._chart_extra_sig(ex)
+        self._chart_extra_entry_lbls = {}
+        ax = self.ax
+        colors = self.CHART_SRC_COLORS
+        try:
+            eps_eq = float(self._get_symbol_tolerances(symbol)["eps_equal"])
+        except Exception:
+            eps_eq = 0.05
+        try:
+            with self._mt5_lock:
+                si = mt5.symbol_info(symbol)
+            csz = float(si.trade_contract_size) if (si and si.trade_contract_size > 0) else (1.0 if "BTC" in symbol.upper() else 100.0)
+        except Exception:
+            csz = 100.0
+        snap = self.__dict__.get("_sigcopy_snap") or {}
+        tp1_map = self.__dict__.get("_sigcopy_tp1", {})
+        man_on, man_trig = False, 1.0
+        try:
+            if self.active_profile_key in self.MANUAL_MGR_DEFAULTS:
+                man_on, man_trig = self._manual_mgr_cfg(self.active_profile_key)[:2]
+        except Exception:
+            pass
+        man_r = (self.__dict__.get("_manual_be_state", {}).get(symbol) or {}).get("r", {})
+        sig_r = (self.__dict__.get("_sigcopy_be_state") or {}).get("r", {})
+        levels = {}  # (src, loại, giá) -> mức gộp
+
+        def _usd(is_buy, vol, open_p, target):
+            return (target - open_p) * (1.0 if is_buy else -1.0) * float(vol) * csz
+
+        def _level(src, kind, price, col, usd, ticket, color):
+            key = (src, kind, round(float(price), 2))
+            lv = levels.setdefault(key, {"src": src, "kind": kind, "price": float(price), "col": col, "usd": 0.0,
+                                         "tickets": [], "color": color})
+            lv["usd"] += usd
+            lv["tickets"].append(ticket)
+
+        col = col0
+        for p in ex["pos"]:
+            src = self._chart_src_of_magic(p.magic)
+            c_src = colors[src]
+            is_buy = (p.type == mt5.POSITION_TYPE_BUY)
+            sl, tp = float(p.sl or 0.0), float(p.tp or 0.0)
+            at_be = False
+            try:
+                at_be = self._is_pos_at_be(p, eps_eq)
+            except Exception:
+                pass
+            be_tag = " [đã dời BE]" if at_be else ""
+            ax.axhline(y=p.price_open, color=c_src, linestyle="-", linewidth=0.9, alpha=0.85, zorder=15)
+            t_ent = ax.text(base_label_x + (col % 5) * col_step_x, p.price_open, self._chart_extra_entry_text(src, p, be_tag),
+                            color="#000000", backgroundcolor=c_src, fontsize=7.0, fontweight="bold", va="center",
+                            clip_on=True, zorder=18)
+            self._pos_text_artists.append((t_ent, col % 5))
+            self._chart_extra_entry_lbls[p.ticket] = (t_ent, src, be_tag)
+            if sl > 0 and abs(sl - p.price_open) > eps_eq:
+                _level(src, "SL (đã dời BE)" if at_be else "SL", sl, col, _usd(is_buy, p.volume, p.price_open, sl), p.ticket,
+                       GOLD_ACCENT if at_be else "#ff5252")
+            if tp > 0:
+                _level(src, "TP", tp, col, _usd(is_buy, p.volume, p.price_open, tp), p.ticket, "#69f0ae")
+            # Mức giá bot sẽ dời SL về Entry (chưa dời)
+            trig = 0.0
+            if not at_be:
+                try:
+                    if src == "SIGNAL" and snap.get("be_mode", "tp1") == "tp1":
+                        m = re.match(r"KRCP\s+([\d.]+)", str(getattr(p, "comment", "") or ""))
+                        trig = float(m.group(1)) if m else float(tp1_map.get(p.ticket, 0.0) or 0.0)
+                    elif src == "SIGNAL" and snap.get("be_mode") == "1r":
+                        one_r = sig_r.get(p.ticket) or (abs(p.price_open - sl) if sl > 0 else 0.0)
+                        trig = (p.price_open + one_r) if (one_r and is_buy) else ((p.price_open - one_r) if one_r else 0.0)
+                    elif src == "TAY" and man_on:
+                        one_r = man_r.get(p.ticket) or (abs(p.price_open - sl) if sl > 0 else 0.0)
+                        d = one_r * float(man_trig)
+                        trig = (p.price_open + d) if (d and is_buy) else ((p.price_open - d) if d else 0.0)
+                except Exception:
+                    trig = 0.0
+            if trig > 0 and not (tp > 0 and abs(trig - tp) <= eps_eq):
+                _level(src, "dời BE khi tới", trig, col, _usd(is_buy, p.volume, p.price_open, trig), p.ticket, "#ffab40")
+            col += 1
+
+        for o in ex["ord"]:
+            src = self._chart_src_of_magic(o.magic)
+            c_src = colors[src]
+            o_type = int(o.type)
+            is_buy = o_type in (2, 4, 6)
+            vol = float(getattr(o, "volume_current", 0.0) or getattr(o, "volume_initial", 0.0) or 0.0)
+            price = float(o.price_open)
+            ax.axhline(y=price, color=c_src, linestyle="--", linewidth=0.85, alpha=0.75, zorder=14)
+            t_o = ax.text(base_label_x + (col % 5) * col_step_x, price,
+                          f" {src} lệnh chờ #{o.ticket} {self.CHART_ORDER_TYPES[o_type]} {vol:g} @ {price:.2f} ",
+                          color=c_src, bbox=dict(boxstyle="square,pad=0.18", facecolor="#131722", edgecolor=c_src, lw=0.8, alpha=0.9),
+                          fontsize=7.0, fontweight="bold", va="center", clip_on=True, zorder=18)
+            self._pos_text_artists.append((t_o, col % 5))
+            if float(o.sl or 0.0) > 0:
+                _level(src, "SL lệnh chờ", float(o.sl), col, _usd(is_buy, vol, price, float(o.sl)), o.ticket, "#ff5252")
+            if float(o.tp or 0.0) > 0:
+                _level(src, "TP lệnh chờ", float(o.tp), col, _usd(is_buy, vol, price, float(o.tp)), o.ticket, "#69f0ae")
+            col += 1
+
+        for lv in levels.values():
+            n = len(lv["tickets"])
+            who = f"#{lv['tickets'][0]}" if n == 1 else f"{n} lệnh"
+            ax.axhline(y=lv["price"], color=lv["color"], linestyle=":", linewidth=0.85, alpha=0.8, zorder=14)
+            t_lv = ax.text(base_label_x + (lv["col"] % 5) * col_step_x, lv["price"],
+                           f" {lv['src']} {who} {lv['kind']} {lv['price']:.2f} ({lv['usd']:+.1f}$) ",
+                           color=lv["color"], bbox=dict(boxstyle="square,pad=0.18", facecolor="#131722", edgecolor=lv["color"],
+                                                        lw=0.7, alpha=0.88),
+                           fontsize=6.8, va="center", clip_on=True, zorder=17)
+            self._pos_text_artists.append((t_lv, lv["col"] % 5))
+
+        # Lịch sử: tam giác ở nến vào lệnh, dấu x ở nến đóng lệnh, chữ nguồn + lãi/lỗ
+        try:
+            n_h = len(hist)
+            if n_h == 0 or not ex["hist"]:
+                return
+            # Giây epoch của nến (không phụ thuộc độ phân giải datetime64 của pandas)
+            ts = ((pd.to_datetime(hist["timestamps"]) - pd.Timestamp(0)) // pd.Timedelta(seconds=1)).to_numpy(dtype="int64")
+            tf_sec = {"M1": 60, "M5": 300, "M15": 900, "H1": 3600}.get(tf, 300)
+
+            def _idx(t):
+                k = int(np.searchsorted(ts, t, side="right")) - 1
+                return k if (0 <= k < n_h and t < ts[k] + tf_sec * 2) else -1
+
+            for tr in ex["hist"]:
+                if tr["pid"] in ex["open_ids"]:
+                    continue  # mới chốt một phần, lệnh còn mở
+                k_o, k_c = _idx(tr["open_ts"]), _idx(tr["close_ts"])
+                if k_c < 0:
+                    continue
+                c_src = colors[tr["src"]]
+                c_pnl = GREEN_UP if tr["pnl"] >= 0 else RED_DOWN
+                if k_o >= 0:
+                    ax.plot([k_o, k_c], [tr["open_p"], tr["close_p"]], color=c_src, linestyle=":", linewidth=0.9, alpha=0.75, zorder=29)
+                    ax.plot(k_o, tr["open_p"], marker=("^" if tr["buy"] else "v"), markersize=7, color=c_src,
+                            markeredgecolor="#000000", markeredgewidth=0.6, zorder=30)
+                ax.plot(k_c, tr["close_p"], marker="x", markersize=7, color=c_pnl, markeredgewidth=1.6, zorder=30)
+                ax.text(k_c + 0.6, tr["close_p"], f"{tr['src']} {tr['pnl']:+.1f}$", color=c_pnl, fontsize=6.8,
+                        fontweight="bold", va="bottom", clip_on=True, zorder=31)
+        except Exception:
+            pass
+
     def _draw_candlestick_chart(self, df_hist, scenarios, mean_df, action, sl_price, tp_price, symbol, tf, has_forming_candle=True):
         self.ax.clear()
         self._style_axes()
@@ -16054,6 +16349,16 @@ class KronosDesktopApp:
                             fontsize=tp_fs, fontweight="bold", va="center", clip_on=True, zorder=z_badge
                         )
                         self._pos_text_artists.append((t_tp, idx_p))
+
+        # 2a. Lệnh TAY / SIGNAL (copy kèo), lệnh chờ, mức dời BE và lịch sử lệnh đã đóng (01/12/2026)
+        self._chart_extra_sig_drawn = None
+        self._chart_extra_entry_lbls = {}
+        try:
+            self._draw_chart_extra_orders(symbol, hist, tf, base_label_x, col_step_x, len(open_positions) if open_positions else 0)
+        except Exception as _ex_err:
+            if time.monotonic() - float(self.__dict__.get("_chart_extra_err_t", -1e9)) > 60.0:
+                self.__dict__["_chart_extra_err_t"] = time.monotonic()
+                self._write_file_log(f"[BIỂU ĐỒ] Lỗi vẽ lệnh tay/signal: {_ex_err}", is_error=True)
 
         # 2b. Hiển thị Lệnh Đã Đóng & Tô Màu Vàng Cây Nến Khớp Lệnh khi người dùng nhấp chọn trong bảng Lịch Sử
         sel_closed_deal = None
@@ -16411,7 +16716,7 @@ class KronosDesktopApp:
             round(float(tp_price), 2) if tp_price is not None else None,
         )
         self._last_drawn_chart_key = (symbol, tf, show_ai_ov, hist["timestamps"].iloc[-1])
-        self._last_drawn_pos_sig = (pos_sig, pb_sig, ai_sl_tp_sig)
+        self._last_drawn_pos_sig = (pos_sig, pb_sig, ai_sl_tp_sig, getattr(self, "_chart_extra_sig_drawn", None))
 
         self.fig.subplots_adjust(left=0.045, right=0.945, top=0.93, bottom=0.07)
         self._request_canvas_redraw()

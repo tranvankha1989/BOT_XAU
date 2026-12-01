@@ -48,7 +48,12 @@ class TestTelegramCommand(unittest.TestCase):
         for t in ("/start", "/help", "/menu"):
             app = self.run_cmd(t)
             self.assert_action(app)
-            self.assertEqual(app._telegram_api_call.call_count, 2)
+            # tin gỡ bàn phím cũ + xóa ngay tin đó (01/12/2026) + tin menu có nút
+            self.assertEqual(app._telegram_api_call.call_count, 3)
+            methods = [c.args[1] for c in app._telegram_api_call.call_args_list]
+            self.assertIn("deleteMessage", methods)
+            sent = [c.args[2].get("text", "") for c in app._telegram_api_call.call_args_list if c.args[1] == "sendMessage"]
+            self.assertFalse(any("Đã kích hoạt chế độ phím bấm" in s for s in sent))
 
     def test_cau_thuong_khong_kich_hoat(self):
         for t in ("sao bot không chạy?", "chạy đi", "bật bot lên", "tạm dừng giúp tôi", "cho xem thống kê hôm nay",
