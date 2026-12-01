@@ -90,7 +90,7 @@ class TestChartOrders(unittest.TestCase):
         self.assertIn("SIGNAL 2 lệnh SL lệnh chờ 3607.00", joined)  # SL trùng của 2 lệnh chờ gộp 1 nhãn
         self.assertIn("TAY #11 dời BE khi tới 3630.00", joined)    # 1R = 10, kích hoạt 1R
         self.assertNotIn("SIGNAL #12 dời BE", joined)              # dời BE tại TP1 = đúng TP của lệnh -> không vẽ trùng
-        self.assertIn("TAY +2.0$", joined)                         # lệnh đã đóng
+        self.assertIn("TAY #5 đóng +2.0$", joined)                 # lệnh đã đóng
         self.assertIsNotNone(app._chart_extra_sig_drawn)
         self.assertIn(11, app._chart_extra_entry_lbls)
 

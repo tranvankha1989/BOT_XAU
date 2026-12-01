@@ -16058,6 +16058,7 @@ class KronosDesktopApp:
                 k = int(np.searchsorted(ts, t, side="right")) - 1
                 return k if (0 <= k < n_h and t < ts[k] + tf_sec * 2) else -1
 
+            stack_at = {}
             for tr in ex["hist"]:
                 if tr["pid"] in ex["open_ids"]:
                     continue  # mới chốt một phần, lệnh còn mở
@@ -16071,8 +16072,13 @@ class KronosDesktopApp:
                     ax.plot(k_o, tr["open_p"], marker=("^" if tr["buy"] else "v"), markersize=7, color=c_src,
                             markeredgecolor="#000000", markeredgewidth=0.6, zorder=30)
                 ax.plot(k_c, tr["close_p"], marker="x", markersize=7, color=c_pnl, markeredgewidth=1.6, zorder=30)
-                ax.text(k_c + 0.6, tr["close_p"], f"{tr['src']} {tr['pnl']:+.1f}$", color=c_pnl, fontsize=6.8,
-                        fontweight="bold", va="bottom", clip_on=True, zorder=31)
+                # Nhiều lệnh đóng cùng 1 nến: xếp chồng nhãn lên nhau, có nền tối cho dễ đọc (không đè chữ)
+                n_same = stack_at.get(k_c, 0)
+                stack_at[k_c] = n_same + 1
+                ax.annotate(f" {tr['src']} #{tr['pid']} đóng {tr['pnl']:+.1f}$ ", xy=(k_c, tr["close_p"]),
+                            xytext=(8, 6 + 13 * n_same), textcoords="offset points", color=c_pnl, fontsize=7.2,
+                            fontweight="bold", va="bottom", ha="left", annotation_clip=True, zorder=31,
+                            bbox=dict(boxstyle="square,pad=0.15", facecolor="#131722", edgecolor=c_pnl, lw=0.6, alpha=0.9))
         except Exception:
             pass
 
