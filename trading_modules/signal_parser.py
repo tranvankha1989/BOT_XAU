@@ -1,0 +1,139 @@
+"""Đọc tin bắn kèo Telegram (tab COPY KÈO, người dùng yêu cầu 01/12/2026). Thuần chữ, không MT5, không mạng.
+
+Ví dụ tin:
+    Sell scalp
+    Entry 3621 3623
+    SL 3633
+    TP 3610- 3666 - 3566
+-> SELL, vùng vào 3621-3623, SL 3633, TP hợp lệ [3610, 3566] (3666 nằm sai phía với lệnh SELL nên bị bỏ).
+
+Chỉ nhận chữ BUY / SELL (không nhận "mua"/"bán": dễ nhầm với câu nói thường). Tin có cả BUY và SELL -> không vào.
+"""
+import re
+
+_NUM_RE = re.compile(r"\d+(?:[.,]\d+)?")
+_BUY_RE = re.compile(r"\bbuy\b")
+_SELL_RE = re.compile(r"\bsell\b")
+_ENTRY_RE = re.compile(r"\b(?:entry|điểm vào|vùng vào|giá vào)\b")
+_SL_RE = re.compile(r"\b(?:sl|stop\s*loss|stoploss|cắt lỗ)\b")
+_TP_RE = re.compile(r"\b(?:tp|take\s*profit|chốt lời)\s*\d?(?!\d)")
+
+
+def _nums(s: str) -> list:
+    out = []
+    for x in _NUM_RE.findall(s or ""):
+        try:
+            out.append(float(x.replace(",", ".")))
+        except ValueError:
+            pass
+    return out
+
+
+def _after(line: str, rx) -> str:
+    m = rx.search(line)
+    return line[m.end():] if m else ""
+
+
+def _expand_short(first: float, second: float) -> float:
+    """'3621/23' -> 3623: số thứ hai viết tắt phần đuôi của số thứ nhất."""
+    if first >= 100 and 0 < second < first * 0.1 and float(second).is_integer():
+        s1, s2 = str(int(first)), str(int(second))
+        if len(s2) < len(s1):
+            return float(s1[:-len(s2)] + s2)
+    return second
+
+
+def parse_signal(text: str, max_rel: float = 0.1):
+    """Trả (kèo, lý do).
+    kèo = {"side": "BUY"/"SELL", "entry_lo", "entry_hi", "sl", "tps": [TP hợp lệ, gần trước], "bad_tps": [TP sai phía]}
+    hoặc None. lý do: "" khi đọc được; "not_signal" khi tin không giống kèo (bot im lặng);
+    còn lại là câu giải thích vì sao tin giống kèo nhưng không vào được."""
+    raw = str(text or "")
+    t = raw.lower().replace("–", "-").replace("—", "-")
+    t = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", t)  # '3,620.5' -> '3620.5' (dấu phẩy ngăn nghìn); '3615,5' giữ là số lẻ
+    lines = [ln.strip() for ln in t.splitlines() if ln.strip()]
+    has_buy, has_sell = bool(_BUY_RE.search(t)), bool(_SELL_RE.search(t))
+    has_sl = any(_SL_RE.search(ln) for ln in lines)
+    has_entry = any(_ENTRY_RE.search(ln) for ln in lines)
+    has_tp = any(_TP_RE.search(ln) for ln in lines)
+    if not (has_buy or has_sell) or not (has_sl or has_entry or has_tp):
+        return None, "not_signal"
+    if has_buy and has_sell:
+        return None, "Tin có cả BUY và SELL, không rõ chiều lệnh"
+    side = "BUY" if has_buy else "SELL"
+
+    # Vùng vào: dòng có chữ Entry; không có thì lấy số ngay sau chữ BUY/SELL trên cùng dòng
+    entry_nums = []
+    for ln in lines:
+        if _ENTRY_RE.search(ln):
+            entry_nums = _nums(_after(ln, _ENTRY_RE))
+            if entry_nums:
+                break
+    if not entry_nums:
+        rx = _BUY_RE if side == "BUY" else _SELL_RE
+        for ln in lines:
+            if rx.search(ln):
+                seg = _after(ln, rx)
+                for cut in (_SL_RE, _TP_RE):  # 'Sell 3621 SL 3633': chỉ lấy số trước chữ SL/TP
+                    m = cut.search(seg)
+                    if m:
+                        seg = seg[:m.start()]
+                entry_nums = _nums(seg)
+                if entry_nums:
+                    break
+    entry_nums = [x for x in entry_nums if x >= 10]
+    if not entry_nums:
+        return None, "Không đọc được giá vào (Entry)"
+    first = entry_nums[0]
+    second = _expand_short(first, entry_nums[1]) if len(entry_nums) > 1 else first
+    if abs(second - first) > first * max_rel:
+        second = first
+    lo, hi = min(first, second), max(first, second)
+    mid = (lo + hi) / 2.0
+
+    def _plaus(xs):
+        return [x for x in xs if abs(x - mid) <= mid * max_rel]
+
+    sl = None
+    for ln in lines:
+        if _SL_RE.search(ln):
+            cand = _plaus(_nums(_after(ln, _SL_RE)))
+            if cand:
+                sl = cand[0]
+                break
+    if sl is None:
+        return None, "Không đọc được SL"
+    if side == "BUY" and not sl < lo:
+        return None, f"SL {sl:g} không nằm dưới giá vào của lệnh BUY"
+    if side == "SELL" and not sl > hi:
+        return None, f"SL {sl:g} không nằm trên giá vào của lệnh SELL"
+
+    tps_all = []
+    for ln in lines:
+        if _TP_RE.search(ln):
+            # dòng 'TP1 3610 TP2 3600': tách theo từng chữ TP
+            for part in _TP_RE.split(ln)[1:]:
+                tps_all.extend(_plaus(_nums(part)))
+    tps, bad = [], []
+    for x in tps_all:
+        ok = (x > hi) if side == "BUY" else (x < lo)
+        (tps if ok else bad).append(x)
+    tps = sorted(dict.fromkeys(tps), key=lambda x: abs(x - mid))
+    return {"side": side, "entry_lo": lo, "entry_hi": hi, "sl": sl, "tps": tps, "bad_tps": bad}, ""
+
+
+def pick_tp(tps: list, idx: int, mode: str) -> float:
+    """TP cho lệnh thứ idx (0 = lệnh đầu). mode: 'each' (lệnh 1 TP1, lệnh 2 TP2..., hết TP thì dùng TP cuối),
+    'tp1' (mọi lệnh TP1), 'none' (không đặt TP). Không có TP hợp lệ -> 0."""
+    if mode == "none" or not tps:
+        return 0.0
+    if mode == "tp1":
+        return float(tps[0])
+    return float(tps[min(idx, len(tps) - 1)])
+
+
+def zone_deviation(price: float, lo: float, hi: float) -> float:
+    """Giá hiện tại cách vùng vào bao xa (0 = nằm trong vùng)."""
+    if lo <= price <= hi:
+        return 0.0
+    return min(abs(price - lo), abs(price - hi))

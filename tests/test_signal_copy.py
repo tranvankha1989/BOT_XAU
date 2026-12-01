@@ -1,0 +1,213 @@
+"""Tab COPY KÈO (01/12/2026): đọc tin bắn kèo Telegram và vào lệnh. Toàn bộ mock, không MT5/mạng thật."""
+import os
+import sys
+import time
+import types
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import mt5_scalping_bot as b
+from trading_modules.signal_parser import parse_signal, pick_tp, zone_deviation
+
+SAMPLE = ("Tiếp tục canh sell nha ae\nSell scalp\n#Vàng #Gold #Xauusd\n✅ Entry 3621 3623\n💥 SL 3633\n"
+          "🎯 TP 3610- 3666 - 3566\nAE tham khảo plan nha. Chủ động quản lý vốn nhé")
+GID = "-1001234567890"
+
+
+class TestParser(unittest.TestCase):
+    def test_tin_mau(self):
+        sig, why = parse_signal(SAMPLE)
+        self.assertEqual(why, "")
+        self.assertEqual((sig["side"], sig["entry_lo"], sig["entry_hi"], sig["sl"]), ("SELL", 3621.0, 3623.0, 3633.0))
+        self.assertEqual(sig["tps"], [3610.0, 3566.0])
+        self.assertEqual(sig["bad_tps"], [3666.0])
+
+    def test_cac_kieu_viet(self):
+        sig, _ = parse_signal("BUY GOLD 2650/52\nSL 2645\nTP1: 2655\nTP2: 2660")
+        self.assertEqual((sig["side"], sig["entry_lo"], sig["entry_hi"], sig["sl"], sig["tps"]),
+                         ("BUY", 2650.0, 2652.0, 2645.0, [2655.0, 2660.0]))
+        sig, _ = parse_signal("Sell 3621 SL 3633 TP 3600")
+        self.assertEqual((sig["entry_lo"], sig["sl"], sig["tps"]), (3621.0, 3633.0, [3600.0]))
+        sig, _ = parse_signal("buy 3,620.5\nsl: 3615,5")
+        self.assertEqual((sig["entry_lo"], sig["sl"], sig["tps"]), (3620.5, 3615.5, []))
+
+    def test_khong_vao(self):
+        self.assertEqual(parse_signal("chào ae, hôm nay sell nhé")[1], "not_signal")
+        self.assertEqual(parse_signal("TP1 đã chạm, ae dời SL về entry")[1], "not_signal")
+        self.assertIn("BUY và SELL", parse_signal("buy 3620 sell 3640 SL 3600")[1])
+        self.assertIn("SL", parse_signal("Sell 3621-3623\nSL 3615")[1])
+        self.assertIn("Entry", parse_signal("Buy now\nSL 3600")[1])
+        self.assertIn("SL", parse_signal("Buy 3620\nTP 3630")[1])
+
+    def test_pick_tp_va_lech(self):
+        self.assertEqual([pick_tp([1, 2], i, "each") for i in range(3)], [1, 2, 2])
+        self.assertEqual(pick_tp([1, 2], 1, "tp1"), 1)
+        self.assertEqual(pick_tp([1, 2], 0, "none"), 0)
+        self.assertEqual(pick_tp([], 0, "each"), 0)
+        self.assertEqual(zone_deviation(3622, 3621, 3623), 0)
+        self.assertAlmostEqual(zone_deviation(3618.5, 3621, 3623), 2.5)
+
+
+def make_app(snap=None):
+    app = object.__new__(b.KronosDesktopApp)
+    app.__dict__.update(
+        _mt5_lock=mock.MagicMock(), _telegram_queue=mock.Mock(), log=mock.Mock(), _write_file_log=mock.Mock(),
+        _tg_diag=mock.Mock(), _get_symbol_tolerances=mock.Mock(return_value={"min_stop_dist": 0.1, "eps_equal": 0.05}),
+    )
+    s = {"enabled": True, "group_id": GID, "senders": ["777"], "n": 2, "lot": 0.01, "tp_mode": "each",
+         "max_dev": 2.0, "be_mode": "tp1", "be_plus": 0.2, "symbol": "XAUUSDm", "errs": ""}
+    s.update(snap or {})
+    app._sigcopy_snap = s
+    return app
+
+
+def fake_mt5(bid, ask):
+    tick = types.SimpleNamespace(bid=bid, ask=ask)
+    info = types.SimpleNamespace(digits=3, volume_step=0.01, volume_min=0.01, volume_max=100.0, point=0.001)
+    return mock.patch.multiple(b.mt5, create=True, symbol_select=mock.Mock(return_value=True),
+                               symbol_info_tick=mock.Mock(return_value=tick), symbol_info=mock.Mock(return_value=info),
+                               TRADE_ACTION_DEAL=1, ORDER_TYPE_BUY=0, ORDER_TYPE_SELL=1, ORDER_TIME_GTC=0,
+                               ORDER_FILLING_IOC=1)
+
+
+class TestHandle(unittest.TestCase):
+    def run_handle(self, text, bid, ask, snap=None, age=5.0):
+        app = make_app(snap)
+        n = [0]
+
+        def send(req, symbol, context_tag="", max_retries=3):
+            n[0] += 1
+            return True, types.SimpleNamespace(order=1000 + n[0], price=req["price"]), ""
+        app._send_mt5_order_with_retry = mock.Mock(side_effect=send)
+        with fake_mt5(bid, ask):
+            app._sigcopy_handle(text, 1, age, dict(app._sigcopy_snap))
+        return app
+
+    def test_vao_2_lenh_theo_tin(self):
+        app = self.run_handle(SAMPLE, 3622.0, 3622.2)
+        reqs = [c[0][0] for c in app._send_mt5_order_with_retry.call_args_list]
+        self.assertEqual(len(reqs), 2)
+        self.assertEqual([r["type"] for r in reqs], [1, 1])               # SELL
+        self.assertEqual([r["sl"] for r in reqs], [3633.0, 3633.0])
+        self.assertEqual([r["tp"] for r in reqs], [3610.0, 3566.0])       # lệnh 1 TP1, lệnh 2 TP2
+        self.assertEqual({r["magic"] for r in reqs}, {b.KronosDesktopApp.SIGCOPY_MAGIC})
+        self.assertEqual(reqs[0]["comment"], "KRCP 3610.00")
+        self.assertEqual(reqs[0]["volume"], 0.01)
+        self.assertEqual(app._sigcopy_tp1, {1001: 3610.0, 1002: 3610.0})
+        app._telegram_queue.put.assert_called_once()
+
+    def test_gia_lech_xa_khong_vao(self):
+        app = self.run_handle(SAMPLE, 3617.0, 3617.2)                    # cách vùng 4 giá > 2
+        app._send_mt5_order_with_retry.assert_not_called()
+        self.assertIn("lệch tối đa", app._telegram_queue.put.call_args[0][0][0])
+
+    def test_tin_cu_khong_vao(self):
+        app = self.run_handle(SAMPLE, 3622.0, 3622.2, age=600)
+        app._send_mt5_order_with_retry.assert_not_called()
+
+    def test_gia_qua_sl_khong_vao(self):
+        app = self.run_handle("Sell 3621\nSL 3623", 3623.5, 3623.7, snap={"max_dev": 5.0})
+        app._send_mt5_order_with_retry.assert_not_called()
+
+    def test_tin_thuong_im_lang(self):
+        app = self.run_handle("Chào buổi sáng ae", 3622.0, 3622.2)
+        app._send_mt5_order_with_retry.assert_not_called()
+        app._telegram_queue.put.assert_not_called()
+
+    def test_khong_dat_tp(self):
+        app = self.run_handle(SAMPLE, 3622.0, 3622.2, snap={"tp_mode": "none", "n": 1})
+        self.assertEqual(app._send_mt5_order_with_retry.call_args[0][0]["tp"], 0.0)
+
+
+class TestRoute(unittest.TestCase):
+    def msg(self, chat=GID, frm=777, text=SAMPLE, mid=5):
+        return {"chat": {"id": int(chat), "type": "supergroup", "title": "Nhom keo"}, "from": {"id": frm, "first_name": "A"},
+                "text": text, "message_id": mid, "date": int(time.time())}
+
+    def test_tin_nhom_bat_keo_khong_tra_loi(self):
+        app = make_app()
+        with mock.patch.object(b.threading, "Thread") as th:
+            self.assertTrue(app._sigcopy_route(self.msg(), GID, "777", "111", "T"))
+            th.assert_called_once()
+            self.assertTrue(app._sigcopy_route(self.msg(), GID, "777", "111", "T"))  # cùng tin -> không xử lý lại
+            th.assert_called_once()
+            self.assertTrue(app._sigcopy_route(self.msg(frm=999, mid=6), GID, "999", "111", "T"))  # không phải người bắn kèo
+            th.assert_called_once()
+
+    def test_tin_anh_co_chu(self):
+        app = make_app()
+        m = self.msg()
+        m.pop("text")
+        m["caption"] = SAMPLE
+        with mock.patch.object(b.threading, "Thread") as th:
+            self.assertTrue(app._sigcopy_route(m, GID, "777", "111", "T"))
+            th.assert_called_once()
+
+    def test_dang_tat_van_im_lang(self):
+        app = make_app({"enabled": False})
+        with mock.patch.object(b.threading, "Thread") as th:
+            self.assertTrue(app._sigcopy_route(self.msg(), GID, "777", "111", "T"))
+            th.assert_not_called()
+
+    def test_nhom_khac_de_luong_cu_xu_ly(self):
+        app = make_app()
+        self.assertFalse(app._sigcopy_route(self.msg(chat="-555"), "-555", "777", "111", "T"))
+        self.assertFalse(app._sigcopy_route(self.msg(chat="111"), "111", "111", "111", "T"))
+
+    def test_trong_danh_sach_thi_lay_admin_nhom(self):
+        app = make_app({"senders": []})
+        app._telegram_api_call = mock.Mock(return_value={"ok": True, "result": [{"user": {"id": 777}}]})
+        self.assertTrue(app._sigcopy_sender_ok(self.msg(), "777", GID, app._sigcopy_snap, "T"))
+        self.assertFalse(app._sigcopy_sender_ok(self.msg(frm=999), "999", GID, app._sigcopy_snap, "T"))
+        self.assertEqual(app._telegram_api_call.call_count, 1)  # nhớ danh sách admin
+        anon = dict(self.msg(frm=1087968824), sender_chat={"id": int(GID)})
+        self.assertTrue(app._sigcopy_sender_ok(anon, "1087968824", GID, app._sigcopy_snap, "T"))
+
+    def test_chot_cung_khong_gui_vao_nhom_bat_keo(self):
+        app = make_app()
+        with mock.patch.object(b.urllib.request, "urlopen") as uo:
+            self.assertIsNone(app._telegram_api_call("T", "sendMessage", {"chat_id": GID, "text": "x"}))
+            self.assertIsNone(app._telegram_send_photo("T", GID, b"png"))
+            uo.assert_not_called()
+
+
+class TestBeStep(unittest.TestCase):
+    def pos(self, ticket, typ, open_p, cur, sl, tp, comment="KRCP 3610.00"):
+        return types.SimpleNamespace(ticket=ticket, type=typ, price_open=open_p, price_current=cur, sl=sl, tp=tp,
+                                     comment=comment, magic=b.KronosDesktopApp.SIGCOPY_MAGIC, volume=0.01, profit=1.0,
+                                     time=0, symbol="XAUUSDm")
+
+    def run_step(self, positions, act=True, be_mode="tp1"):
+        app = make_app()
+        app._positions_get_checked = mock.Mock(return_value=positions)
+        app._modify_position_sltp = mock.Mock(return_value=True)
+        app._dispatch_pos_action_async = mock.Mock(side_effect=lambda key, fn, *a, **k: fn(*a))
+        with mock.patch.multiple(b.mt5, create=True, symbol_info=mock.Mock(return_value=types.SimpleNamespace(digits=2)),
+                                 POSITION_TYPE_BUY=0):
+            rows = app._sigcopy_be_step(dict(app._sigcopy_snap, be_mode=be_mode), act=act)
+        return app, rows
+
+    def test_cham_tp1_doi_sl(self):
+        app, rows = self.run_step([self.pos(1, 1, 3622.0, 3609.9, 3633.0, 3566.0)])  # SELL, giá đã chạm TP1 3610
+        app._modify_position_sltp.assert_called_once()
+        self.assertAlmostEqual(app._modify_position_sltp.call_args[0][1], 3621.8)
+        app, _ = self.run_step([self.pos(1, 1, 3622.0, 3615.0, 3633.0, 3566.0)])     # chưa chạm
+        app._modify_position_sltp.assert_not_called()
+
+    def test_tat_hoac_khong_phai_lenh_copy(self):
+        app, _ = self.run_step([self.pos(1, 1, 3622.0, 3609.0, 3633.0, 3566.0)], act=False)
+        app._modify_position_sltp.assert_not_called()
+        p = self.pos(2, 1, 3622.0, 3609.0, 3633.0, 3566.0)
+        p.magic = 0
+        app, rows = self.run_step([p])
+        self.assertEqual(rows, [])
+        app._modify_position_sltp.assert_not_called()
+
+    def test_lai_1r(self):
+        app, _ = self.run_step([self.pos(1, 0, 3600.0, 3610.5, 3590.0, 3650.0, comment="")], be_mode="1r")  # BUY lãi 1.05R
+        self.assertAlmostEqual(app._modify_position_sltp.call_args[0][1], 3600.2)
+
+
+if __name__ == "__main__":
+    unittest.main()
