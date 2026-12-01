@@ -259,12 +259,106 @@ class TestRoute(unittest.TestCase):
         anon = dict(self.msg(frm=1087968824), sender_chat={"id": int(GID)})
         self.assertTrue(app._sigcopy_sender_ok(anon, "1087968824", GID, app._sigcopy_snap, "T"))
 
+    def pv(self, text=SAMPLE, frm=111, mid=9):
+        return {"chat": {"id": frm, "type": "private"}, "from": {"id": frm, "first_name": "Chu"},
+                "text": text, "message_id": mid, "date": int(time.time())}
+
+    def test_keo_gui_rieng_vao_lenh(self):
+        app = make_app({"group_id": ""})
+        app._tg_admin_ids = mock.Mock(return_value={"111"})
+        with mock.patch.object(b.threading, "Thread") as th:
+            self.assertTrue(app._sigcopy_private(self.pv(), "111", "111", "111", "T"))
+            th.assert_called_once()
+            self.assertTrue(app._sigcopy_private(self.pv(), "111", "111", "111", "T"))  # cùng tin -> không vào lại
+            th.assert_called_once()
+            self.assertFalse(app._sigcopy_private(self.pv(text="/stats", mid=10), "111", "111", "111", "T"))
+            self.assertFalse(app._sigcopy_private(self.pv(text="chào bot", mid=11), "111", "111", "111", "T"))
+            self.assertFalse(app._sigcopy_private(self.pv(frm=222, mid=12), "222", "222", "111", "T"))  # không phải chủ bot
+            th.assert_called_once()
+
+    def test_keo_gui_rieng_khi_tat_bao_lai(self):
+        app = make_app({"enabled": False})
+        app._tg_admin_ids = mock.Mock(return_value={"111"})
+        app._telegram_api_call = mock.Mock()
+        with mock.patch.object(b.threading, "Thread") as th:
+            self.assertTrue(app._sigcopy_private(self.pv(), "111", "111", "111", "T"))
+            th.assert_not_called()
+        self.assertEqual(app._telegram_api_call.call_args[0][2]["chat_id"], "111")
+
     def test_chot_cung_khong_gui_vao_nhom_bat_keo(self):
         app = make_app()
         with mock.patch.object(b.urllib.request, "urlopen") as uo:
             self.assertIsNone(app._telegram_api_call("T", "sendMessage", {"chat_id": GID, "text": "x"}))
             self.assertIsNone(app._telegram_send_photo("T", GID, b"png"))
             uo.assert_not_called()
+
+
+class TestButtons(unittest.TestCase):
+    def pos(self, ticket, typ=0, vol=0.04, open_=3600.0, cur=3605.0, sl=3590.0, profit=20.0, magic=None):
+        return types.SimpleNamespace(ticket=ticket, symbol="XAUUSDm", type=typ, volume=vol, price_open=open_,
+                                     price_current=cur, sl=sl, tp=0.0, profit=profit,
+                                     magic=b.KronosDesktopApp.SIGCOPY_MAGIC if magic is None else magic)
+
+    def app(self, positions):
+        a = make_app()
+        a._positions_get_checked = mock.Mock(return_value=positions)
+        a._close_single_pos = mock.Mock(return_value=(True, "ok"))
+        a._modify_position_sltp = mock.Mock(return_value=True)
+        a._is_pos_at_be = mock.Mock(return_value=False)
+        a._sigcopy_cancel_all = mock.Mock(return_value=1)
+        return a
+
+    def mt5(self):
+        info = types.SimpleNamespace(digits=2, volume_step=0.01, volume_min=0.01)
+        return mock.patch.multiple(b.mt5, create=True, symbol_info=mock.Mock(return_value=info), POSITION_TYPE_BUY=0)
+
+    def test_ban_phim_co_nut_khi_bat(self):
+        a = make_app()
+        a.profile_ctx = {}
+        datas = [x["callback_data"] for row in a._get_telegram_inline_keyboard()["inline_keyboard"] for x in row]
+        self.assertIn("cp_be", datas)
+        a._sigcopy_snap["enabled"] = False
+        datas = [x["callback_data"] for row in a._get_telegram_inline_keyboard()["inline_keyboard"] for x in row]
+        self.assertNotIn("cp_be", datas)
+
+    def test_doi_be_chi_lenh_copy_dang_lai(self):
+        a = self.app([self.pos(1), self.pos(2, cur=3600.1, profit=0.5), self.pos(3, magic=0)])
+        with self.mt5():
+            out = a._sigcopy_manual_action("cp_be")
+        a._modify_position_sltp.assert_called_once()
+        self.assertEqual(a._modify_position_sltp.call_args[0][0].ticket, 1)
+        self.assertAlmostEqual(a._modify_position_sltp.call_args[0][1], 3600.2)
+        self.assertIn("1/2", out)
+
+    def test_chot_50(self):
+        a = self.app([self.pos(1, vol=0.05), self.pos(2, vol=0.01)])
+        with self.mt5():
+            out = a._sigcopy_manual_action("cp_half")
+        a._close_single_pos.assert_called_once()
+        part = a._close_single_pos.call_args[0][0]
+        self.assertEqual((part.ticket, part.volume), (1, 0.02))
+        self.assertEqual(a._close_single_pos.call_args[1]["reason"], "CPHALF")
+        self.assertIn("quá nhỏ", out)
+
+    def test_dong_het(self):
+        a = self.app([self.pos(1), self.pos(2), self.pos(3, magic=0)])
+        with self.mt5():
+            out = a._sigcopy_manual_action("cp_close")
+        self.assertEqual(a._close_single_pos.call_count, 2)
+        self.assertIn("hủy 1 lệnh chờ", out)
+
+    def test_dong_het_phai_bam_2_lan_va_chi_chu_bot(self):
+        a = make_app()
+        a._telegram_api_call = mock.Mock()
+        with mock.patch.object(b.threading, "Thread") as th:
+            a._sigcopy_button("cp_close", "q1", "111", "T")
+            th.assert_not_called()
+            a._sigcopy_button("cp_close", "q2", "111", "T")
+            th.assert_called_once()
+        a._tg_can_control = mock.Mock(return_value=False)
+        a._sigcopy_button = mock.Mock()
+        a._handle_telegram_callback({"id": "q3", "data": "cp_be", "from": {"id": 999}, "message": {}}, "111", "T")
+        a._sigcopy_button.assert_not_called()
 
 
 class TestRemoteToggle(unittest.TestCase):
