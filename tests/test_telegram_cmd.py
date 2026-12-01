@@ -178,6 +178,21 @@ class TestOwnerOnlyControl(unittest.TestCase):
         self.assertFalse(a._tg_sender_allowed(self.GROUP, "222", "222"))           # người lạ nhắn riêng
         self.assertFalse(a._tg_sender_allowed(self.GROUP, "222", "-999"))          # nhóm khác
 
+    def test_id_nhom_trong_nhan_lenh_nguoi_dieu_khien_trong_nhom(self):
+        """01/12: bot trong nhóm người khác, ô ID nhóm TRỐNG -> chỉ người điều khiển gõ lệnh trong nhóm được nhận, trả lời vào chat riêng."""
+        a = self.app()
+        a.telegram_chat_id_var = types.SimpleNamespace(get=lambda: "")
+        tgt = a._tg_target_chat_id()
+        self.assertEqual(tgt, self.OWNER)
+        self.assertTrue(a._tg_sender_allowed(tgt, self.OWNER, "-999"))    # người điều khiển gõ trong nhóm
+        self.assertFalse(a._tg_sender_allowed(tgt, "222", "-999"))        # thành viên khác trong nhóm
+        a.telegram_chat_id_var = types.SimpleNamespace(get=lambda: self.GROUP)
+        self.assertFalse(a._tg_sender_allowed(self.GROUP, self.OWNER, "-999"))  # có cài nhóm -> nhóm khác vẫn bỏ qua
+        # lệnh /stats gõ trong nhóm -> trả lời gửi về chat riêng người điều khiển
+        a = self.app()
+        a._handle_telegram_command("/stats", self.OWNER, "T", from_id=self.OWNER, in_group=True)
+        self.assertEqual(a._telegram_send_with_keyboard.call_args[0][1], self.OWNER)
+
     def test_polling_nhom_nguoi_la_khong_tat_duoc(self):
         a = self.app()
         a._app_closing = False

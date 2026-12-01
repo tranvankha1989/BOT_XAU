@@ -373,6 +373,51 @@ PARAM_HELP_GUIDE = {
         "what_is_it": "Lệnh tay nào đang lãi (cột Lợi nhuận trên MT5) từ số USD này trở lên thì bot đóng lệnh đó ngay. Tính RIÊNG từng lệnh, không cộng dồn các lệnh. VD ô = 10: lệnh lãi 10.05 USD thì bot đóng.\n- Chỉ chạy khi ô BẬT quản lý lệnh tay của mã đó đang tích.\n- Lệnh đóng bằng giá thị trường nên số lãi thật có thể lệch vài cent so với lúc bot thấy.",
         "how_to_set": "- 0 = Tắt (Mặc định).\n- Ví dụ: 10 = lãi 10 USD là chốt. Không được âm."
     },
+    "sigcopy_enabled": {
+        "title": "Copy kèo từ nhóm Telegram",
+        "what_is_it": "Bot đọc tin bắn kèo của admin trong một nhóm Telegram (vd 'Sell / Entry 3621 3623 / SL 3633 / TP 3610 - 3566') và tự vào lệnh Vàng (mã tab XAUUSD) theo tin đó.\n- Bot KHÔNG BAO GIỜ gửi tin vào nhóm bắn kèo; mọi thông báo gửi vào 'ID nhóm chat' của bạn (Mục 5) hoặc chat riêng.\n- Chỉ vào khi đọc rõ chiều BUY/SELL, giá vào và SL đúng phía. TP nằm sai phía bị bỏ.\n- Lệnh copy có Magic riêng (20261201): bot AI và tab LỆNH TAY không đụng tới.\n- Chạy cả khi bot AI đang dừng, chỉ cần app mở, Telegram bật (Mục 5) và kết nối MT5.",
+        "how_to_set": "- Trước tiên: @BotFather -> /setprivacy -> chọn bot -> Disable, rồi xóa bot khỏi nhóm và thêm lại.\n- Thử trên tài khoản DEMO vài ngày, xem bot đọc tin có đúng không rồi mới dùng tài khoản thật.\n- Mặc định TẮT."
+    },
+    "sigcopy_group_id": {
+        "title": "ID nhóm bắn kèo",
+        "what_is_it": "ID của nhóm Telegram có admin bắn kèo (số âm, dạng -100...). Khác với 'ID nhóm chat' ở Mục 5 (nhóm riêng của bạn nhận thông báo).",
+        "how_to_set": "- Để trống rồi bật Telegram: khi có tin trong nhóm, nhật ký app ghi dòng '[Copy kèo] Bot đang ở nhóm ... ID -100...' -> chép số đó dán vào đây.\n- KHÔNG dùng @getidsbot trong nhóm người khác (bot đó sẽ nhắn vào nhóm)."
+    },
+    "sigcopy_sender_ids": {
+        "title": "ID người bắn kèo",
+        "what_is_it": "Chỉ nhận kèo từ các ID Telegram này (cách nhau dấu phẩy). Tin của người khác trong nhóm bị bỏ qua.\n- Để trống: nhận kèo của MỌI admin nhóm (bot tự hỏi Telegram danh sách admin, 10 phút 1 lần) và tin admin gửi ẩn danh/kênh liên kết.",
+        "how_to_set": "- Khi có tin của người không nằm trong danh sách, nhật ký app ghi tên + ID người đó: chép ID admin dán vào đây cho chắc."
+    },
+    "sigcopy_num_orders": {
+        "title": "Số lệnh mỗi kèo",
+        "what_is_it": "Mỗi tin kèo bot vào bao nhiêu lệnh (1-10). Dùng cùng ô TP 'Theo tin': lệnh 1 lấy TP1, lệnh 2 lấy TP2...",
+        "how_to_set": "- 1 (Mặc định). Ví dụ kèo có 2 TP: đặt 2 lệnh để mỗi TP 1 lệnh."
+    },
+    "sigcopy_lot": {
+        "title": "Lot mỗi lệnh copy",
+        "what_is_it": "Khối lượng của TỪNG lệnh copy. Tổng lot của 1 kèo = Lot x Số lệnh mỗi kèo.",
+        "how_to_set": "- 0.01 (Mặc định). Tự làm tròn theo bước lot của sàn."
+    },
+    "sigcopy_tp_mode": {
+        "title": "Cách đặt TP lệnh copy",
+        "what_is_it": "- Theo tin: lệnh 1 lấy TP gần nhất, lệnh 2 lấy TP kế tiếp...; hết TP thì lệnh sau dùng TP cuối.\n- Tất cả TP1: mọi lệnh lấy TP gần nhất.\n- Không đặt TP: chỉ đặt SL (bạn tự đóng hoặc nhờ dời SL về Entry).\n- Kèo không có TP hợp lệ: lệnh vào không có TP.",
+        "how_to_set": "- 'Theo tin' (Mặc định)."
+    },
+    "sigcopy_max_dev": {
+        "title": "Giá lệch tối đa so với vùng vào",
+        "what_is_it": "Lúc nhận tin, giá hiện tại nằm trong vùng Entry hoặc cách vùng không quá số giá này thì bot vào ngay giá thị trường; xa hơn thì bỏ kèo (báo lý do).\n- Vàng: 1.0 = 1 USD giá (100 pip kiểu 0.01).",
+        "how_to_set": "- 2.0 (Mặc định cho Vàng)."
+    },
+    "sigcopy_be_mode": {
+        "title": "Dời SL về Entry (lệnh copy)",
+        "what_is_it": "- Khi giá chạm TP1: giá đi tới TP gần nhất của kèo thì mọi lệnh copy còn mở của kèo đó dời SL về Entry + BE+.\n- Khi lãi đạt 1R: lệnh lãi bằng khoảng Entry tới SL thì dời SL về Entry + BE+.\n- Tắt: giữ nguyên SL của kèo.\nMỗi lệnh dời 1 lần; SL đã ở Entry trở lên thì không đụng.",
+        "how_to_set": "- 'Khi giá chạm TP1' (Mặc định)."
+    },
+    "sigcopy_be_plus": {
+        "title": "Giá BE+ (lệnh copy)",
+        "what_is_it": "Khi dời SL về Entry, đặt SL cách Entry thêm số giá này về phía có lãi (che phí spread).",
+        "how_to_set": "- 0.2 (Mặc định cho Vàng)."
+    },
     "structure_direction": {
         "title": "Hướng vào lệnh theo cấu trúc đỉnh/đáy (Thử nghiệm)",
         "what_is_it": "Khi bật, hướng vào lệnh do cấu trúc đỉnh/đáy xoay M5 quyết định: sóng giảm thì BÁN khi giá hồi về kháng cự và bị từ chối, chỉ MUA khi giá phá đỉnh hồi (đổi cấu trúc); sóng tăng làm ngược lại; đi ngang thì không vào. AI Kronos vẫn phải xác nhận biên độ dự báo.",
@@ -561,7 +606,7 @@ PARAM_HELP_GUIDE = {
     },
     "telegram_chat_id": {
         "title": "ID nhóm chat Telegram (có thể để trống)",
-        "what_is_it": "ID nhóm Telegram mà bot gửi thông báo vào (số âm, dạng -5282444977 hoặc -100...).\n- Để TRỐNG: bot gửi tin RIÊNG cho 'ID người điều khiển' (ô bên dưới).\n- Vẫn dán được ID cá nhân (số dương) như bản cũ.",
+        "what_is_it": "ID nhóm Telegram mà bot gửi thông báo vào (số âm, dạng -5282444977 hoặc -100...).\n- Để TRỐNG: bot gửi tin RIÊNG cho 'ID người điều khiển' (ô bên dưới), không nói gì trong nhóm; người điều khiển gõ lệnh (/stats@tên_bot...) trong nhóm bot vẫn làm và trả lời vào chat riêng.\n- Vẫn dán được ID cá nhân (số dương) như bản cũ.",
         "how_to_set": "- Thêm @getidsbot (hoặc @RawDataBot) vào nhóm, lấy số 'id' của phần 'This chat' (có dấu -), dán vào đây; lấy xong xóa bot đó khỏi nhóm.\n- Không dùng nhóm: để trống và điền 'ID người điều khiển'."
     },
     "telegram_admin_ids": {
@@ -1101,6 +1146,7 @@ from trading_modules.indicators import calculate_atr
 from trading_modules.kronos_sampling import compute_adaptive_sampling_params
 from trading_modules.backtest_report import _BT_WIN_EPS, build_backtest_report, format_backtest_report, export_backtest_csv
 from trading_modules.ai_selfcheck import selfcheck_step, new_state as selfcheck_new_state, clean_state as selfcheck_clean_state
+from trading_modules.signal_parser import parse_signal, pick_tp, zone_deviation
 
 
 class _UiSafeRLock:
@@ -1364,6 +1410,9 @@ class KronosDesktopApp:
                  "tp_usd": tk.StringVar(value=d["tp_usd"])}
             for pk, d in self.MANUAL_MGR_DEFAULTS.items()
         }
+        # Tab COPY KÈO (01/12/2026): lưu khóa "signal_copy" trong user_settings.json
+        self.sigcopy_vars = {k: (tk.BooleanVar(value=bool(v)) if isinstance(v, bool) else tk.StringVar(value=v))
+                             for k, v in self.SIGCOPY_DEFAULTS.items()}
 
         self._cleanup_workspace_junk()
         self._init_file_logger()
@@ -3397,6 +3446,14 @@ class KronosDesktopApp:
             self._build_manual_tab_ui(self.manual_tab)
         except Exception as _e:
             self._write_file_log(f"[LỆNH TAY] Không dựng được tab: {_e}", is_error=True)
+
+        # TAB 5: COPY KÈO TỪ NHÓM TELEGRAM (01/12/2026). Đặt cuối để không đổi số thứ tự tab 0-4.
+        self.sigcopy_tab = tk.Frame(self.bottom_notebook, bg=PANEL_BG)
+        self.bottom_notebook.add(self.sigcopy_tab, text="COPY KÈO")
+        try:
+            self._build_sigcopy_tab_ui(self.sigcopy_tab)
+        except Exception as _e:
+            self._write_file_log(f"[COPY KÈO] Không dựng được tab: {_e}", is_error=True)
 
         self.bottom_notebook.bind("<<NotebookTabChanged>>", self._on_tab_changed)
 
@@ -7044,6 +7101,7 @@ class KronosDesktopApp:
                 or (pk == self.active_profile_key and getattr(self, "auto_loop_running", False))
             ]
             payload["manual_mgr"] = self._manual_mgr_settings_dict()
+            payload["signal_copy"] = self._sigcopy_settings_dict()
             payload["profiles"] = {
                 "XAUUSD": dict(self.profile_settings["XAUUSD"]),
                 "BTCUSD": dict(self.profile_settings["BTCUSD"]),
@@ -7077,6 +7135,7 @@ class KronosDesktopApp:
             with open(SETTINGS_FILE, "r", encoding="utf-8") as f:
                 data = json.load(f)
             self._manual_mgr_apply_saved(data)
+            self._sigcopy_apply_saved(data)
 
             if isinstance(data.get("profiles"), dict):
                 for pk in ("XAUUSD", "BTCUSD"):
@@ -7485,6 +7544,15 @@ class KronosDesktopApp:
         clean_token = (token or "").strip()
         if not clean_token:
             return None
+        # Chốt cứng tab COPY KÈO: không bao giờ gửi/sửa/xóa tin trong nhóm bắn kèo (chỉ cho các lệnh đọc get*)
+        try:
+            sg = str((self.__dict__.get("_sigcopy_snap") or {}).get("group_id", "")).strip()
+            if sg and isinstance(data, dict) and str(data.get("chat_id", "")).strip() == sg and not str(method).startswith("get"):
+                self._tg_diag("sigcopy_block", "Đã CHẶN 1 tin định gửi vào nhóm bắn kèo (bot không nói gì trong nhóm đó). "
+                                               "Kiểm tra ô 'ID nhóm chat' Mục 5 không được trùng ID nhóm bắn kèo.", 300.0)
+                return None
+        except Exception:
+            pass
         url = f"https://api.telegram.org/bot{clean_token}/{method}"
         headers = {
             "User-Agent": "Trading-AI-PRO-Bot",
@@ -7575,7 +7643,18 @@ class KronosDesktopApp:
         """Nhận tin/nút: từ đúng chat đã cài (riêng hoặc nhóm), hoặc chat riêng của người điều khiển."""
         if msg_chat and msg_chat == chat_id:
             return True
-        return bool(from_id) and msg_chat == from_id and from_id in self._tg_admin_ids()
+        admin_ok = bool(from_id) and from_id in self._tg_admin_ids()
+        if admin_ok and msg_chat == from_id:
+            return True
+        # Ô 'ID nhóm chat' TRỐNG (người dùng yêu cầu 01/12/2026: bot nằm trong nhóm người khác, không được nói trong nhóm):
+        # người điều khiển gõ lệnh trong nhóm vẫn nhận, bot trả lời vào chat riêng (chat_id = ID người điều khiển)
+        if admin_ok and str(msg_chat).startswith("-"):
+            try:
+                grp = str(getattr(self, "telegram_chat_id_var", None).get() if getattr(self, "telegram_chat_id_var", None) else "").strip()
+            except Exception:
+                grp = ""
+            return not grp
+        return False
 
     def _tg_can_control(self, chat_id: str, from_id: str) -> bool:
         """Quyền BẬT/TẮT bot (người dùng yêu cầu 19/11/2026: chỉ chủ bot):
@@ -7745,6 +7824,9 @@ class KronosDesktopApp:
         clean_token = (token or "").strip()
         if not clean_token or not chat_id or not png:
             return None
+        sg = str((self.__dict__.get("_sigcopy_snap") or {}).get("group_id", "")).strip()
+        if sg and str(chat_id).strip() == sg:
+            return None  # chốt cứng COPY KÈO: không gửi ảnh vào nhóm bắn kèo
         import uuid
         boundary = "KronosTg" + uuid.uuid4().hex
         crlf = "\r\n"
@@ -8187,6 +8269,9 @@ class KronosDesktopApp:
 
                     sender = str(msg.get("chat", {}).get("id", ""))
                     from_id = str((msg.get("from") or {}).get("id", ""))
+                    # Tab COPY KÈO: tin trong nhóm bắn kèo -> chỉ đọc, KHÔNG BAO GIỜ trả lời vào nhóm đó
+                    if self._sigcopy_route(msg, sender, from_id, chat_id, token):
+                        continue
                     # Lá chắn an ninh: Chỉ chấp nhận tin từ đúng Chat ID đã đăng ký, hoặc chat riêng của người điều khiển
                     if not self._tg_sender_allowed(chat_id, from_id, sender):
                         self._tg_diag("drop_sender", f"Bỏ qua tin từ chat ...{sender[-4:]} (người gửi ...{from_id[-4:]}): không khớp ID nhóm đã cài và không phải chat riêng của người điều khiển. Nhóm có thể đã đổi ID (nâng cấp siêu nhóm)?", 300.0)
@@ -8905,6 +8990,13 @@ class KronosDesktopApp:
             if self._mt5_lock.acquire(blocking=False):
                 try:
                     self._manual_mgr_tick()
+                finally:
+                    self._mt5_lock.release()
+        elif selected_idx == 5:
+            # Tab 5: COPY KÈO -> vẽ bảng ngay nếu khóa MT5 đang rảnh
+            if self._mt5_lock.acquire(blocking=False):
+                try:
+                    self._sigcopy_tick()
                 finally:
                     self._mt5_lock.release()
 
@@ -10122,6 +10214,8 @@ class KronosDesktopApp:
 
                 # Quản lý lệnh vào tay (tab LỆNH TAY, bật/tắt riêng, chạy cả khi bot đang dừng)
                 self._manual_mgr_tick()
+                # Copy kèo Telegram (tab COPY KÈO): dời SL về Entry cho lệnh copy, chạy cả khi bot đang dừng
+                self._sigcopy_tick()
 
                 # Đang xem màn hình Backtest (biểu đồ live bị ẩn): không vẽ biểu đồ live để luồng giao diện rảnh cho biểu đồ Backtest.
                 # Chỉ là vẽ; quản lý lệnh live ở trên vẫn chạy mỗi giây. Quay lại tab live -> _on_tab_changed vẽ lại ngay.
@@ -12387,6 +12481,498 @@ class KronosDesktopApp:
             vals = (iid, r.get("symbol", ""), t_txt, r["type"], f"{r['volume']:.2f}", f"{r['price_open']:.{dg}f}",
                     f"{r['price_current']:.{dg}f}", f"{r['sl']:.{dg}f}" if r["sl"] > 0 else "---",
                     f"{r['tp']:.{dg}f}" if r["tp"] > 0 else "---", f"{r['profit']:+.2f} $", r_txt, r["status"])
+            tag = ("profit_pos" if r["profit"] >= 0 else "profit_neg",)
+            if tree.exists(iid):
+                tree.item(iid, values=vals, tags=tag)
+            else:
+                tree.insert("", tk.END, iid=iid, values=vals, tags=tag)
+        for iid in tree.get_children():
+            if iid not in seen:
+                tree.delete(iid)
+
+    # ── Tab COPY KÈO: đọc tin bắn kèo của admin trong 1 nhóm Telegram, tự vào lệnh Vàng (người dùng yêu cầu 01/12/2026) ──
+    # Cài đặt lưu khóa "signal_copy" trong user_settings.json (không thuộc hồ sơ tab, không xuất/nhập, không có trong Backtest).
+    # Bot KHÔNG BAO GIỜ gửi tin vào nhóm bắn kèo (chốt ở _telegram_api_call / _telegram_send_photo).
+    # Lệnh copy dùng Magic riêng SIGCOPY_MAGIC: bot AI (lọc Magic hồ sơ) và tab LỆNH TAY (Magic = 0) không đụng tới.
+    # Luồng nghe Telegram (nền) chỉ đọc bản sao cài đặt _sigcopy_snap (luồng giao diện cập nhật mỗi giây), không đọc ô Tk.
+    SIGCOPY_MAGIC = 20261201
+    SIGCOPY_TP_MODES = {"Theo tin (lệnh 1 TP1, lệnh 2 TP2...)": "each", "Tất cả lệnh lấy TP1": "tp1", "Không đặt TP": "none"}
+    SIGCOPY_BE_MODES = {"Khi giá chạm TP1": "tp1", "Khi lãi đạt 1R": "1r", "Tắt": "off"}
+    SIGCOPY_DEFAULTS = {"enabled": False, "group_id": "", "sender_ids": "", "num_orders": "1", "lot": "0.01",
+                        "tp_mode": "Theo tin (lệnh 1 TP1, lệnh 2 TP2...)", "max_dev": "2.0",
+                        "be_mode": "Khi giá chạm TP1", "be_plus": "0.2"}
+    SIGCOPY_MAX_AGE_S = 180.0  # tin kèo cũ hơn 3 phút (app vừa mở lại, mạng chậm) -> không vào
+
+    def _sigcopy_settings_dict(self) -> dict:
+        out = {}
+        for k, d in self.SIGCOPY_DEFAULTS.items():
+            try:
+                val = self.sigcopy_vars[k].get()
+                out[k] = bool(val) if isinstance(d, bool) else str(val).strip()
+            except Exception:
+                out[k] = d
+        return out
+
+    def _sigcopy_apply_saved(self, data: dict):
+        try:
+            sc = data.get("signal_copy") if isinstance(data, dict) else None
+            if not hasattr(self, "sigcopy_vars") or not isinstance(sc, dict):
+                return
+            for k, d in self.SIGCOPY_DEFAULTS.items():
+                if k not in sc:
+                    continue
+                if isinstance(d, bool):
+                    self.sigcopy_vars[k].set(self._cfg_flag(sc, k))
+                    continue
+                val = str(sc.get(k, d)).strip()
+                if (k == "tp_mode" and val not in self.SIGCOPY_TP_MODES) or (k == "be_mode" and val not in self.SIGCOPY_BE_MODES):
+                    val = d
+                if k in ("num_orders", "lot", "max_dev", "be_plus") and not val:
+                    val = d
+                self.sigcopy_vars[k].set(val)
+            self.__dict__["_sigcopy_last_on"] = bool(self.sigcopy_vars["enabled"].get())
+            self._sigcopy_snap = self._sigcopy_cfg()
+        except Exception as e:
+            self._write_file_log(f"[COPY KÈO] Lỗi nạp cài đặt: {e}", is_error=True)
+
+    def _sigcopy_cfg(self) -> dict:
+        """Đọc ô tab COPY KÈO (luồng giao diện). Ô sai -> dùng mặc định và ghi lời nhắc vào 'errs'."""
+        v = self.sigcopy_vars
+        errs = []
+
+        def _num(key, name, lo, hi, as_int=False):
+            d = float(self.SIGCOPY_DEFAULTS[key])
+            try:
+                x = float(str(v[key].get()).strip().replace(",", "."))
+                if as_int:
+                    x = float(int(x))
+                if not (lo <= x <= hi):
+                    raise ValueError
+            except (TypeError, ValueError):
+                x = d
+                errs.append(f"{name} sai, đang dùng {d:g}")
+            return int(x) if as_int else x
+
+        n = _num("num_orders", "Số lệnh mỗi kèo (1-10)", 1, 10, as_int=True)
+        lot = _num("lot", "Lot (0.01-100)", 0.01, 100.0)
+        max_dev = _num("max_dev", "Lệch tối đa (>= 0)", 0.0, 100000.0)
+        be_plus = _num("be_plus", "Giá BE+ (>= 0)", 0.0, 100000.0)
+        gid = str(v["group_id"].get()).strip()
+        if gid and not re.fullmatch(r"-\d+", gid):
+            errs.append("ID nhóm bắn kèo phải là số âm (vd -100...)")
+            gid = ""
+        senders = [x for x in re.split(r"[\s,;]+", str(v["sender_ids"].get()).strip()) if re.fullmatch(r"-?\d+", x or "")]
+        try:
+            own = str(self.telegram_chat_id_var.get()).strip() if hasattr(self, "telegram_chat_id_var") else ""
+        except Exception:
+            own = ""
+        if gid and own == gid:
+            errs.append("ID nhóm bắn kèo TRÙNG 'ID nhóm chat' Mục 5: mọi thông báo sẽ bị chặn, hãy để Mục 5 là nhóm riêng của bạn")
+        return {"enabled": bool(v["enabled"].get()), "group_id": gid, "senders": senders, "n": n, "lot": lot,
+                "tp_mode": self.SIGCOPY_TP_MODES.get(str(v["tp_mode"].get()).strip(), "each"), "max_dev": max_dev,
+                "be_mode": self.SIGCOPY_BE_MODES.get(str(v["be_mode"].get()).strip(), "tp1"), "be_plus": be_plus,
+                "symbol": self._manual_mgr_symbol("XAUUSD"), "errs": "; ".join(errs)}
+
+    def _sigcopy_event(self, text: str, notify: bool = True):
+        """Ghi 1 dòng sự kiện copy kèo: nhật ký app + danh sách trên tab + (notify) Telegram nhóm RIÊNG của bạn. Gọi được từ luồng nền."""
+        try:
+            now_s = datetime.now(tz=VN_TZ).strftime("%H:%M:%S")
+            ev = self.__dict__.setdefault("_sigcopy_events", [])
+            ev.append(f"{now_s}  {text}")
+            del ev[:-50]
+            self.__dict__["_sigcopy_ev_ver"] = int(self.__dict__.get("_sigcopy_ev_ver", 0)) + 1
+            self.log(f"[Copy kèo] {text}")
+            q = getattr(self, "_telegram_queue", None)
+            if notify and q is not None:
+                q.put((f"[COPY KÈO] {text}", None))  # dispatcher gửi vào ID nhóm chat Mục 5 / chat riêng, không bao giờ vào nhóm bắn kèo
+        except Exception:
+            pass
+
+    def _sigcopy_admin_ids(self, token: str, gid: str) -> set:
+        """ID admin nhóm bắn kèo (getChatAdministrators, nhớ 10 phút; lỗi thì thử lại sau 1 phút). Luồng nền."""
+        cache = self.__dict__.setdefault("_sigcopy_admins", {})
+        ts, ids = cache.get(gid, (0.0, set()))
+        if time.time() - ts >= 600.0:
+            res = self._telegram_api_call(token, "getChatAdministrators", {"chat_id": gid}, timeout=15)
+            if isinstance(res, dict) and res.get("ok"):
+                ids = {str((m.get("user") or {}).get("id", "")) for m in (res.get("result") or []) if isinstance(m, dict)}
+                ids.discard("")
+                cache[gid] = (time.time(), ids)
+            else:
+                cache[gid] = (time.time() - 540.0, ids)
+                self._tg_diag("sigcopy_adm", "Copy kèo: không lấy được danh sách admin nhóm bắn kèo -> hãy điền ô 'ID người bắn kèo'.", 600.0)
+        return ids
+
+    def _sigcopy_sender_ok(self, msg: dict, from_id: str, gid: str, snap: dict, token: str) -> bool:
+        senders = snap.get("senders") or []
+        sc_id = str((msg.get("sender_chat") or {}).get("id", "") or "")
+        if senders:
+            return from_id in senders or (bool(sc_id) and sc_id in senders)
+        if str((msg.get("chat") or {}).get("type", "")) == "channel":
+            return True  # kênh: chỉ admin đăng được
+        if sc_id and (sc_id == gid or msg.get("is_automatic_forward")):
+            return True  # admin gửi ẩn danh / bài tự chuyển từ kênh liên kết
+        return bool(from_id) and from_id in self._sigcopy_admin_ids(token, gid)
+
+    def _sigcopy_route(self, msg: dict, sender: str, from_id: str, chat_id: str, token: str) -> bool:
+        """Luồng nghe Telegram gọi cho mỗi tin. True = tin thuộc nhóm bắn kèo (đã xử lý, KHÔNG trả lời gì);
+        False = tin khác, luồng nghe xử lý như cũ. Nhóm lạ khi chưa cài ID nhóm bắn kèo: ghi ID nhóm vào nhật ký để người dùng chép."""
+        snap = self.__dict__.get("_sigcopy_snap") or {}
+        gid = str(snap.get("group_id", "") or "")
+        try:
+            if not str(sender).startswith("-") or str(sender) == str(chat_id):
+                return False
+            if not gid or sender != gid:
+                if not gid:
+                    title = str((msg.get("chat") or {}).get("title", "") or "")[:40]
+                    self._tg_diag(f"sigcopy_grp{sender}", f"Copy kèo: bot đang ở nhóm '{title}' ID {sender} "
+                                                          f"(nếu đây là nhóm bắn kèo: chép số này vào ô 'ID nhóm bắn kèo').", 3600.0)
+                return False
+            text = str(msg.get("text") or msg.get("caption") or "").strip()
+            if not text or not snap.get("enabled"):
+                return True
+            if not self._sigcopy_sender_ok(msg, from_id, gid, snap, token):
+                fr = msg.get("from") or {}
+                name = (str(fr.get("first_name", "") or "") + " " + str(fr.get("last_name", "") or "")).strip()[:30]
+                self._tg_diag(f"sigcopy_snd{from_id}", f"Copy kèo: bỏ qua tin của '{name}' (ID {from_id}) vì không phải người bắn kèo.", 3600.0)
+                return True
+            key = (sender, msg.get("message_id"))
+            seen = self.__dict__.setdefault("_sigcopy_seen", [])
+            if key in seen:
+                return True
+            seen.append(key)
+            del seen[:-200]
+            age = time.time() - float(msg.get("date", 0) or 0)
+            threading.Thread(target=self._sigcopy_handle, args=(text, msg.get("message_id"), age, dict(snap)), daemon=True).start()
+            return True
+        except Exception as e:
+            self._tg_diag("sigcopy_exc", f"Copy kèo: lỗi đọc tin nhóm bắn kèo: {type(e).__name__}: {str(e)[:120]}", 60.0)
+            return bool(gid) and str(sender) == gid
+
+    def _sigcopy_handle(self, text: str, mid, age: float, snap: dict):
+        """Luồng nền: đọc 1 tin kèo và vào lệnh. Các kèo xử lý lần lượt (khóa riêng) để không vào chồng."""
+        lock = self.__dict__.setdefault("_sigcopy_lock", threading.Lock())
+        with lock:
+            try:
+                self._sigcopy_handle_inner(text, mid, age, snap)
+            except Exception as e:
+                self._sigcopy_event(f"Lỗi khi xử lý kèo: {type(e).__name__}: {str(e)[:150]}")
+                self._write_file_log(f"[COPY KÈO] Lỗi xử lý kèo: {e}", is_error=True)
+
+    def _sigcopy_handle_inner(self, text: str, mid, age: float, snap: dict):
+        short = " / ".join(ln.strip() for ln in str(text).splitlines() if ln.strip())[:160]
+        sig, why = parse_signal(text)
+        if sig is None:
+            if why != "not_signal":
+                self._sigcopy_event(f"Tin của admin giống kèo nhưng KHÔNG vào: {why}. Tin: {short}")
+            return
+        side, lo, hi, sl = sig["side"], sig["entry_lo"], sig["entry_hi"], sig["sl"]
+        desc = f"{side} {lo:g}" + (f"-{hi:g}" if hi != lo else "") + f" SL {sl:g}" + \
+               (f" TP {', '.join(f'{x:g}' for x in sig['tps'])}" if sig["tps"] else " (không có TP hợp lệ)")
+        if sig["bad_tps"]:
+            desc += f" [bỏ TP sai phía: {', '.join(f'{x:g}' for x in sig['bad_tps'])}]"
+        if age > self.SIGCOPY_MAX_AGE_S:
+            self._sigcopy_event(f"Bỏ kèo {desc}: tin đã gửi {int(age)} giây trước (quá {int(self.SIGCOPY_MAX_AGE_S)} giây).")
+            return
+        symbol = snap.get("symbol") or ""
+        if not symbol:
+            self._sigcopy_event(f"Bỏ kèo {desc}: chưa có mã Vàng ở tab XAUUSD.")
+            return
+        is_buy = (side == "BUY")
+        with self._mt5_lock:
+            mt5.symbol_select(symbol, True)
+            tick = mt5.symbol_info_tick(symbol)
+            info = mt5.symbol_info(symbol)
+        if tick is None or info is None or not (tick.bid > 0 and tick.ask > 0):
+            self._sigcopy_event(f"Bỏ kèo {desc}: không đọc được giá {symbol} từ MT5 (chưa kết nối / thị trường đóng).")
+            return
+        digits = int(getattr(info, "digits", 2) or 2)
+        price = float(tick.ask if is_buy else tick.bid)
+        dev = zone_deviation(price, lo, hi)
+        if dev > float(snap.get("max_dev", 2.0)):
+            self._sigcopy_event(f"Bỏ kèo {desc}: giá hiện tại {price:.{digits}f} cách vùng vào {dev:.2f} giá "
+                                f"(quá mức lệch tối đa {float(snap.get('max_dev', 2.0)):g}).")
+            return
+        min_stop = float(self._get_symbol_tolerances(symbol, tick).get("min_stop_dist", 0.0) or 0.0)
+        if (is_buy and not sl < float(tick.bid) - min_stop) or ((not is_buy) and not sl > float(tick.ask) + min_stop):
+            self._sigcopy_event(f"Bỏ kèo {desc}: giá hiện tại {price:.{digits}f} đã quá sát hoặc vượt SL.")
+            return
+        tps_ok = [x for x in sig["tps"] if ((x > price + min_stop) if is_buy else (x < price - min_stop))]
+        tp1 = tps_ok[0] if tps_ok else 0.0
+        step = float(getattr(info, "volume_step", 0.01) or 0.01)
+        vmin = float(getattr(info, "volume_min", step) or step)
+        vmax = float(getattr(info, "volume_max", 100.0) or 100.0)
+        vol = round(max(vmin, min(vmax, round(float(snap.get("lot", 0.01)) / step) * step)), 8)
+        n = max(1, min(10, int(snap.get("n", 1))))
+        point = float(getattr(info, "point", 0.01) or 0.01)
+        dev_pts = max(25, int(math.ceil(max(float(tick.ask - tick.bid), 0.0) * 2.0 / point)))
+        tp1_map = self.__dict__.setdefault("_sigcopy_tp1", {})
+        done_txt = []
+        for i in range(n):
+            tp = pick_tp(tps_ok, i, str(snap.get("tp_mode", "each")))
+            with self._mt5_lock:
+                t2 = mt5.symbol_info_tick(symbol)
+            px = float((t2.ask if is_buy else t2.bid) if t2 is not None else price)
+            req = {
+                "action": mt5.TRADE_ACTION_DEAL,
+                "symbol": symbol,
+                "volume": vol,
+                "type": mt5.ORDER_TYPE_BUY if is_buy else mt5.ORDER_TYPE_SELL,
+                "price": round(px, digits),
+                "sl": round(sl, digits),
+                "tp": round(tp, digits) if tp > 0 else 0.0,
+                "deviation": dev_pts,
+                "magic": self.SIGCOPY_MAGIC,
+                "comment": f"KRCP {tp1:.2f}"[:31],
+                "type_time": mt5.ORDER_TIME_GTC,
+                "type_filling": mt5.ORDER_FILLING_IOC,
+            }
+            ok, res, err = self._send_mt5_order_with_retry(req, symbol, context_tag=f"SIGCOPY_{mid}_{i + 1}", max_retries=2)
+            if not ok:
+                done_txt.append(f"lệnh {i + 1} LỖI ({err or 'sàn từ chối'}), dừng kèo này")
+                break
+            ticket = int(getattr(res, "order", 0) or 0)
+            fill = float(getattr(res, "price", 0.0) or 0.0) or px
+            if ticket:
+                tp1_map[ticket] = tp1
+            done_txt.append(f"#{ticket} {vol:g} lot giá {fill:.{digits}f}" + (f" TP {tp:g}" if tp > 0 else " không TP"))
+        self._sigcopy_event(f"Kèo {desc} -> " + "; ".join(done_txt))
+
+    def _sigcopy_tab_visible(self) -> bool:
+        try:
+            return str(self.bottom_notebook.select()) == str(self.sigcopy_tab)
+        except Exception:
+            return False
+
+    def _sigcopy_be_step(self, cfg: dict, act: bool):
+        """Lệnh copy (Magic SIGCOPY_MAGIC, mã Vàng) đang mở: dời SL về Entry + BE+ đúng 1 lần khi giá chạm TP1 của kèo
+        (lưu ở comment 'KRCP <TP1>') hoặc khi lãi đạt 1R, tùy ô. Không đóng lệnh, không nới SL. act=False: chỉ đọc để hiện bảng.
+        Trả danh sách dòng bảng; None nếu đọc lệnh MT5 lỗi."""
+        symbol = cfg.get("symbol") or ""
+        raw = self._positions_get_checked(symbol=symbol) if symbol else []
+        if raw is None:
+            return None
+        mine = [p for p in raw if getattr(p, "magic", None) == self.SIGCOPY_MAGIC]
+        st = self.__dict__.setdefault("_sigcopy_be_state", {"r": {}, "done": set(), "moved": set()})
+        open_t = {p.ticket for p in mine}
+        for t in [t for t in st["r"] if t not in open_t]:
+            st["r"].pop(t, None)
+        st["done"].intersection_update(open_t)
+        st["moved"].intersection_update(open_t)
+        if not mine:
+            return []
+        tols = self._get_symbol_tolerances(symbol)
+        eps_eq = tols.get("eps_equal", 0.05)
+        min_stop_d = tols.get("min_stop_dist", 0.0)
+        with self._mt5_lock:
+            sym_info = mt5.symbol_info(symbol)
+        digits = sym_info.digits if sym_info else 2
+        be_mode, be_plus = cfg.get("be_mode", "tp1"), float(cfg.get("be_plus", 0.2))
+        tp1_map = self.__dict__.get("_sigcopy_tp1", {})
+        is_ui_thread = (threading.current_thread() is threading.main_thread())
+        rows = []
+        for p in mine:
+            is_buy = (p.type == mt5.POSITION_TYPE_BUY)
+            side = "BUY" if is_buy else "SELL"
+            sl = float(getattr(p, "sl", 0.0) or 0.0)
+            at_be = self._is_pos_at_be(p, eps_eq)
+            one_r = st["r"].get(p.ticket)
+            if one_r is None and sl > 0 and not at_be and abs(p.price_open - sl) > eps_eq:
+                one_r = st["r"][p.ticket] = abs(p.price_open - sl)
+            move = (p.price_current - p.price_open) if is_buy else (p.price_open - p.price_current)
+            cur_r = (move / one_r) if one_r else None
+            m = re.match(r"KRCP\s+([\d.]+)", str(getattr(p, "comment", "") or ""))
+            try:
+                tp1 = float(m.group(1)) if m else float(tp1_map.get(p.ticket, 0.0) or 0.0)
+            except ValueError:
+                tp1 = 0.0
+            target = round((p.price_open + be_plus) if is_buy else (p.price_open - be_plus), digits)
+            if p.ticket in st["done"] or at_be:
+                st["done"].add(p.ticket)
+                status = "Bot đã dời SL về Entry, không đụng lại" if p.ticket in st["moved"] else "SL đã ở Entry trở lên"
+            elif be_mode == "off":
+                status = "Dời SL về Entry: Tắt"
+            elif not act:
+                status = "Copy kèo đang TẮT - bot không sửa lệnh"
+            else:
+                hit = False
+                if be_mode == "tp1":
+                    if tp1 <= 0:
+                        status = "Kèo không có TP1 - không dời SL theo TP1"
+                    else:
+                        hit = (p.price_current >= tp1) if is_buy else (p.price_current <= tp1)
+                        status = f"Chờ giá chạm TP1 {tp1:g}"
+                elif one_r is None:
+                    status = "Không có SL - không tính được 1R"
+                else:
+                    hit = cur_r >= 1.0
+                    status = "Chờ lãi 1R"
+                if hit:
+                    if (is_buy and target >= p.price_current - min_stop_d) or ((not is_buy) and target <= p.price_current + min_stop_d):
+                        status = "Đủ điều kiện, chờ giá cách mức BE+ đủ xa"
+                    else:
+                        log_m = (f"[Copy kèo {symbol}] Dời SL lệnh copy {side} #{p.ticket} về Entry+{be_plus:g} "
+                                 f"({target:.{digits}f}) ({'giá chạm TP1' if be_mode == 'tp1' else 'lãi 1R'})")
+                        st["moved"].add(p.ticket)
+                        status = f"Đang dời SL về {target:.{digits}f}"
+                        if is_ui_thread:
+                            self._dispatch_pos_action_async(("SIGCOPY_BE", p.ticket), self._modify_position_sltp, p, target, p.tp, log_msg=log_m)
+                        elif self._modify_position_sltp(p, target, p.tp):
+                            st["done"].add(p.ticket)
+                            self.log(log_m)
+            rows.append({"ticket": p.ticket, "symbol": symbol, "time": int(getattr(p, "time", 0) or 0), "type": side,
+                         "volume": float(getattr(p, "volume", 0.0) or 0.0), "price_open": p.price_open,
+                         "price_current": p.price_current, "sl": sl, "tp": float(getattr(p, "tp", 0.0) or 0.0),
+                         "profit": float(getattr(p, "profit", 0.0) or 0.0), "one_r": one_r, "cur_r": cur_r,
+                         "status": status, "digits": digits})
+        return rows
+
+    def _sigcopy_tick(self):
+        """Mỗi giây từ _realtime_tick_loop (luồng giao diện): cập nhật bản sao cài đặt cho luồng nghe Telegram,
+        dời SL về Entry cho lệnh copy, vẽ tab. Tắt và không mở xem tab -> không đọc MT5."""
+        try:
+            if not hasattr(self, "sigcopy_vars"):
+                return
+            cfg = self._sigcopy_cfg()
+            self._sigcopy_snap = cfg
+            visible = self._sigcopy_tab_visible()
+            if not cfg["enabled"] and not visible:
+                return
+            rows = self._sigcopy_be_step(cfg, act=cfg["enabled"]) if cfg["symbol"] else []
+            if visible:
+                try:
+                    tg_on = bool(self.telegram_enabled_var.get())
+                except Exception:
+                    tg_on = False
+                head = (f"Copy kèo {'BẬT' if cfg['enabled'] else 'TẮT'} | Mã {cfg['symbol'] or '---'} | "
+                        f"Nhóm bắn kèo {cfg['group_id'] or 'CHƯA ĐIỀN'} | {cfg['n']} lệnh x {cfg['lot']:g} lot")
+                if cfg["enabled"] and not tg_on:
+                    head += " | Telegram (Mục 5) đang TẮT: bot không nghe được tin"
+                head += (" | Không đọc được lệnh từ MT5" if rows is None else f" | {len(rows)} lệnh copy đang mở")
+                if cfg["errs"]:
+                    head += " | " + cfg["errs"]
+                fg = "#f59e0b" if (cfg["errs"] or (cfg["enabled"] and (not tg_on or not cfg["group_id"]))) else \
+                    (GREEN_UP if cfg["enabled"] else "#94a3b8")
+                self._sigcopy_tab_render(rows, head, fg)
+        except Exception as e:
+            now_m = time.monotonic()
+            if now_m - self.__dict__.get("_sigcopy_err_ts", -1e9) >= 60.0:
+                self.__dict__["_sigcopy_err_ts"] = now_m
+                self._write_file_log(f"[COPY KÈO] Lỗi: {e}", is_error=True)
+
+    def _sigcopy_on_change(self, *_a):
+        if self._loading_settings:
+            return
+        self.save_user_settings()
+        cfg = self._sigcopy_cfg()
+        self._sigcopy_snap = cfg
+        last = self.__dict__.get("_sigcopy_last_on")
+        if last is not None and last != cfg["enabled"]:
+            self.log(f"[Copy kèo] {'ĐÃ BẬT' if cfg['enabled'] else 'ĐÃ TẮT'} copy kèo"
+                     + (f" (nhóm {cfg['group_id'] or 'CHƯA ĐIỀN'}, {cfg['n']} lệnh x {cfg['lot']:g} lot, lệch tối đa {cfg['max_dev']:g})"
+                        if cfg["enabled"] else ""))
+        self.__dict__["_sigcopy_last_on"] = cfg["enabled"]
+        self._sigcopy_tick()
+
+    def _build_sigcopy_tab_ui(self, tab: tk.Frame):
+        """Tab COPY KÈO: 2 dòng cài đặt, dòng trạng thái, bảng lệnh copy đang mở, danh sách kèo gần đây."""
+        v = self.sigcopy_vars
+        self.__dict__["_sigcopy_last_on"] = bool(v["enabled"].get())
+
+        def _entry(row, label, key, width, hkey):
+            tk.Label(row, text=label, bg=PANEL_BG, fg=TEXT_MAIN, font=("Segoe UI", 8)).pack(side=tk.LEFT, padx=(10, 2))
+            ent = tk.Entry(row, textvariable=v[key], bg="#10141d", fg=TEXT_MAIN, insertbackground=TEXT_MAIN,
+                           relief=tk.FLAT, font=("Consolas", 9), width=width, justify="center")
+            ent.pack(side=tk.LEFT)
+            ent.bind("<FocusOut>", self._sigcopy_on_change)
+            ent.bind("<Return>", self._sigcopy_on_change)
+            self._create_help_badge(row, hkey)
+
+        def _combo(row, label, key, values, width, hkey):
+            tk.Label(row, text=label, bg=PANEL_BG, fg=TEXT_MAIN, font=("Segoe UI", 8)).pack(side=tk.LEFT, padx=(10, 2))
+            cb = ttk.Combobox(row, textvariable=v[key], values=values, state="readonly", width=width, font=("Segoe UI", 8))
+            cb.pack(side=tk.LEFT)
+            cb.bind("<<ComboboxSelected>>", self._sigcopy_on_change)
+            self._create_help_badge(row, hkey)
+
+        r1 = tk.Frame(tab, bg=PANEL_BG, pady=2, padx=6)
+        r1.pack(fill=tk.X)
+        tk.Checkbutton(r1, text="BẬT copy kèo từ nhóm Telegram (Vàng)", variable=v["enabled"], bg=PANEL_BG, fg=GOLD_ACCENT,
+                       selectcolor=BG_DARK, activebackground=PANEL_BG, font=("Segoe UI", 9, "bold"), anchor="w",
+                       command=self._sigcopy_on_change).pack(side=tk.LEFT)
+        self._create_help_badge(r1, "sigcopy_enabled")
+        _entry(r1, "ID nhóm bắn kèo:", "group_id", 16, "sigcopy_group_id")
+        _entry(r1, "ID người bắn kèo (trống = admin nhóm):", "sender_ids", 22, "sigcopy_sender_ids")
+        r2 = tk.Frame(tab, bg=PANEL_BG, pady=2, padx=6)
+        r2.pack(fill=tk.X)
+        _entry(r2, "Số lệnh mỗi kèo:", "num_orders", 4, "sigcopy_num_orders")
+        _entry(r2, "Lot mỗi lệnh:", "lot", 6, "sigcopy_lot")
+        _combo(r2, "TP:", "tp_mode", list(self.SIGCOPY_TP_MODES), 30, "sigcopy_tp_mode")
+        _entry(r2, "Lệch tối đa (giá):", "max_dev", 5, "sigcopy_max_dev")
+        _combo(r2, "Dời SL về Entry:", "be_mode", list(self.SIGCOPY_BE_MODES), 16, "sigcopy_be_mode")
+        _entry(r2, "Giá BE+:", "be_plus", 5, "sigcopy_be_plus")
+        self.sigcopy_status_lbl = tk.Label(tab, text="", bg=PANEL_BG, fg="#94a3b8", font=("Segoe UI", 8, "bold"), anchor="w", padx=8)
+        self.sigcopy_status_lbl.pack(fill=tk.X)
+        tk.Label(tab, text=("Bot đọc tin của admin trong nhóm bắn kèo (BUY/SELL + Entry + SL, có thể kèm TP) và vào lệnh Vàng giá thị "
+                            "trường nếu giá còn trong vùng Entry hoặc lệch không quá ô 'Lệch tối đa'. Bot KHÔNG gửi tin nào vào nhóm "
+                            "bắn kèo; thông báo gửi vào 'ID nhóm chat' Mục 5 (nhóm riêng của bạn). Lệnh copy có Magic riêng "
+                            f"{self.SIGCOPY_MAGIC}, bot AI không đụng tới. Cần bật Telegram (Mục 5) và tắt Privacy của bot ở @BotFather."),
+                 bg=PANEL_BG, fg="#64748b", font=("Segoe UI", 8), anchor="w", justify="left", padx=8,
+                 wraplength=1100).pack(fill=tk.X)
+        body = tk.Frame(tab, bg=PANEL_BG)
+        body.pack(fill=tk.BOTH, expand=True, padx=6, pady=(2, 6))
+        ev_box = tk.Listbox(body, height=4, bg="#10141d", fg=TEXT_MAIN, font=("Consolas", 8), relief=tk.FLAT,
+                            activestyle="none", highlightthickness=0)
+        ev_box.pack(side=tk.BOTTOM, fill=tk.X, pady=(4, 0))
+        self.sigcopy_ev_box = ev_box
+        cols = ("ticket", "time", "type", "volume", "open_price", "current_price", "sl", "tp", "profit", "status")
+        heads = {"ticket": "Ticket", "time": "Giờ vào", "type": "Loại", "volume": "Lot", "open_price": "Giá vào",
+                 "current_price": "Giá hiện tại", "sl": "SL", "tp": "TP", "profit": "Lãi / Lỗ (USD)", "status": "Trạng thái"}
+        widths = {"ticket": 85, "time": 75, "type": 45, "volume": 45, "open_price": 80, "current_price": 85, "sl": 75,
+                  "tp": 75, "profit": 90}
+        tree = ttk.Treeview(body, columns=cols, show="headings", height=4)
+        sb = ttk.Scrollbar(body, orient="vertical", command=tree.yview)
+        tree.configure(yscrollcommand=sb.set)
+        sb.pack(side=tk.RIGHT, fill=tk.Y)
+        tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        for c in cols:
+            tree.heading(c, text=heads[c])
+            if c == "status":
+                tree.column(c, width=300, minwidth=220, anchor=tk.W)
+            else:
+                tree.column(c, width=widths[c], anchor=tk.CENTER)
+        tree.tag_configure("profit_pos", foreground=GREEN_UP)
+        tree.tag_configure("profit_neg", foreground=RED_DOWN)
+        self.sigcopy_tree = tree
+        self._sigcopy_tab_render([], "Đang chờ kết nối MT5...", "#94a3b8")
+
+    def _sigcopy_tab_render(self, rows, head: str, fg: str):
+        """Vẽ tab COPY KÈO (luồng giao diện). rows=None: giữ bảng cũ (đọc MT5 lỗi)."""
+        tree = getattr(self, "sigcopy_tree", None)
+        if tree is None or not tree.winfo_exists():
+            return
+        try:
+            self.sigcopy_status_lbl.config(text=head, fg=fg)
+            ver = int(self.__dict__.get("_sigcopy_ev_ver", 0))
+            if ver != self.__dict__.get("_sigcopy_ev_drawn"):
+                self.__dict__["_sigcopy_ev_drawn"] = ver
+                box = self.sigcopy_ev_box
+                box.delete(0, tk.END)
+                for line in reversed(list(self.__dict__.get("_sigcopy_events", []))):
+                    box.insert(tk.END, line)
+        except Exception:
+            pass
+        if rows is None:
+            return
+        seen = set()
+        for r in rows:
+            iid = str(r["ticket"])
+            seen.add(iid)
+            dg = r.get("digits", 2)
+            t_txt = datetime.fromtimestamp(r["time"]).strftime("%H:%M:%S") if r["time"] > 0 else "---"
+            vals = (iid, t_txt, r["type"], f"{r['volume']:.2f}", f"{r['price_open']:.{dg}f}", f"{r['price_current']:.{dg}f}",
+                    f"{r['sl']:.{dg}f}" if r["sl"] > 0 else "---", f"{r['tp']:.{dg}f}" if r["tp"] > 0 else "---",
+                    f"{r['profit']:+.2f} $", r["status"])
             tag = ("profit_pos" if r["profit"] >= 0 else "profit_neg",)
             if tree.exists(iid):
                 tree.item(iid, values=vals, tags=tag)
