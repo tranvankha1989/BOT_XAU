@@ -72,6 +72,7 @@ Magic riêng lấy bằng `self._get_profile_magic_number(pk)`.
 | `ai_selfcheck_n` (> 0) | `ai_selfcheck_candles`, `ai_selfcheck_min_pct` |
 `be_plus_price` dùng chung cho BE, giữ lệnh, đảo chiều nên không là con của mục nào.
 
+**Giao diện 01/12/2026 (v1.3.64)**: ô cài đặt Lệnh tay + Copy kèo nằm ở MENU TRÁI Mục 6 / Mục 7 (`_build_menu_manual_sigcopy`, đổi ô lưu ngay, không theo ổ khóa/Lưu/Xuất-Nhập); 2 tab dưới chỉ còn trạng thái + bảng. Biểu đồ KHÔNG vẽ dự báo AI (`show_ai_chart_overlay=False`, nút ẩn); vẽ thêm lệnh TAY (Magic 0) / SIGNAL (copy) đang mở, lệnh chờ, SL/TP/mức dời BE (gộp mức trùng) và lịch sử ~30 giờ (`_draw_chart_extra_orders`, `_chart_closed_trades` cache 15s; chữ ký `_chart_extra_sig` vào `_last_drawn_pos_sig`). Tin Telegram gỡ bàn phím cũ ở /start bị xóa ngay (deleteMessage).
 **Thông số mới gần đây** (mặc định, Mục): Tab **LỆNH TAY** (tab thứ 5, chỉ số 4 trong `bottom_notebook`; 29/11 người dùng yêu cầu bật/tắt riêng, thay ô `manual_be` ở Mục 3 của v1.3.53): KHÔNG thuộc hồ sơ XAUUSD/BTCUSD; bật/tắt RIÊNG từng mã Vàng/BTC (biến `manual_mgr_vars[pk]`), lưu khóa `manual_mgr` = {XAUUSD: {enabled, trigger_r=1.0, be_plus=0.2}, BTCUSD: {..., be_plus=5.0}} (+ sl_usd=0, tp_usd=0 mỗi mã; 30/11 thay auto_sl theo giá, khóa cũ không chuyển) trong user_settings.json (`_manual_mgr_settings_dict`/`_manual_mgr_apply_saved`, tự chuyển bộ phẳng v1.3.54 và ô cũ v1.3.53 sang Vàng), không xuất/nhập theo tab, không có trong Backtest. `_manual_mgr_tick` chạy mỗi giây trong `_realtime_tick_loop` kể cả khi bot dừng: lệnh Magic = 0 của mã tab XAUUSD / mã tab BTCUSD CÓ SL, lãi >= trigger_r x 1R (1R = Entry tới SL đầu tiên thấy) -> dời SL về Entry + be_plus đúng 1 lần; chưa có SL: ô sl_usd (USD, 0 = tắt) > 0 thì đặt SL sao cho chạm SL lỗ đúng sl_usd USD theo lot (tick_value/tick_size) 1 lần (người dùng bỏ thì không đặt lại; giá đã ngược quá mức thì chỉ báo), = 0 thì bỏ qua; ô tp_usd > 0: lệnh nào profit >= tp_usd thì đóng (`_close_single_pos` reason MTP, thử lại sau 10s); mã tắt thì chỉ hiện bảng. Replay không có lệnh tay nên không ảnh hưởng. Tab **COPY KÈO** (tab thứ 6, chỉ số 5; người dùng yêu cầu 01/12): đọc tin bắn kèo (BUY/SELL + Entry + SL, TP tùy) của admin trong 1 nhóm Telegram người khác
 (bot là thành viên, Privacy tắt ở BotFather) -> vào lệnh Vàng giá thị trường; parser thuần `trading_modules/signal_parser.py`; khóa `signal_copy` trong user_settings.json
 (`SIGCOPY_DEFAULTS`, mặc định TẮT; số lệnh/kèo, lot, TP theo tin/TP1/không, lệch tối đa 2.0, dời SL về Entry khi chạm TP1/1R, BE+ 0.2); Magic riêng `SIGCOPY_MAGIC`=20261201,
@@ -96,7 +97,7 @@ thêm nơi đóng lệnh mới thì truyền `reason` cho `_close_single_pos` v�
 - Sau mỗi thay đổi: `python -m py_compile mt5_scalping_bot.py` rồi chạy toàn bộ test.
 
 ## Cách chạy
-- Test: `python -m unittest discover -s tests` (hiện **598 test**, toàn bộ mock).
+- Test: `python -m unittest discover -s tests` (hiện **602 test**, toàn bộ mock).
 - Backtest (chỉ đọc dữ liệu MT5, mọi lệnh gửi bị chặn): `python tools/run_backtest.py --profile XAUUSD --symbol XAUUSDm --start 2026-11-03 --end 2026-11-07 --threads 6`
   (cờ: `--precision S1`, `--no-ai`, `--seed`, `--trend-filter on|off`, `--structure-conflict-mode neutral|analysis|scalp`; `--threads` tối đa = số lõi vật lý).
   Mặc định chế độ nến. Đừng tối ưu tham số theo số backtest.
