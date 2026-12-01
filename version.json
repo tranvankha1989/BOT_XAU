@@ -1,6 +1,6 @@
 {
-  "version": "1.3.64",
+  "version": "1.3.65",
   "name": "Trading AI PRO by Kha Tran Design",
   "release_date": "2026-12-01",
-  "description": "Phiên bản v1.3.64:\n- Biểu đồ bỏ dự báo AI; thay bằng các lệnh ghi rõ nguồn: SIGNAL (copy kèo), TAY (lệnh tự vào), BOT (lệnh AI): giá vào, lệnh chờ, SL, TP, mức dời BE và lịch sử lệnh đã đóng (tam giác = vào, x = đóng).\n- Cài đặt Lệnh tay và Copy kèo chuyển lên Menu trái (Mục 6, Mục 7).\n- Telegram: không còn hiện tin 'Đã kích hoạt chế độ phím bấm' khi gõ /start hoặc /menu."
+  "description": "Phiên bản v1.3.65:\n- COPY KÈO: thêm cách dời SL về Entry 'Khi lãi đạt số giá' (Menu Mục 7, ô 'Số giá lãi để dời BE', mặc định 5): lệnh nào lãi đủ số giá thì riêng lệnh đó dời SL về Entry + BE+, TP1/TP2 giữ nguyên.\n- Ô 'Lệch tối đa' bị khóa khi vào bằng lệnh chờ (chỉ dùng cho 'Vào ngay').\n- Biểu đồ không vẽ lệnh đã đóng nữa (xem ở tab Lịch sử, tích 'Gồm lệnh tay')."
 }
