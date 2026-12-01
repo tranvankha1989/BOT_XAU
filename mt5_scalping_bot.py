@@ -12573,20 +12573,10 @@ class KronosDesktopApp:
         last = self.__dict__.setdefault("_manual_mgr_last_on", {})
         for pk in self.MANUAL_MGR_DEFAULTS:
             last[pk] = bool(self.manual_mgr_vars[pk]["enabled"].get())
-        # Ô cài đặt đã chuyển lên Menu trái, Mục 6 (01/12/2026)
-        tk.Label(tab, text="Cài đặt Lệnh tay: Menu bên trái, Mục 6.", bg=PANEL_BG, fg=GOLD_ACCENT,
-                 font=("Segoe UI", 8, "bold"), anchor="w", padx=8).pack(fill=tk.X, pady=(2, 0))
+        # Ô cài đặt ở Menu trái Mục 6; dòng gợi ý + đoạn mô tả dài đã bỏ (người dùng yêu cầu 01/12/2026), giải thích xem nút (?) ở menu
         self.manual_status_lbl = tk.Label(tab, text="", bg=PANEL_BG, fg="#94a3b8", font=("Segoe UI", 8, "bold"),
                                           anchor="w", padx=8)
-        self.manual_status_lbl.pack(fill=tk.X)
-        tk.Label(tab, text=("Chỉ xét lệnh bạn tự vào trên MT5/điện thoại (Magic = 0) của mã tab XAUUSD và mã tab BTCUSD; "
-                            "bật/tắt riêng từng mã. Lệnh chưa có SL: ô 'SL tự đặt' > 0 thì bot đặt SL sao cho chạm SL lỗ đúng "
-                            "số USD đó theo lot của lệnh (= 0 thì bỏ qua lệnh). 1R = khoảng cách giá vào tới SL ban đầu. Lãi đạt "
-                            "mức kích hoạt thì bot dời SL về Entry + BE+ đúng 1 lần. Ô 'Chốt lời' > 0: lệnh nào lãi từ số USD "
-                            "đó trở lên thì bot đóng lệnh đó. Không sửa TP. Chạy cả khi bot đang dừng, "
-                            "chỉ cần app mở và kết nối MT5."),
-                 bg=PANEL_BG, fg="#64748b", font=("Segoe UI", 8), anchor="w", justify="left", padx=8,
-                 wraplength=1100).pack(fill=tk.X)
+        self.manual_status_lbl.pack(fill=tk.X, pady=(2, 0))
         box = tk.Frame(tab, bg=PANEL_BG)
         box.pack(fill=tk.BOTH, expand=True, padx=6, pady=(2, 6))
         cols = ("ticket", "symbol", "time", "type", "volume", "open_price", "current_price", "sl", "tp", "profit", "r", "status")
@@ -13356,20 +13346,9 @@ class KronosDesktopApp:
     def _build_sigcopy_tab_ui(self, tab: tk.Frame):
         """Tab COPY KÈO: 2 dòng cài đặt, dòng trạng thái, bảng lệnh copy đang mở, danh sách kèo gần đây."""
         self.__dict__["_sigcopy_last_on"] = bool(self.sigcopy_vars["enabled"].get())
-        # Ô cài đặt đã chuyển lên Menu trái, Mục 7 (01/12/2026)
-        tk.Label(tab, text="Cài đặt Copy kèo: Menu bên trái, Mục 7.", bg=PANEL_BG, fg=GOLD_ACCENT,
-                 font=("Segoe UI", 8, "bold"), anchor="w", padx=8).pack(fill=tk.X, pady=(2, 0))
+        # Ô cài đặt ở Menu trái Mục 7; dòng gợi ý + đoạn mô tả dài đã bỏ (người dùng yêu cầu 01/12/2026), giải thích xem nút (?) ở menu
         self.sigcopy_status_lbl = tk.Label(tab, text="", bg=PANEL_BG, fg="#94a3b8", font=("Segoe UI", 8, "bold"), anchor="w", padx=8)
-        self.sigcopy_status_lbl.pack(fill=tk.X)
-        tk.Label(tab, text=("Bot đọc tin của admin trong nhóm bắn kèo (BUY/SELL + Entry + SL, có thể kèm TP) và vào lệnh Vàng: "
-                            "'Từng mức Entry' = lệnh 1 ở mức Entry giá chạm trước, các lệnh sau sâu dần (mức đã chạm thì vào ngay, "
-                            "chưa tới thì đặt lệnh chờ, tự hủy khi quá thời gian chờ; kèo trùng không vào thêm); 'Vào ngay' = vào giá thị "
-                            "trường nếu lệch không quá ô 'Lệch tối đa'. Không thêm được bot vào nhóm: chép hoặc chuyển tiếp tin kèo "
-                            "của admin vào chat RIÊNG với bot (người điều khiển Mục 5), bot làm y như tin trong nhóm. Bot KHÔNG gửi tin nào vào nhóm "
-                            "bắn kèo; thông báo gửi vào 'ID nhóm chat' Mục 5 (nhóm riêng của bạn). Lệnh copy có Magic riêng "
-                            f"{self.SIGCOPY_MAGIC}, bot AI không đụng tới. Cần bật Telegram (Mục 5) và tắt Privacy của bot ở @BotFather."),
-                 bg=PANEL_BG, fg="#64748b", font=("Segoe UI", 8), anchor="w", justify="left", padx=8,
-                 wraplength=1100).pack(fill=tk.X)
+        self.sigcopy_status_lbl.pack(fill=tk.X, pady=(2, 0))
         body = tk.Frame(tab, bg=PANEL_BG)
         body.pack(fill=tk.BOTH, expand=True, padx=6, pady=(2, 6))
         ev_box = tk.Listbox(body, height=4, bg="#10141d", fg=TEXT_MAIN, font=("Consolas", 8), relief=tk.FLAT,
