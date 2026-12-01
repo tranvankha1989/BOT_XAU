@@ -8562,7 +8562,7 @@ class KronosDesktopApp:
                 lines.append(f"Mỗi kèo {snap.get('n', 1)} lệnh x {float(snap.get('lot', 0.01)):g} lot, "
                              f"lệch tối đa {float(snap.get('max_dev', 2.0)):g} giá")
             lines.append("Lệnh: /copy_on (bật), /copy_off (tắt), /copy (xem trạng thái), /copy_cancel (hủy mọi lệnh chờ)")
-            lines.append("Khi copy kèo BẬT, dưới tin bot có nút: Dời BE, Chốt 50%, Đóng hết (chỉ lệnh copy kèo)")
+            lines.append("Khi copy kèo BẬT, dưới tin bot có nút: Dời BE, Chốt 50% (lệnh copy kèo), Đóng hết (lệnh copy kèo + lệnh tay + mọi lệnh chờ của chúng)")
             self._telegram_api_call(token, "sendMessage", {"chat_id": chat_id, "text": "\n".join(lines)})
 
         elif not in_group:
@@ -13208,7 +13208,11 @@ class KronosDesktopApp:
             return "Không đọc được lệnh từ MT5, bấm lại sau."
         mine = [p for p in raw if getattr(p, "magic", None) == self.SIGCOPY_MAGIC]
         if data == "cp_close":
-            n_rm = self._sigcopy_cancel_all("bạn bấm Đóng hết trên Telegram")
+            # Đóng hết (người dùng yêu cầu 01/12/2026): lệnh copy kèo + lệnh tay (Magic 0) mã Vàng, hủy mọi lệnh chờ của cả hai.
+            # Lệnh bot AI (Magic hồ sơ) KHÔNG đụng.
+            n_rm = self._sigcopy_cancel_all("bạn bấm Đóng hết trên Telegram", include_manual=True)
+            n_man = sum(1 for p in raw if getattr(p, "magic", None) == 0)
+            mine = mine + [p for p in raw if getattr(p, "magic", None) == 0]
             ok_n, pnl, bad = 0, 0.0, []
             for p in mine:
                 ok, _m = self._close_single_pos(p, reason="CPALL")
@@ -13217,7 +13221,8 @@ class KronosDesktopApp:
                     pnl += float(getattr(p, "profit", 0.0) or 0.0)
                 else:
                     bad.append(f"#{p.ticket}")
-            return (f"Đóng hết: đã đóng {ok_n}/{len(mine)} lệnh copy (lãi/lỗ khoảng {pnl:+.2f}$), hủy {n_rm} lệnh chờ."
+            return (f"Đóng hết: đã đóng {ok_n}/{len(mine)} lệnh (copy kèo + {n_man} lệnh tay, lãi/lỗ khoảng {pnl:+.2f}$), "
+                    f"hủy {n_rm} lệnh chờ."
                     + (f" KHÔNG đóng được: {', '.join(bad)}." if bad else ""))
         if not mine:
             return "Không có lệnh copy kèo nào đang mở."
@@ -13352,8 +13357,9 @@ class KronosDesktopApp:
             parts.append(f"Bỏ qua: {'; '.join(skip)}.")
         return " ".join(parts)
 
-    def _sigcopy_cancel_all(self, why: str = "bạn hủy bằng lệnh /copy_cancel") -> int:
-        """Lệnh Telegram /copy_cancel (luồng nền): hủy mọi lệnh chờ copy kèo của mã Vàng. Trả số lệnh đã gửi hủy."""
+    def _sigcopy_cancel_all(self, why: str = "bạn hủy bằng lệnh /copy_cancel", include_manual: bool = False) -> int:
+        """Lệnh Telegram /copy_cancel (luồng nền): hủy mọi lệnh chờ copy kèo của mã Vàng. include_manual=True (nút Đóng hết,
+        người dùng yêu cầu 01/12/2026): hủy cả lệnh chờ bạn tự đặt (Magic 0). Trả số lệnh đã gửi hủy."""
         symbol = str((self.__dict__.get("_sigcopy_snap") or {}).get("symbol", "") or "")
         fn = getattr(mt5, "orders_get", None)
         if not symbol or fn is None:
@@ -13362,7 +13368,8 @@ class KronosDesktopApp:
             raw = fn(symbol=symbol)
         n = 0
         for o in (raw or []):
-            if getattr(o, "magic", None) == self.SIGCOPY_MAGIC and self._sigcopy_remove_order(o, why):
+            mg = getattr(o, "magic", None)
+            if (mg == self.SIGCOPY_MAGIC or (include_manual and mg == 0)) and self._sigcopy_remove_order(o, why):
                 n += 1
         return n
 
