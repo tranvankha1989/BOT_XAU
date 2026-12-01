@@ -3407,7 +3407,7 @@ class KronosDesktopApp:
 
         tk.Label(
             chart_toolbar, text="(Biểu đồ lệnh: BOT = lệnh AI, TAY = lệnh bạn tự vào, SIGNAL = lệnh copy kèo; "
-                                "tam giác = vào lệnh, dấu x = đóng lệnh)",
+                                "lệnh đã đóng xem ở tab Lịch sử)",
             bg="#131822", fg="#64748b", font=("Segoe UI", 7, "italic")
         ).pack(side=tk.LEFT, padx=(8, 0))
 
@@ -15826,7 +15826,8 @@ class KronosDesktopApp:
     # VẼ BIỂU ĐỒ HỢP NHẤT REAL-TIME & DỰ BÁO AI (400 NẾN LỊCH SỬ + CROSSHAIR TRADINGVIEW)
     # =========================================================================
     # ── Biểu đồ lệnh (người dùng yêu cầu 01/12/2026): thay dự báo AI bằng lệnh TAY (Magic 0), SIGNAL (copy kèo),
-    # lệnh chờ, mức Entry/SL/TP/dời BE và lịch sử lệnh đã đóng, ghi rõ nguồn lệnh. Chỉ đọc MT5, không sửa lệnh.
+    # lệnh chờ, mức Entry/SL/TP/dời BE, ghi rõ nguồn lệnh. Lệnh ĐÃ ĐÓNG không vẽ (người dùng chỉ xem ở tab Lịch sử).
+    # Chỉ đọc MT5, không sửa lệnh.
     CHART_SRC_COLORS = {"BOT": "#ffd54f", "TAY": "#40c4ff", "SIGNAL": "#e040fb"}
     CHART_ORDER_TYPES = {2: "BUY LIMIT", 3: "SELL LIMIT", 4: "BUY STOP", 5: "SELL STOP", 6: "BUY STOP LIMIT", 7: "SELL STOP LIMIT"}
 
@@ -15847,62 +15848,14 @@ class KronosDesktopApp:
             pass
         return ""
 
-    def _chart_closed_trades(self, symbol: str) -> list:
-        """Lệnh đã đóng ~30 giờ gần nhất của symbol (BOT/TAY/SIGNAL, nguồn theo Magic deal vào). Đọc lại tối đa mỗi 15 giây;
-        đọc lỗi -> giữ kết quả cũ. Giờ là giờ SERVER như nến MT5."""
-        cache = self.__dict__.get("_chart_hist_cache")
-        now_m = time.monotonic()
-        if cache and cache[0] == symbol and (now_m - cache[1]) < 15.0:
-            return cache[2]
-        old = cache[2] if (cache and cache[0] == symbol) else []
-        try:
-            q_from = datetime.fromtimestamp(time.time() - 30 * 3600)
-            q_to = datetime.fromtimestamp(time.time() + 7200)
-            with self._mt5_lock:
-                deals = mt5.history_deals_get(q_from, q_to)
-                if deals is None:
-                    err = mt5.last_error()
-                    if isinstance(err, (tuple, list)) and err and err[0] == 1:
-                        deals = ()
-            if deals is None:
-                return old
-            ins, outs = {}, {}
-            out_codes = (getattr(mt5, "DEAL_ENTRY_OUT", 1), getattr(mt5, "DEAL_ENTRY_OUT_BY", 3))
-            for d in deals:
-                if str(getattr(d, "symbol", "")) != symbol:
-                    continue
-                if d.entry == getattr(mt5, "DEAL_ENTRY_IN", 0):
-                    ins[d.position_id] = d
-                elif d.entry in out_codes:
-                    outs.setdefault(d.position_id, []).append(d)
-            trades = []
-            for pid, d_in in ins.items():
-                ds_out = outs.get(pid)
-                src = self._chart_src_of_magic(getattr(d_in, "magic", -1))
-                if not ds_out or not src:
-                    continue
-                last = max(ds_out, key=lambda x: x.time)
-                pnl = sum(float(getattr(x, k, 0.0) or 0.0) for x in ds_out for k in ("profit", "commission", "swap", "fee"))
-                pnl += float(getattr(d_in, "commission", 0.0) or 0.0)
-                trades.append({"pid": int(pid), "src": src, "buy": d_in.type == getattr(mt5, "DEAL_TYPE_BUY", 0),
-                               "open_ts": int(d_in.time), "open_p": float(d_in.price),
-                               "close_ts": int(last.time), "close_p": float(last.price), "pnl": pnl})
-            trades.sort(key=lambda t: t["close_ts"])
-            trades = trades[-40:]
-        except Exception:
-            return old
-        self.__dict__["_chart_hist_cache"] = (symbol, now_m, trades)
-        return trades
-
     def _chart_extra_orders(self, symbol: str) -> dict:
-        """Lệnh đang mở TAY/SIGNAL (lệnh BOT đang mở vẽ ở phần cũ), lệnh chờ BOT/TAY/SIGNAL và lệnh đã đóng của symbol.
+        """Lệnh đang mở TAY/SIGNAL (lệnh BOT đang mở vẽ ở phần cũ), lệnh chờ BOT/TAY/SIGNAL của symbol.
         Lỗi đọc -> phần đó rỗng."""
-        out = {"pos": [], "ord": [], "hist": [], "open_ids": set()}
+        out = {"pos": [], "ord": []}
         if not MT5_AVAILABLE or not symbol:
             return out
         try:
             raw = self._positions_get_checked(symbol=symbol) or []
-            out["open_ids"] = {int(p.ticket) for p in raw}
             out["pos"] = [p for p in raw if self._chart_src_of_magic(getattr(p, "magic", -1)) in ("TAY", "SIGNAL")]
         except Exception:
             pass
@@ -15913,18 +15866,15 @@ class KronosDesktopApp:
                           and int(getattr(o, "type", -1)) in self.CHART_ORDER_TYPES]
         except Exception:
             pass
-        out["hist"] = self._chart_closed_trades(symbol)
         return out
 
     @staticmethod
     def _chart_extra_sig(ex: dict) -> tuple:
-        """Chữ ký phần lệnh vẽ thêm: đổi lệnh/SL/TP/lệnh chờ/lịch sử -> vẽ lại cả biểu đồ."""
+        """Chữ ký phần lệnh vẽ thêm: đổi lệnh/SL/TP/lệnh chờ -> vẽ lại cả biểu đồ."""
         try:
             return (
                 tuple((p.ticket, round(float(p.sl), 2), round(float(p.tp), 2)) for p in ex.get("pos", [])),
                 tuple((o.ticket, round(float(o.price_open), 2), round(float(o.sl), 2), round(float(o.tp), 2)) for o in ex.get("ord", [])),
-                tuple(t["pid"] for t in ex.get("hist", [])),
-                tuple(sorted(ex.get("open_ids", ()))),
             )
         except Exception:
             return ()
@@ -15934,7 +15884,7 @@ class KronosDesktopApp:
         return f" {src} #{p.ticket} {side} {float(p.volume):g} vào {p.price_open:.2f} ({p.profit:+.1f}$){be_tag} "
 
     def _draw_chart_extra_orders(self, symbol: str, hist, tf: str, base_label_x: float, col_step_x: float, col0: int):
-        """Vẽ lệnh TAY/SIGNAL đang mở, lệnh chờ, mức SL/TP/dời BE (gộp mức trùng) và lệnh đã đóng (tam giác vào, x đóng)."""
+        """Vẽ lệnh TAY/SIGNAL đang mở, lệnh chờ, mức SL/TP/dời BE (gộp mức trùng)."""
         ex = self._chart_extra_orders(symbol)
         self._chart_extra_sig_drawn = self._chart_extra_sig(ex)
         self._chart_extra_entry_lbls = {}
@@ -16044,43 +15994,6 @@ class KronosDesktopApp:
                                                         lw=0.7, alpha=0.88),
                            fontsize=6.8, va="center", clip_on=True, zorder=17)
             self._pos_text_artists.append((t_lv, lv["col"] % 5))
-
-        # Lịch sử: tam giác ở nến vào lệnh, dấu x ở nến đóng lệnh, chữ nguồn + lãi/lỗ
-        try:
-            n_h = len(hist)
-            if n_h == 0 or not ex["hist"]:
-                return
-            # Giây epoch của nến (không phụ thuộc độ phân giải datetime64 của pandas)
-            ts = ((pd.to_datetime(hist["timestamps"]) - pd.Timestamp(0)) // pd.Timedelta(seconds=1)).to_numpy(dtype="int64")
-            tf_sec = {"M1": 60, "M5": 300, "M15": 900, "H1": 3600}.get(tf, 300)
-
-            def _idx(t):
-                k = int(np.searchsorted(ts, t, side="right")) - 1
-                return k if (0 <= k < n_h and t < ts[k] + tf_sec * 2) else -1
-
-            stack_at = {}
-            for tr in ex["hist"]:
-                if tr["pid"] in ex["open_ids"]:
-                    continue  # mới chốt một phần, lệnh còn mở
-                k_o, k_c = _idx(tr["open_ts"]), _idx(tr["close_ts"])
-                if k_c < 0:
-                    continue
-                c_src = colors[tr["src"]]
-                c_pnl = GREEN_UP if tr["pnl"] >= 0 else RED_DOWN
-                if k_o >= 0:
-                    ax.plot([k_o, k_c], [tr["open_p"], tr["close_p"]], color=c_src, linestyle=":", linewidth=0.9, alpha=0.75, zorder=29)
-                    ax.plot(k_o, tr["open_p"], marker=("^" if tr["buy"] else "v"), markersize=7, color=c_src,
-                            markeredgecolor="#000000", markeredgewidth=0.6, zorder=30)
-                ax.plot(k_c, tr["close_p"], marker="x", markersize=7, color=c_pnl, markeredgewidth=1.6, zorder=30)
-                # Nhiều lệnh đóng cùng 1 nến: xếp chồng nhãn lên nhau, có nền tối cho dễ đọc (không đè chữ)
-                n_same = stack_at.get(k_c, 0)
-                stack_at[k_c] = n_same + 1
-                ax.annotate(f" {tr['src']} #{tr['pid']} đóng {tr['pnl']:+.1f}$ ", xy=(k_c, tr["close_p"]),
-                            xytext=(8, 6 + 13 * n_same), textcoords="offset points", color=c_pnl, fontsize=7.2,
-                            fontweight="bold", va="bottom", ha="left", annotation_clip=True, zorder=31,
-                            bbox=dict(boxstyle="square,pad=0.15", facecolor="#131722", edgecolor=c_pnl, lw=0.6, alpha=0.9))
-        except Exception:
-            pass
 
     def _draw_candlestick_chart(self, df_hist, scenarios, mean_df, action, sl_price, tp_price, symbol, tf, has_forming_candle=True):
         self.ax.clear()
@@ -16356,7 +16269,7 @@ class KronosDesktopApp:
                         )
                         self._pos_text_artists.append((t_tp, idx_p))
 
-        # 2a. Lệnh TAY / SIGNAL (copy kèo), lệnh chờ, mức dời BE và lịch sử lệnh đã đóng (01/12/2026)
+        # 2a. Lệnh TAY / SIGNAL (copy kèo), lệnh chờ, mức dời BE (01/12/2026)
         self._chart_extra_sig_drawn = None
         self._chart_extra_entry_lbls = {}
         try:
