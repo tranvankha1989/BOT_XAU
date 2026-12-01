@@ -12573,20 +12573,10 @@ class KronosDesktopApp:
         last = self.__dict__.setdefault("_manual_mgr_last_on", {})
         for pk in self.MANUAL_MGR_DEFAULTS:
             last[pk] = bool(self.manual_mgr_vars[pk]["enabled"].get())
-        # Ô cài đặt đã chuyển lên Menu trái, Mục 6 (01/12/2026)
-        tk.Label(tab, text="Cài đặt Lệnh tay: Menu bên trái, Mục 6.", bg=PANEL_BG, fg=GOLD_ACCENT,
-                 font=("Segoe UI", 8, "bold"), anchor="w", padx=8).pack(fill=tk.X, pady=(2, 0))
+        # Ô cài đặt ở Menu trái Mục 6; dòng gợi ý + đoạn mô tả dài đã bỏ (người dùng yêu cầu 01/12/2026), giải thích xem nút (?) ở menu
         self.manual_status_lbl = tk.Label(tab, text="", bg=PANEL_BG, fg="#94a3b8", font=("Segoe UI", 8, "bold"),
                                           anchor="w", padx=8)
-        self.manual_status_lbl.pack(fill=tk.X)
-        tk.Label(tab, text=("Chỉ xét lệnh bạn tự vào trên MT5/điện thoại (Magic = 0) của mã tab XAUUSD và mã tab BTCUSD; "
-                            "bật/tắt riêng từng mã. Lệnh chưa có SL: ô 'SL tự đặt' > 0 thì bot đặt SL sao cho chạm SL lỗ đúng "
-                            "số USD đó theo lot của lệnh (= 0 thì bỏ qua lệnh). 1R = khoảng cách giá vào tới SL ban đầu. Lãi đạt "
-                            "mức kích hoạt thì bot dời SL về Entry + BE+ đúng 1 lần. Ô 'Chốt lời' > 0: lệnh nào lãi từ số USD "
-                            "đó trở lên thì bot đóng lệnh đó. Không sửa TP. Chạy cả khi bot đang dừng, "
-                            "chỉ cần app mở và kết nối MT5."),
-                 bg=PANEL_BG, fg="#64748b", font=("Segoe UI", 8), anchor="w", justify="left", padx=8,
-                 wraplength=1100).pack(fill=tk.X)
+        self.manual_status_lbl.pack(fill=tk.X, pady=(2, 0))
         box = tk.Frame(tab, bg=PANEL_BG)
         box.pack(fill=tk.BOTH, expand=True, padx=6, pady=(2, 6))
         cols = ("ticket", "symbol", "time", "type", "volume", "open_price", "current_price", "sl", "tp", "profit", "r", "status")
