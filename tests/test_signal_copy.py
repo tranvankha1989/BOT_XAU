@@ -501,6 +501,25 @@ class TestButtons(unittest.TestCase):
                 if c.args[1] == "answerCallbackQuery" and c.args[2].get("callback_query_id") == "q6"]
         self.assertTrue(deny and deny[0].args[2].get("show_alert"))  # admin nhóm KHÔNG được tắt/bật bot
 
+    def test_moi_thanh_vien_nhom_bam_duoc_3_nut_copy(self):
+        a = make_app({"all_buttons": False})
+        a._tg_can_control = mock.Mock(return_value=False)
+        a._sigcopy_button = mock.Mock()
+        a._telegram_api_call = mock.Mock(return_value={"ok": True, "result": []})
+        grp = {"chat": {"id": -100777}}
+        a._handle_telegram_callback({"id": "m1", "data": "cp_be", "from": {"id": 888}, "message": grp}, "-100777", "T")
+        a._sigcopy_button.assert_not_called()                    # ô TẮT -> thành viên thường không bấm được
+        a._sigcopy_snap["all_buttons"] = True
+        a._handle_telegram_callback({"id": "m2", "data": "cp_be", "from": {"id": 888}, "message": grp}, "-100777", "T")
+        a._sigcopy_button.assert_called_once()
+        a._handle_telegram_callback({"id": "m3", "data": "cp_be", "from": {"id": 888}, "message": {"chat": {"id": -100999}}},
+                                    "-100777", "T")
+        a._sigcopy_button.assert_called_once()                   # nút ở nhóm khác -> không
+        a._handle_telegram_callback({"id": "m4", "data": "tg_stop_all", "from": {"id": 888}, "message": grp}, "-100777", "T")
+        deny = [c for c in a._telegram_api_call.call_args_list
+                if c.args[1] == "answerCallbackQuery" and c.args[2].get("callback_query_id") == "m4"]
+        self.assertTrue(deny and deny[0].args[2].get("show_alert"))  # thành viên KHÔNG được tắt/bật bot
+
 
 class TestRemoteToggle(unittest.TestCase):
     def app(self):
