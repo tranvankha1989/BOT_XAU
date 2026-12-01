@@ -3493,6 +3493,15 @@ class KronosDesktopApp:
         except Exception as _e:
             self._write_file_log(f"[COPY KÈO] Không dựng được tab: {_e}", is_error=True)
 
+        # Thứ tự LOGIC cũ của các tab (0 Vàng, 1 BTC, 2 Lịch sử, 3 Backtest, 4 Lệnh tay, 5 Copy kèo): code dùng số này.
+        # Người dùng yêu cầu 01/12/2026 đưa tab LỆNH TAY và COPY KÈO lên ĐẦU: chỉ đổi chỗ hiển thị, số logic giữ nguyên.
+        self.pos_tab_by_pk = {"XAUUSD": pos_tab_xau, "BTCUSD": pos_tab_btc}
+        self._tab_logical_order = [pos_tab_xau, pos_tab_btc, history_tab, self.backtest_tab, self.manual_tab, self.sigcopy_tab]
+        try:
+            self.bottom_notebook.insert(0, self.manual_tab)
+            self.bottom_notebook.insert(1, self.sigcopy_tab)
+        except Exception:
+            pass
         self.bottom_notebook.bind("<<NotebookTabChanged>>", self._on_tab_changed)
 
         # Đưa Khung Biểu Đồ và Bảng Lệnh Đa Tab vào PanedWindow kéo giãn linh hoạt
@@ -3967,7 +3976,7 @@ class KronosDesktopApp:
             sym = str(vals[3]).strip()
             target_pk = "BTCUSD" if "BTC" in sym.upper() else "XAUUSD"
             target_tab_idx = 0 if target_pk == "XAUUSD" else 1
-            self.bottom_notebook.select(target_tab_idx)
+            self.bottom_notebook.select(self.pos_tab_by_pk.get(target_pk, target_tab_idx))
             self._switch_active_profile(target_pk)
             tree = self.pos_tree_by_profile.get(target_pk)
             if tree and tree.winfo_exists():
@@ -4058,7 +4067,7 @@ class KronosDesktopApp:
             self.bt_lock_frame.pack_forget()
             self.bt_main_frame.pack(fill=tk.BOTH, expand=True)
             try:
-                if self.bottom_notebook.index(self.bottom_notebook.select()) == 3:
+                if self._tab_logical_idx() == 3:
                     self._bt_set_workspace_visible(True)
             except Exception:
                 pass
@@ -5195,7 +5204,7 @@ class KronosDesktopApp:
 
     def _bt_goto_workspace(self):
         try:
-            if self.bottom_notebook.index(self.bottom_notebook.select()) != 3:
+            if self._tab_logical_idx() != 3:
                 self.bottom_notebook.select(self.backtest_tab)
         except Exception:
             pass
@@ -7298,7 +7307,7 @@ class KronosDesktopApp:
 
             if hasattr(self, "bottom_notebook"):
                 try:
-                    self.bottom_notebook.select(1 if last_tab == "BTCUSD" else 0)
+                    self.bottom_notebook.select(self.pos_tab_by_pk.get(last_tab, 0))
                 except Exception:
                     pass
 
@@ -9048,8 +9057,23 @@ class KronosDesktopApp:
             pass
         os._exit(0)
 
+    def _tab_logical_idx(self) -> int:
+        """Số LOGIC của tab đang mở (0 Vàng, 1 BTC, 2 Lịch sử, 3 Backtest, 4 Lệnh tay, 5 Copy kèo), không phụ thuộc
+        vị trí hiển thị (tab Lệnh tay / Copy kèo đã đưa lên đầu 01/12/2026). Không tìm thấy -> -1."""
+        try:
+            sel = str(self.bottom_notebook.select())
+            order = getattr(self, "_tab_logical_order", None)
+            if not order:
+                return self.bottom_notebook.index(sel)
+            for i, w in enumerate(order):
+                if str(w) == sel:
+                    return i
+        except Exception:
+            pass
+        return -1
+
     def _on_tab_changed(self, event):
-        selected_idx = self.bottom_notebook.index(self.bottom_notebook.select())
+        selected_idx = self._tab_logical_idx()
         try:
             self._bt_set_workspace_visible(selected_idx == 3 and bool(getattr(self, "_backtest_unlocked", False)))
         except Exception as e:
@@ -12767,7 +12791,7 @@ class KronosDesktopApp:
             self.log(f"[Copy kèo] {text}")
             q = getattr(self, "_telegram_queue", None)
             if notify and q is not None:
-                q.put((f"[COPY KÈO] {text}", None))  # dispatcher gửi vào ID nhóm chat Mục 5 / chat riêng, không bao giờ vào nhóm bắn kèo
+                q.put((text, None))  # tin Telegram không ghi "[COPY KÈO]" (người dùng yêu cầu 01/12/2026); dispatcher gửi vào ID nhóm chat Mục 5 / chat riêng, không bao giờ vào nhóm bắn kèo
         except Exception:
             pass
 
@@ -12849,7 +12873,7 @@ class KronosDesktopApp:
                 return False
             if not snap.get("enabled"):
                 self._telegram_api_call(token, "sendMessage", {"chat_id": sender, "text": (
-                    "[COPY KÈO] Đã nhận tin kèo nhưng Copy kèo đang TẮT nên không vào lệnh. Gõ /copy_on để bật rồi gửi lại tin.")})
+                    "Đã nhận tin kèo nhưng Copy kèo đang TẮT nên không vào lệnh. Gõ /copy_on để bật rồi gửi lại tin.")})
                 return True
             key = (sender, msg.get("message_id"))
             seen = self.__dict__.setdefault("_sigcopy_seen", [])
@@ -13071,7 +13095,7 @@ class KronosDesktopApp:
             self.__dict__["_sigcopy_btn_busy"] = False
         self._sigcopy_event(text, notify=False)
         try:
-            self._telegram_send_with_keyboard(token, chat_id, f"[COPY KÈO] {text}")
+            self._telegram_send_with_keyboard(token, chat_id, text)
         except Exception:
             pass
 
