@@ -259,6 +259,32 @@ class TestRoute(unittest.TestCase):
         anon = dict(self.msg(frm=1087968824), sender_chat={"id": int(GID)})
         self.assertTrue(app._sigcopy_sender_ok(anon, "1087968824", GID, app._sigcopy_snap, "T"))
 
+    def pv(self, text=SAMPLE, frm=111, mid=9):
+        return {"chat": {"id": frm, "type": "private"}, "from": {"id": frm, "first_name": "Chu"},
+                "text": text, "message_id": mid, "date": int(time.time())}
+
+    def test_keo_gui_rieng_vao_lenh(self):
+        app = make_app({"group_id": ""})
+        app._tg_admin_ids = mock.Mock(return_value={"111"})
+        with mock.patch.object(b.threading, "Thread") as th:
+            self.assertTrue(app._sigcopy_private(self.pv(), "111", "111", "111", "T"))
+            th.assert_called_once()
+            self.assertTrue(app._sigcopy_private(self.pv(), "111", "111", "111", "T"))  # cùng tin -> không vào lại
+            th.assert_called_once()
+            self.assertFalse(app._sigcopy_private(self.pv(text="/stats", mid=10), "111", "111", "111", "T"))
+            self.assertFalse(app._sigcopy_private(self.pv(text="chào bot", mid=11), "111", "111", "111", "T"))
+            self.assertFalse(app._sigcopy_private(self.pv(frm=222, mid=12), "222", "222", "111", "T"))  # không phải chủ bot
+            th.assert_called_once()
+
+    def test_keo_gui_rieng_khi_tat_bao_lai(self):
+        app = make_app({"enabled": False})
+        app._tg_admin_ids = mock.Mock(return_value={"111"})
+        app._telegram_api_call = mock.Mock()
+        with mock.patch.object(b.threading, "Thread") as th:
+            self.assertTrue(app._sigcopy_private(self.pv(), "111", "111", "111", "T"))
+            th.assert_not_called()
+        self.assertEqual(app._telegram_api_call.call_args[0][2]["chat_id"], "111")
+
     def test_chot_cung_khong_gui_vao_nhom_bat_keo(self):
         app = make_app()
         with mock.patch.object(b.urllib.request, "urlopen") as uo:

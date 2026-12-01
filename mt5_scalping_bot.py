@@ -8292,6 +8292,9 @@ class KronosDesktopApp:
                         self._tg_diag("drop_sender", f"Bỏ qua tin từ chat ...{sender[-4:]} (người gửi ...{from_id[-4:]}): không khớp ID nhóm đã cài và không phải chat riêng của người điều khiển. Nhóm có thể đã đổi ID (nâng cấp siêu nhóm)?", 300.0)
                         continue
 
+                    # Tab COPY KÈO: người điều khiển chép/chuyển tiếp tin kèo vào chat riêng với bot -> vào lệnh như tin nhóm
+                    if self._sigcopy_private(msg, sender, from_id, chat_id, token):
+                        continue
                     text = str(msg.get("text", "")).strip()
                     if text:
                         self._tg_diag("recv", f"Nhận tin {'trong nhóm' if sender.startswith('-') else 'chat riêng'}: '{text[:30]}'", 2.0)
@@ -12709,6 +12712,38 @@ class KronosDesktopApp:
             self._tg_diag("sigcopy_exc", f"Copy kèo: lỗi đọc tin nhóm bắn kèo: {type(e).__name__}: {str(e)[:120]}", 60.0)
             return bool(gid) and str(sender) == gid
 
+    def _sigcopy_private(self, msg: dict, sender: str, from_id: str, chat_id: str, token: str) -> bool:
+        """Kèo gửi riêng (người dùng yêu cầu 01/12/2026: không thêm được bot vào nhóm bắn kèo): người điều khiển chép hoặc
+        chuyển tiếp tin của admin vào chat RIÊNG với bot -> xử lý y như tin trong nhóm bắn kèo (cùng cài đặt tab COPY KÈO).
+        True = tin kèo (đã xử lý); False = tin khác (lệnh /..., chữ thường), luồng nghe xử lý như cũ. Không cần ID nhóm bắn kèo."""
+        try:
+            if str(sender).startswith("-") or not self._tg_can_control(chat_id, from_id):
+                return False
+            text = str(msg.get("text") or msg.get("caption") or "").strip()
+            if not text or text.startswith("/"):
+                return False
+            _sig, why = parse_signal(text)
+            if why == "not_signal":
+                return False
+            snap = self.__dict__.get("_sigcopy_snap") or {}
+            if not snap.get("enabled"):
+                self._telegram_api_call(token, "sendMessage", {"chat_id": sender, "text": (
+                    "[COPY KÈO] Đã nhận tin kèo nhưng Copy kèo đang TẮT nên không vào lệnh. Gõ /copy_on để bật rồi gửi lại tin.")})
+                return True
+            key = (sender, msg.get("message_id"))
+            seen = self.__dict__.setdefault("_sigcopy_seen", [])
+            if key in seen:
+                return True
+            seen.append(key)
+            del seen[:-200]
+            self._sigcopy_event("Nhận kèo gửi riêng từ người điều khiển, đang xử lý.", notify=False)
+            age = time.time() - float(msg.get("date", 0) or 0)  # lúc BẠN gửi cho bot (tin chuyển tiếp cũng tính lúc chuyển)
+            threading.Thread(target=self._sigcopy_handle, args=(text, msg.get("message_id"), age, dict(snap)), daemon=True).start()
+            return True
+        except Exception as e:
+            self._tg_diag("sigcopy_pv_exc", f"Copy kèo: lỗi đọc kèo gửi riêng: {type(e).__name__}: {str(e)[:120]}", 60.0)
+            return False
+
     def _sigcopy_handle(self, text: str, mid, age: float, snap: dict):
         """Luồng nền: đọc 1 tin kèo và vào lệnh. Các kèo xử lý lần lượt (khóa riêng) để không vào chồng."""
         lock = self.__dict__.setdefault("_sigcopy_lock", threading.Lock())
@@ -13036,14 +13071,14 @@ class KronosDesktopApp:
                 except Exception:
                     tg_on = False
                 head = (f"Copy kèo {'BẬT' if cfg['enabled'] else 'TẮT'} | Mã {cfg['symbol'] or '---'} | "
-                        f"Nhóm bắn kèo {cfg['group_id'] or 'CHƯA ĐIỀN'} | {cfg['n']} lệnh x {cfg['lot']:g} lot")
+                        f"Nhóm bắn kèo {cfg['group_id'] or 'không (nhận kèo gửi riêng cho bot)'} | {cfg['n']} lệnh x {cfg['lot']:g} lot")
                 if cfg["enabled"] and not tg_on:
                     head += " | Telegram (Mục 5) đang TẮT: bot không nghe được tin"
                 head += (" | Không đọc được lệnh từ MT5" if rows is None else
                          f" | {len(rows) - len(pend or [])} lệnh copy đang mở, {len(pend or [])} lệnh chờ")
                 if cfg["errs"]:
                     head += " | " + cfg["errs"]
-                fg = "#f59e0b" if (cfg["errs"] or (cfg["enabled"] and (not tg_on or not cfg["group_id"]))) else \
+                fg = "#f59e0b" if (cfg["errs"] or (cfg["enabled"] and not tg_on)) else \
                     (GREEN_UP if cfg["enabled"] else "#94a3b8")
                 self._sigcopy_tab_render(rows, head, fg)
         except Exception as e:
@@ -13113,7 +13148,8 @@ class KronosDesktopApp:
         tk.Label(tab, text=("Bot đọc tin của admin trong nhóm bắn kèo (BUY/SELL + Entry + SL, có thể kèm TP) và vào lệnh Vàng: "
                             "'Từng mức Entry' = lệnh 1 ở mức Entry giá chạm trước, các lệnh sau sâu dần (mức đã chạm thì vào ngay, "
                             "chưa tới thì đặt lệnh chờ, tự hủy khi quá thời gian chờ hoặc giá tới TP1 trước); 'Vào ngay' = vào giá thị "
-                            "trường nếu lệch không quá ô 'Lệch tối đa'. Bot KHÔNG gửi tin nào vào nhóm "
+                            "trường nếu lệch không quá ô 'Lệch tối đa'. Không thêm được bot vào nhóm: chép hoặc chuyển tiếp tin kèo "
+                            "của admin vào chat RIÊNG với bot (người điều khiển Mục 5), bot làm y như tin trong nhóm. Bot KHÔNG gửi tin nào vào nhóm "
                             "bắn kèo; thông báo gửi vào 'ID nhóm chat' Mục 5 (nhóm riêng của bạn). Lệnh copy có Magic riêng "
                             f"{self.SIGCOPY_MAGIC}, bot AI không đụng tới. Cần bật Telegram (Mục 5) và tắt Privacy của bot ở @BotFather."),
                  bg=PANEL_BG, fg="#64748b", font=("Segoe UI", 8), anchor="w", justify="left", padx=8,
