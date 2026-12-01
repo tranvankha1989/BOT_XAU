@@ -405,7 +405,7 @@ PARAM_HELP_GUIDE = {
     },
     "sigcopy_max_dev": {
         "title": "Giá lệch tối đa so với vùng vào",
-        "what_is_it": "Lúc nhận tin, giá hiện tại nằm trong vùng Entry hoặc cách vùng không quá số giá này thì bot vào ngay giá thị trường; xa hơn thì bỏ kèo (báo lý do).\n- Vàng: 1.0 = 1 USD giá (100 pip kiểu 0.01).",
+        "what_is_it": "CHỈ dùng khi Cách vào = 'Vào ngay giá hiện tại' (cách vào lệnh chờ Limit thì ô này bị khóa, không có tác dụng: lệnh chờ khớp đúng giá đặt). Lúc nhận tin, giá hiện tại nằm trong vùng Entry hoặc cách vùng không quá số giá này thì bot vào ngay giá thị trường; xa hơn thì bỏ kèo (báo lý do).\n- Vàng: 1.0 = 1 USD giá (100 pip kiểu 0.01).",
         "how_to_set": "- 2.0 (Mặc định cho Vàng)."
     },
     "sigcopy_entry_mode": {
@@ -12490,6 +12490,7 @@ class KronosDesktopApp:
             ent.pack(side=tk.RIGHT)
             ent.bind("<FocusOut>", on_change)
             ent.bind("<Return>", on_change)
+            return ent
 
         def _combo(parent, label, var, values, hkey, on_change, width):
             cb = ttk.Combobox(_row(parent, label, hkey), textvariable=var, values=values, state="readonly",
@@ -12533,7 +12534,18 @@ class KronosDesktopApp:
         _combo(sec7.content, "Cách vào:", sv["entry_mode"], list(self.SIGCOPY_ENTRY_MODES), "sigcopy_entry_mode", on_s, 22)
         _entry(sec7.content, "Bước giá giữa các lệnh (0 = theo Entry admin):", sv["entry_step"], "sigcopy_entry_step", on_s)
         _entry(sec7.content, "Thời gian chờ khớp (giờ, 0 = không hủy):", sv["pending_hours"], "sigcopy_pending_hours", on_s)
-        _entry(sec7.content, "Lệch tối đa (giá, khi vào ngay):", sv["max_dev"], "sigcopy_max_dev", on_s)
+        ent_dev = _entry(sec7.content, "Lệch tối đa (giá, chỉ khi 'Vào ngay'):", sv["max_dev"], "sigcopy_max_dev", on_s)
+
+        # Ô 'Lệch tối đa' chỉ dùng cho cách vào 'Vào ngay giá hiện tại': cách vào lệnh chờ thì làm mờ, khóa (01/12/2026)
+        def _sync_dev(*_a):
+            try:
+                on = self.SIGCOPY_ENTRY_MODES.get(str(sv["entry_mode"].get()).strip()) == "market"
+                ent_dev.config(state=(tk.NORMAL if on else tk.DISABLED), disabledbackground="#1a1f2b",
+                               disabledforeground="#5b6475")
+            except Exception:
+                pass
+        sv["entry_mode"].trace_add("write", _sync_dev)
+        _sync_dev()
         _combo(sec7.content, "TP:", sv["tp_mode"], list(self.SIGCOPY_TP_MODES), "sigcopy_tp_mode", on_s, 28)
         _combo(sec7.content, "Dời SL về Entry:", sv["be_mode"], list(self.SIGCOPY_BE_MODES), "sigcopy_be_mode", on_s, 16)
         _entry(sec7.content, "Giá BE+:", sv["be_plus"], "sigcopy_be_plus", on_s)
