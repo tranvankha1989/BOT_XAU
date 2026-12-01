@@ -410,7 +410,7 @@ PARAM_HELP_GUIDE = {
     },
     "sigcopy_entry_mode": {
         "title": "Cách vào lệnh copy",
-        "what_is_it": "- Từng mức Entry (lệnh chờ): lệnh 1 ở mức Entry giá chạm trước (SELL: mức thấp, BUY: mức cao), lệnh 2... sâu dần về phía SL. Mức nào giá đã chạm thì vào ngay; chưa tới thì đặt lệnh chờ Limit (kèm SL, TP). Lệnh chờ tự hủy khi quá 'Thời gian chờ khớp' hoặc giá chạy tới TP1 trước khi khớp. Giá đã tới TP1 lúc nhận tin thì bỏ kèo.\n- Vào ngay giá hiện tại: mọi lệnh vào ngay nếu giá lệch vùng Entry không quá ô 'Lệch tối đa', xa hơn thì bỏ kèo.\n- Tự hủy chỉ chạy khi app mở: tắt app thì lệnh chờ vẫn nằm trên MT5 và vẫn có thể khớp.",
+        "what_is_it": "- Từng mức Entry (lệnh chờ): lệnh 1 ở mức Entry giá chạm trước (SELL: mức thấp, BUY: mức cao), lệnh 2... sâu dần về phía SL. Mức nào giá đã chạm thì vào ngay; chưa tới thì đặt lệnh chờ Limit (kèm SL, TP). Lệnh chờ tự hủy khi quá 'Thời gian chờ khớp'. Giá đã chạy quá TP1 vẫn đặt lệnh chờ, đợi giá quay về vùng Entry. Kèo trùng (cùng chiều, SL, TP1) đang còn lệnh thì không vào thêm.\n- Vào ngay giá hiện tại: mọi lệnh vào ngay nếu giá lệch vùng Entry không quá ô 'Lệch tối đa', xa hơn thì bỏ kèo.\n- Tự hủy chỉ chạy khi app mở: tắt app thì lệnh chờ vẫn nằm trên MT5 và vẫn có thể khớp.",
         "how_to_set": "- 'Từng mức Entry (lệnh chờ)' (Mặc định). Ví dụ 'Sell Entry 3626 3628' + 2 lệnh: lệnh 1 chờ 3626, lệnh 2 chờ 3628.\n- Hủy mọi lệnh chờ từ xa: gõ /copy_cancel trên Telegram."
     },
     "sigcopy_entry_step": {
@@ -420,7 +420,7 @@ PARAM_HELP_GUIDE = {
     },
     "sigcopy_pending_hours": {
         "title": "Thời gian chờ khớp lệnh chờ",
-        "what_is_it": "Lệnh chờ copy kèo quá số giờ này chưa khớp thì bot tự hủy (tính theo giờ server MT5). 0 = không hủy theo giờ (vẫn hủy khi giá tới TP1 trước).",
+        "what_is_it": "Lệnh chờ copy kèo quá số giờ này chưa khớp thì bot tự hủy (tính theo giờ server MT5). 0 = không bao giờ tự hủy.",
         "how_to_set": "- 2 (Mặc định). Tối đa 72."
     },
     "sigcopy_be_mode": {
@@ -12812,12 +12812,18 @@ class KronosDesktopApp:
                 return
             tps_ok = [x for x in tps_all if ((x > price + min_stop) if is_buy else (x < price - min_stop))]
         else:
-            # Lệnh chờ: TP xét theo mức Entry; giá đã chạy tới TP1 trước khi vào -> kèo đã chạy mất
+            # Lệnh chờ: TP xét theo mức Entry. Giá đã chạy quá TP1 vẫn đặt lệnh chờ ở vùng Entry, đợi giá quay về
+            # (người dùng yêu cầu 01/12/2026: làm đúng theo tin, không bỏ kèo khi giá đã vượt TP1)
             tps_ok = tps_all
-            if tps_ok and ((float(tick.bid) >= tps_ok[0]) if is_buy else (float(tick.ask) <= tps_ok[0])):
-                self._sigcopy_event(f"Bỏ kèo {desc}: giá hiện tại {price:.{digits}f} đã chạy tới TP1 trước khi vào lệnh.")
-                return
         tp1 = tps_ok[0] if tps_ok else 0.0
+        # Chặn kèo trùng (người dùng chọn 01/12/2026): kèo cùng chiều, cùng SL và TP1 đang còn lệnh chờ/lệnh mở -> không vào thêm
+        dup = self._sigcopy_count_dup(symbol, is_buy, sl, tp1)
+        if dup is None:
+            self._sigcopy_event(f"Bỏ kèo {desc}: không đọc được lệnh trên MT5 để kiểm tra kèo trùng, hãy gửi lại sau.")
+            return
+        if dup:
+            self._sigcopy_event(f"Bỏ kèo {desc}: kèo này đã có {dup} lệnh copy (lệnh chờ hoặc đang mở), không vào thêm.")
+            return
         step = float(getattr(info, "volume_step", 0.01) or 0.01)
         vmin = float(getattr(info, "volume_min", step) or step)
         vmax = float(getattr(info, "volume_max", 100.0) or 100.0)
@@ -12869,6 +12875,44 @@ class KronosDesktopApp:
             else:
                 done_txt.append(f"#{ticket} lệnh chờ {side} LIMIT {vol:g} lot ở {lvl:.{digits}f}{tp_txt}")
         self._sigcopy_event(f"Kèo {desc} -> " + "; ".join(done_txt))
+
+    def _sigcopy_count_dup(self, symbol: str, is_buy: bool, sl: float, tp1: float):
+        """Số lệnh copy (Magic SIGCOPY_MAGIC) của CÙNG kèo đang còn: cùng chiều, cùng TP1 (comment 'KRCP <TP1>'),
+        lệnh chờ thì cùng SL; lệnh đang mở thì SL có thể đã dời BE nên chỉ cần cùng SL khi kèo không có TP1.
+        None = đọc MT5 lỗi. Luồng nền."""
+        tol = 0.005
+        fn = getattr(mt5, "orders_get", None)
+        with self._mt5_lock:
+            orders = fn(symbol=symbol) if fn is not None else []
+            if orders is None:
+                err = mt5.last_error() if hasattr(mt5, "last_error") else (0, "")
+                if not (isinstance(err, tuple) and err and err[0] == 1):
+                    return None
+                orders = []
+        pos = self._positions_get_checked(symbol=symbol)
+        if pos is None:
+            return None
+        tp1_map = self.__dict__.get("_sigcopy_tp1", {})
+
+        def _tp1_of(x):
+            m = re.match(r"KRCP\s+([\d.]+)", str(getattr(x, "comment", "") or ""))
+            try:
+                return float(m.group(1)) if m else float(tp1_map.get(x.ticket, 0.0) or 0.0)
+            except ValueError:
+                return 0.0
+
+        lim_type = getattr(mt5, "ORDER_TYPE_BUY_LIMIT", 2) if is_buy else getattr(mt5, "ORDER_TYPE_SELL_LIMIT", 3)
+        n = 0
+        for o in orders:
+            if getattr(o, "magic", None) == self.SIGCOPY_MAGIC and o.type == lim_type \
+                    and abs(float(getattr(o, "sl", 0.0) or 0.0) - sl) < tol and abs(_tp1_of(o) - tp1) < tol:
+                n += 1
+        for p in pos:
+            if getattr(p, "magic", None) != self.SIGCOPY_MAGIC or (p.type == mt5.POSITION_TYPE_BUY) != is_buy:
+                continue
+            if abs(_tp1_of(p) - tp1) < tol and (tp1 > 0 or abs(float(getattr(p, "sl", 0.0) or 0.0) - sl) < tol):
+                n += 1
+        return n
 
     def _sigcopy_send_pending(self, req: dict, symbol: str, tag: str) -> tuple:
         """Đặt lệnh chờ; sàn báo sai kiểu khớp (10030) thì thử kiểu khác (RETURN -> IOC -> FOK)."""
@@ -13038,23 +13082,16 @@ class KronosDesktopApp:
                     else:
                         self._sigcopy_event(f"Lệnh chờ #{t} ({info}) không còn trên MT5 (đã khớp rồi đóng, hoặc bị hủy ngoài bot).")
         hours = float(cfg.get("pending_hours", 2.0) or 0.0)
-        tp1_map = self.__dict__.get("_sigcopy_tp1", {})
         is_ui_thread = (threading.current_thread() is threading.main_thread())
         rows = []
         for t, o in mine.items():
             is_buy = (o.type == getattr(mt5, "ORDER_TYPE_BUY_LIMIT", 2))
             side = "BUY LIMIT" if is_buy else "SELL LIMIT"
             known.setdefault(t, f"{side} {o.price_open:g}")
-            m = re.match(r"KRCP\s+([\d.]+)", str(getattr(o, "comment", "") or ""))
-            try:
-                tp1 = float(m.group(1)) if m else float(tp1_map.get(t, 0.0) or 0.0)
-            except ValueError:
-                tp1 = 0.0
             age_s = (float(tick.time) - float(getattr(o, "time_setup", 0) or 0)) if tick is not None else 0.0
             why = None
-            if tp1 > 0 and tick is not None and ((tick.bid >= tp1) if is_buy else (tick.ask <= tp1)):
-                why = "giá chạy tới TP1 mà lệnh chưa khớp"
-            elif hours > 0 and age_s > hours * 3600.0:
+            # Giá chạy tới TP1 mà chưa khớp: KHÔNG hủy, đợi giá quay về vùng Entry (người dùng yêu cầu 01/12/2026)
+            if hours > 0 and age_s > hours * 3600.0:
                 why = f"quá {hours:g} giờ chưa khớp"
             if t in rm_why:
                 status = "Đang hủy..."
@@ -13067,8 +13104,8 @@ class KronosDesktopApp:
             elif not act:
                 status = "Copy kèo đang TẮT - bot không tự hủy lệnh chờ"
             else:
-                left = (f", tự hủy sau {max(0.0, hours * 60 - age_s / 60):.0f} phút" if hours > 0 else "")
-                status = f"Chờ khớp{left}" + (f", hủy nếu giá tới TP1 {tp1:g}" if tp1 > 0 else "")
+                left = (f", tự hủy sau {max(0.0, hours * 60 - age_s / 60):.0f} phút" if hours > 0 else ", không tự hủy")
+                status = f"Chờ khớp{left}"
             rows.append({"ticket": t, "symbol": symbol, "time": 0, "type": side,
                          "volume": float(getattr(o, "volume_current", 0.0) or getattr(o, "volume_initial", 0.0) or 0.0),
                          "price_open": float(o.price_open), "price_current": float(getattr(o, "price_current", 0.0) or 0.0),
@@ -13264,7 +13301,7 @@ class KronosDesktopApp:
         self.sigcopy_status_lbl.pack(fill=tk.X)
         tk.Label(tab, text=("Bot đọc tin của admin trong nhóm bắn kèo (BUY/SELL + Entry + SL, có thể kèm TP) và vào lệnh Vàng: "
                             "'Từng mức Entry' = lệnh 1 ở mức Entry giá chạm trước, các lệnh sau sâu dần (mức đã chạm thì vào ngay, "
-                            "chưa tới thì đặt lệnh chờ, tự hủy khi quá thời gian chờ hoặc giá tới TP1 trước); 'Vào ngay' = vào giá thị "
+                            "chưa tới thì đặt lệnh chờ, tự hủy khi quá thời gian chờ; kèo trùng không vào thêm); 'Vào ngay' = vào giá thị "
                             "trường nếu lệch không quá ô 'Lệch tối đa'. Không thêm được bot vào nhóm: chép hoặc chuyển tiếp tin kèo "
                             "của admin vào chat RIÊNG với bot (người điều khiển Mục 5), bot làm y như tin trong nhóm. Bot KHÔNG gửi tin nào vào nhóm "
                             "bắn kèo; thông báo gửi vào 'ID nhóm chat' Mục 5 (nhóm riêng của bạn). Lệnh copy có Magic riêng "
