@@ -1269,6 +1269,7 @@ class KronosDesktopApp:
         self._initial_r_saved = {}  # Bản đã ghi ra file gần nhất (A11): chỉ ghi lại khi cache thay đổi
         self._load_initial_r_cache()  # A11: nạp lại 1R của các lệnh còn mở sau khi khởi động lại
         self._ai_selfcheck_persist = True  # Chỉ app thật lưu điểm tự chấm AI ra file (bộ phát lại/backtest không có cờ này)
+        self._cm_protect_path = os.path.join(SETTINGS_DIR, "protected_tickets.json")  # lệnh GIỮ (/giu), chỉ app thật lưu file
         self.pending_be_exit_tickets = set()  # Lưu các ticket đang âm bị AI báo đảo chiều -> chờ hồi về Entry thoát
         self.pending_pullback_order = None  # Lưu tín hiệu chờ giá hồi về <= SL tối đa (1 giá = 10 pip) mới vào lệnh
         self.daily_limit_locked_date = None  # Ngày (YYYY-MM-DD) đã chạm mục tiêu Lãi/Lỗ ngày -> Dừng giao dịch hết ngày
@@ -8511,7 +8512,8 @@ class KronosDesktopApp:
         from_id = chat_id if from_id is None else str(from_id)
         control_cmds = ("tạm dừng", "/pause", "/stop", "bật bot", "chạy", "/resume", "/run", "/start_bot") + \
             self.SIGCOPY_CMD_ON + self.SIGCOPY_CMD_OFF + self.SIGCOPY_CMD_CANCEL
-        if norm_txt in control_cmds and not self._tg_can_control(chat_id, from_id):
+        is_protect = bool(re.match(r"^(/giu|giữ|/bo_giu|bỏ giữ)(\s|$)", norm_txt))
+        if (norm_txt in control_cmds or is_protect) and not self._tg_can_control(chat_id, from_id):
             self._telegram_api_call(token, "sendMessage", {"chat_id": chat_id, "text": self._tg_deny_control_text(chat_id)})
             return
 
@@ -8585,15 +8587,20 @@ class KronosDesktopApp:
                 lines.append(f"Nhóm bắn kèo: {snap.get('group_id') or 'CHƯA ĐIỀN (bot chưa nghe nhóm nào)'}")
                 lines.append(f"Mỗi kèo {snap.get('n', 1)} lệnh x {float(snap.get('lot', 0.01)):g} lot, "
                              f"lệch tối đa {float(snap.get('max_dev', 2.0)):g} giá")
-            lines.append("Lệnh: /copy_on (bật), /copy_off (tắt), /copy (xem trạng thái), /copy_cancel (hủy mọi lệnh chờ)")
+            lines.append("Lệnh: /copy_on (bật), /copy_off (tắt), /copy (xem trạng thái), /copy_cancel (hủy mọi lệnh chờ), /giu <số lệnh> (bot không đụng lệnh đó), /bo_giu <số lệnh>")
             lines.append("Khi copy kèo BẬT, dưới tin bot có nút: Dời BE, Chốt 50% (lệnh copy kèo), Đóng hết (lệnh copy kèo + lệnh tay + mọi lệnh chờ của chúng), Đóng/Hủy BUY, Đóng/Hủy SELL (như Đóng hết nhưng chỉ 1 chiều)")
             self._telegram_api_call(token, "sendMessage", {"chat_id": chat_id, "text": "\n".join(lines)})
+
+        elif is_protect:
+            # Giữ lệnh gồng lãi: bot không đụng (người dùng yêu cầu 02/12/2026)
+            self._telegram_api_call(token, "sendMessage", {"chat_id": chat_id, "text":
+                                    self._cm_protect_command(norm_txt) or "Gõ /giu <số lệnh>, ví dụ /giu 881302323"})
 
         elif not in_group:
             # Tin nhắn thường (không phải đúng một lệnh): KHÔNG kích hoạt gì, chỉ gợi ý lệnh hợp lệ (trong nhóm thì im lặng, tránh spam)
             self._telegram_api_call(token, "sendMessage", {
                 "chat_id": chat_id,
-                "text": "ℹ️ Lệnh hợp lệ (gõ đúng nguyên lệnh): /menu, /stats (hoặc 'thống kê'), /ai (hoặc 'phân tích'), /pause (hoặc 'tạm dừng'), /resume (hoặc 'bật bot', 'chạy'), /copy_on, /copy_off, /copy, /copy_cancel (copy kèo).",
+                "text": "ℹ️ Lệnh hợp lệ (gõ đúng nguyên lệnh): /menu, /stats (hoặc 'thống kê'), /ai (hoặc 'phân tích'), /pause (hoặc 'tạm dừng'), /resume (hoặc 'bật bot', 'chạy'), /copy_on, /copy_off, /copy, /copy_cancel (copy kèo), /giu <số lệnh> (bot không đụng lệnh đó), /bo_giu <số lệnh>.",
             })
         elif in_group:
             self._tg_diag("ignore_group", f"Tin trong nhóm không phải lệnh hợp lệ nên bot im lặng: '{text[:30]}' (gõ đúng nguyên lệnh: /menu /stats /ai /pause /resume).", 60.0)
@@ -8630,6 +8637,43 @@ class KronosDesktopApp:
         if not parts:
             return "🧠 Chưa có kết quả phân tích AI (bot vừa khởi động hoặc chưa phân tích nến nào)."
         return "\n\n".join(parts)
+
+    def _cm_today_stats(self, symbol: str) -> dict:
+        """Thống kê hôm nay (giờ VN, cách tính ngày giống thống kê bot) của lệnh copy kèo và lệnh tay mã symbol
+        (người dùng yêu cầu 02/12/2026). Trả {"copy": (lãi, thắng, thua, hòa), "manual": (...)}; lỗi -> {}."""
+        if not (MT5_AVAILABLE and symbol):
+            return {}
+        try:
+            vn_now = datetime.now(tz=VN_TZ)
+            start = vn_now.replace(hour=0, minute=0, second=0, microsecond=0)
+            q_from = datetime.fromtimestamp(int(start.timestamp()) - 7200)
+            q_to = datetime.fromtimestamp(int(vn_now.timestamp()) + 7200)
+            with self._mt5_lock:
+                deals = mt5.history_deals_get(q_from, q_to)
+            if deals is None:
+                return {}
+            magic_by_pos = {d.position_id: d.magic for d in deals if d.entry == mt5.DEAL_ENTRY_IN}
+            pnl_by_pos = {}
+            for d in deals:
+                if d.entry == mt5.DEAL_ENTRY_IN or d.symbol != symbol:
+                    continue
+                if datetime.fromtimestamp(int(d.time), tz=VN_TZ).date() != vn_now.date():
+                    continue
+                mg = magic_by_pos.get(d.position_id)
+                if mg is None:
+                    mg = self._resolve_position_magic(d.position_id, {})
+                kind = "manual" if mg == 0 else ("copy" if mg == self.SIGCOPY_MAGIC else None)
+                if kind:
+                    k = (kind, d.position_id)
+                    pnl_by_pos[k] = pnl_by_pos.get(k, 0.0) + float(d.profit + d.swap + d.commission + getattr(d, "fee", 0.0))
+            out = {"copy": [0.0, 0, 0, 0], "manual": [0.0, 0, 0, 0]}
+            for (kind, _pid), v in pnl_by_pos.items():
+                o = out[kind]
+                o[0] += v
+                o[1 if v > 0.05 else (2 if v < -0.05 else 3)] += 1
+            return {k: tuple(v) for k, v in out.items()}
+        except Exception:
+            return {}
 
     def _generate_telegram_stats_report(self) -> str:
         """Tạo chuỗi báo cáo chi tiết tài khoản và tách biệt thống kê cho từng cặp Vàng (XAU) và Bitcoin (BTC)."""
@@ -8679,7 +8723,8 @@ class KronosDesktopApp:
         wr_btc = (w_btc / max(tot_btc, 1)) * 100.0 if tot_btc > 0 else 0.0
 
         floating_profit = sum(float(p.profit) for p in open_positions) if open_positions else 0.0
-        total_pnl = pnl_xau + pnl_btc + floating_profit
+        cm = self._cm_today_stats(sym_xau)  # lệnh copy kèo + lệnh tay mã Vàng (02/12/2026)
+        total_pnl = pnl_xau + pnl_btc + floating_profit + sum(v[0] for v in cm.values())
 
         lines = [
             "📊 [TRADING AI PRO] BÁO CÁO TOÀN DIỆN",
@@ -8697,15 +8742,49 @@ class KronosDesktopApp:
             f"🟠 BITCOIN ({sym_btc}): {btc_st}",
             f"   • Lãi ngày: {pnl_btc:+,.2f} USD",
             f"   • Win Rate: {wr_btc:.1f}% ({w_btc}W - {l_btc}L - {be_btc}BE)",
+        ]
+        for kind, title in (("copy", "COPY KÈO"), ("manual", "LỆNH TAY")):
+            if kind in cm:
+                v_pnl, v_w, v_l, v_be = cm[kind]
+                lines += ["", f"{title} ({sym_xau}):", f"   • Lãi ngày (lệnh đã đóng): {v_pnl:+,.2f} USD",
+                          f"   • {v_w + v_l + v_be} lệnh: {v_w}W - {v_l}L - {v_be} hòa"]
+        lines += [
             "────────────────────────",
             f"⚡ Lệnh đang mở: {len(open_positions)} vị thế (Lãi thả nổi: {floating_profit:+,.2f}$)",
         ]
+        # Ghi rõ ID + loại lệnh (bot / copy / tay / GIỮ) và cả lệnh chờ (người dùng yêu cầu 02/12/2026)
+        try:
+            prot = self._cm_protected()
+        except Exception:
+            prot = set()
+
+        def _kind(o):
+            mg = getattr(o, "magic", None)
+            k = "tay" if mg == 0 else ("copy" if mg == self.SIGCOPY_MAGIC else "bot")
+            return k + (", GIỮ" if o.ticket in prot else "")
         if open_positions:
-            for p in open_positions[:6]:
+            for p in open_positions[:10]:
                 t_str = "BUY" if p.type == mt5.POSITION_TYPE_BUY else "SELL"
-                lines.append(f"   • #{p.ticket}: {t_str} {p.symbol} {p.volume:.2f}L (P/L: {p.profit:+,.2f}$)")
-            if len(open_positions) > 6:
-                lines.append(f"   ... và còn {len(open_positions) - 6} lệnh khác.")
+                lines.append(f"   • #{p.ticket}: {t_str} {p.symbol} {p.volume:.2f}L [{_kind(p)}] (P/L: {p.profit:+,.2f}$)")
+            if len(open_positions) > 10:
+                lines.append(f"   ... và còn {len(open_positions) - 10} lệnh khác.")
+        pend = []
+        if MT5_AVAILABLE and getattr(mt5, "orders_get", None) is not None:
+            for sym_ in dict.fromkeys(x for x in (sym_xau, sym_btc) if x):
+                try:
+                    with self._mt5_lock:
+                        pend.extend(list(mt5.orders_get(symbol=sym_) or []))
+                except Exception:
+                    pass
+        if pend:
+            names = {2: "BUY LIMIT", 3: "SELL LIMIT", 4: "BUY STOP", 5: "SELL STOP", 6: "BUY STOP LIMIT", 7: "SELL STOP LIMIT"}
+            lines.append(f"⏳ Lệnh chờ: {len(pend)} lệnh")
+            for o in pend[:10]:
+                vol = float(getattr(o, "volume_current", 0.0) or getattr(o, "volume_initial", 0.0) or 0.0)
+                lines.append(f"   • #{o.ticket}: {names.get(int(getattr(o, 'type', -1)), 'CHỜ')} {o.symbol} {vol:.2f}L "
+                             f"ở {float(o.price_open):.2f} [{_kind(o)}]")
+            if len(pend) > 10:
+                lines.append(f"   ... và còn {len(pend) - 10} lệnh chờ khác.")
 
         return "\n".join(lines)
 
@@ -12431,6 +12510,155 @@ class KronosDesktopApp:
         except Exception:
             return False
 
+    def _cm_protected(self) -> set:
+        """Ticket lệnh / lệnh chờ copy kèo + lệnh tay mà người dùng báo GIỮ (/giu <ticket>, người dùng yêu cầu 02/12/2026):
+        bot KHÔNG đóng, không chốt 50%, không hủy, không dời SL/TP. Lưu file khi là app thật (_cm_protect_path)."""
+        prot = self.__dict__.get("_cm_protect_set")
+        if prot is None:
+            prot = set()
+            path = self.__dict__.get("_cm_protect_path")
+            if path:
+                try:
+                    with open(path, "r", encoding="utf-8") as f:
+                        prot = {int(x) for x in (json.load(f) or [])}
+                except Exception:
+                    prot = set()
+            self.__dict__["_cm_protect_set"] = prot
+        return prot
+
+    def _cm_protect_save(self):
+        path = self.__dict__.get("_cm_protect_path")
+        if not path:
+            return
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(sorted(self._cm_protected())[-200:], f)
+        except Exception as e:
+            self._write_file_log(f"[GIỮ LỆNH] Không lưu được danh sách lệnh giữ: {e}", is_error=True)
+
+    def _cm_protect_command(self, norm_txt: str):
+        """Lệnh Telegram giữ lệnh: '/giu <ticket>' (hoặc 'giữ <ticket>'), '/bo_giu <ticket>' ('bỏ giữ <ticket>'), '/giu' xem
+        danh sách. Trả câu trả lời; None nếu không phải lệnh này. Luồng nghe Telegram."""
+        m = re.match(r"^(/giu|giữ|/bo_giu|bỏ giữ)(?:\s+#?(\d+))?$", norm_txt.strip())
+        if not m:
+            return None
+        prot = self._cm_protected()
+        add = m.group(1) in ("/giu", "giữ")
+        if not m.group(2):
+            if not add:
+                return "Gõ /bo_giu <số lệnh>, ví dụ /bo_giu 881302323"
+            return (("Lệnh đang GIỮ (bot không đụng): " + ", ".join(f"#{t}" for t in sorted(prot))) if prot
+                    else "Chưa có lệnh nào được GIỮ.") + "\nGiữ thêm: /giu <số lệnh>. Bỏ giữ: /bo_giu <số lệnh>"
+        t = int(m.group(2))
+        if not add:
+            if t not in prot:
+                return f"Lệnh #{t} không có trong danh sách GIỮ."
+            prot.discard(t)
+            self._cm_protect_save()
+            self.log(f"[Giữ lệnh] Bỏ giữ lệnh #{t}")
+            return f"Đã BỎ GIỮ lệnh #{t}: bot quản lý lại lệnh này như bình thường."
+        prot.add(t)
+        self._cm_protect_save()
+        self.log(f"[Giữ lệnh] Giữ lệnh #{t}: bot không đụng tới")
+        found = None
+        try:
+            sym = str((self.__dict__.get("_sigcopy_snap") or {}).get("symbol", "") or "")
+            if sym:
+                pos = self._positions_get_checked(symbol=sym)
+                fn = getattr(mt5, "orders_get", None)
+                with self._mt5_lock:
+                    ords = fn(symbol=sym) if fn else None
+                if pos is not None and ords is not None:
+                    found = any(p.ticket == t for p in pos) or any(o.ticket == t for o in ords)
+        except Exception:
+            found = None
+        note = "\n(Lưu ý: hiện không thấy lệnh này đang mở hay đang chờ trên mã Vàng, kiểm tra lại số lệnh.)" if found is False else ""
+        return (f"Đã GIỮ lệnh #{t}\n- Bot không đóng, không chốt 50%, không hủy, không dời SL/TP lệnh này"
+                f"\n- Nút Đóng hết / Đóng-Hủy BUY, SELL / Chốt 50% / Dời BE đều bỏ qua lệnh này"
+                f"\n- Bỏ giữ: /bo_giu {t}" + note)
+
+    def _cm_notify(self, kind: str, text: str):
+        """Báo 1 sự kiện lệnh copy kèo (kind 'copy') / lệnh tay ('manual') lên nhật ký + Telegram (người dùng yêu cầu
+        02/12/2026). Gọi được từ luồng nền: lệnh tay dùng cờ Telegram bật/tắt chụp ở luồng giao diện (_cm_tg_on)."""
+        try:
+            if kind == "copy":
+                self._sigcopy_event(text)
+                return
+            self.log("[Lệnh tay] " + " | ".join(x.strip() for x in str(text).splitlines() if x.strip()))
+            q = getattr(self, "_telegram_queue", None)
+            if q is not None and self.__dict__.get("_cm_tg_on"):
+                q.put((text, None))
+        except Exception:
+            pass
+
+    def _cm_modify_notify(self, p, sl: float, tp: float, kind: str, text: str) -> bool:
+        """Sửa SL/TP 1 lệnh copy / lệnh tay, thành công thì báo (_cm_notify). Luồng nền hoặc giao diện."""
+        ok = self._modify_position_sltp(p, sl, tp)
+        if ok:
+            self._cm_notify(kind, text)
+        return ok
+
+    def _cm_track_closed(self, kind: str, known: dict, positions: list, act: bool):
+        """So lệnh đang mở với lần trước: lệnh biến mất = đã đóng -> tra lịch sử ở luồng nền rồi báo (act=True).
+        known: ticket -> (chiều, giá vào, lot, mã). act=False (tính năng đang tắt): chỉ quên danh sách, không báo."""
+        cur = {p.ticket: ("BUY" if p.type == mt5.POSITION_TYPE_BUY else "SELL", float(p.price_open),
+                          float(getattr(p, "volume", 0.0) or 0.0), str(getattr(p, "symbol", "") or "")) for p in positions}
+        gone = [(t, known[t]) for t in known if t not in cur]
+        known.clear()
+        if not act:
+            return
+        known.update(cur)
+        for t, info in gone:
+            threading.Thread(target=self._cm_notify_closed, args=(kind, t, info), daemon=True).start()
+
+    def _cm_notify_closed(self, kind: str, ticket: int, info: tuple):
+        """Lệnh copy / lệnh tay vừa đóng: tra deals của lệnh (chờ lịch sử MT5 tối đa ~6 giây), báo lãi/lỗ + lý do. Luồng nền.
+        Lệnh đóng bằng nút Đóng hết / Đóng-Hủy BUY, SELL (KR_CPALL) không báo riêng: tin của nút đã tổng hợp."""
+        side, open_p, vol, sym = info
+        who = "copy" if kind == "copy" else "tay"
+        deals = None
+        for _i in range(4):
+            try:
+                with self._mt5_lock:
+                    deals = mt5.history_deals_get(position=int(ticket))
+            except Exception:
+                deals = None
+            if deals and any(int(getattr(d, "entry", 0) or 0) in (1, 3) for d in deals):
+                break
+            time.sleep(2.0)
+        try:
+            outs = [d for d in (deals or []) if int(getattr(d, "entry", 0) or 0) in (1, 3)]
+            if not outs:
+                self._cm_notify(kind, f"Lệnh {who} {side} #{ticket} đã đóng\n- Chưa đọc được lịch sử MT5 để tính lãi/lỗ")
+                return
+            last = max(outs, key=lambda d: int(getattr(d, "time_msc", 0) or getattr(d, "time", 0) or 0))
+            cmt = str(getattr(last, "comment", "") or "")
+            if "KR_CPALL" in cmt.upper():
+                return
+            pnl = sum(float(getattr(d, "profit", 0.0) or 0.0) + float(getattr(d, "commission", 0.0) or 0.0)
+                      + float(getattr(d, "swap", 0.0) or 0.0) for d in deals)
+            close_p = float(getattr(last, "price", 0.0) or 0.0)
+            rs = int(getattr(last, "reason", -1) or 0)
+            if rs == 4:
+                gain = (close_p - open_p) if side == "BUY" else (open_p - close_p)
+                why = "chạm SL đã dời BE" if gain >= -0.01 else "chạm SL"
+            elif rs == 5:
+                why = "chạm TP"
+            elif rs == 6:
+                why = "sàn cắt lệnh (Stop Out)"
+            elif "KR_MTP" in cmt.upper():
+                why = "bot chốt lời lệnh tay (đủ USD cài đặt)"
+            elif rs in (0, 1, 2):
+                why = "đóng tay trên MT5"
+            else:
+                why = cmt or "không rõ"
+            res = "LÃI" if pnl > 0.005 else ("LỖ" if pnl < -0.005 else "HÒA")
+            self._cm_notify(kind, f"Đóng lệnh {who} {side} #{ticket} ({vol:g} lot): {res} {pnl:+.2f}$\n"
+                                  f"- Vào {open_p:.2f} -> ra {close_p:.2f}\n- Lý do: {why}")
+        except Exception as e:
+            self._write_file_log(f"[COPY/TAY] Lỗi báo đóng lệnh #{ticket}: {e}", is_error=True)
+
     def _manual_be_step(self, symbol: str, trig: float, be_plus: float, act: bool = True, sl_usd: float = 0.0,
                         tp_usd: float = 0.0):
         """Lệnh vào tay (Magic = 0, cùng symbol) CÓ SL: lãi đạt trig x 1R (1R = |Entry - SL đầu tiên thấy ở vùng lỗ)
@@ -12456,6 +12684,8 @@ class KronosDesktopApp:
         tp_try_ = st.get("tp_try", {})
         for t in [t for t in tp_try_ if t not in open_t]:
             tp_try_.pop(t, None)
+        # Báo Telegram khi lệnh tay đóng (người dùng yêu cầu 02/12/2026; chỉ khi mã đang BẬT quản lý)
+        self._cm_track_closed("manual", st.setdefault("known", {}), manual, act)
         if not manual:
             return []
         tols = self._get_symbol_tolerances(symbol)
@@ -12490,7 +12720,9 @@ class KronosDesktopApp:
             profit = float(getattr(p, "profit", 0.0) or 0.0)
             vol = float(getattr(p, "volume", 0.0) or 0.0)
             sl_dist = (sl_usd / (vol * usd_per_price_lot)) if (sl_usd > 0 and vol > 0 and usd_per_price_lot > 0) else 0.0
-            if act and tp_usd > 0 and profit >= tp_usd:
+            if p.ticket in self._cm_protected():
+                status = "Lệnh GIỮ: bot không đụng (/bo_giu để bỏ)"
+            elif act and tp_usd > 0 and profit >= tp_usd:
                 status = f"Lãi {profit:.2f} USD >= {tp_usd:g} USD -> đang chốt lời"
                 tp_try = st.setdefault("tp_try", {})
                 now_m = time.monotonic()
@@ -12525,10 +12757,11 @@ class KronosDesktopApp:
                              f"(cách Entry {sl_dist:.{digits}f} giá, SL {sl_target:.{digits}f})")
                     sl_req.add(p.ticket)
                     status = f"Chưa có SL -> đang đặt SL {sl_target:.{digits}f}"
+                    tg_m = f"Đặt SL lệnh tay {side} #{p.ticket} ({symbol})\n- SL {sl_target:.{digits}f}, chạm là lỗ khoảng {sl_usd:g}$"
                     if is_ui_thread:
-                        self._dispatch_pos_action_async(("MANUAL_SL", p.ticket), self._modify_position_sltp, p, sl_target, p.tp, log_msg=log_m)
-                    elif self._modify_position_sltp(p, sl_target, p.tp):
-                        self.log(log_m)
+                        self._dispatch_pos_action_async(("MANUAL_SL", p.ticket), self._cm_modify_notify, p, sl_target, p.tp, "manual", tg_m)
+                    else:
+                        self._cm_modify_notify(p, sl_target, p.tp, "manual", tg_m)
             elif p.ticket in done or at_be:
                 done.add(p.ticket)
                 status = ("Bot đã dời SL về BE+, không đụng lại" if p.ticket in moved
@@ -12546,11 +12779,12 @@ class KronosDesktopApp:
                          f"({target:.{digits}f}), 1R = {one_r:g} giá")
                 moved.add(p.ticket)
                 status = f"Đang dời SL về {target:.{digits}f}"
+                tg_m = (f"Dời BE lệnh tay {side} #{p.ticket} ({symbol})\n- SL về {target:.{digits}f} (Entry+{be_plus:g}), "
+                        f"lãi đạt {cur_r:.2f}R")
                 if is_ui_thread:
-                    self._dispatch_pos_action_async(("MANUAL_BE", p.ticket), self._modify_position_sltp, p, target, p.tp, log_msg=log_m)
-                elif self._modify_position_sltp(p, target, p.tp):
+                    self._dispatch_pos_action_async(("MANUAL_BE", p.ticket), self._cm_modify_notify, p, target, p.tp, "manual", tg_m)
+                elif self._cm_modify_notify(p, target, p.tp, "manual", tg_m):
                     done.add(p.ticket)
-                    self.log(log_m)
             rows.append({"ticket": p.ticket, "symbol": symbol, "time": int(getattr(p, "time", 0) or 0),
                          "type": "BUY" if is_buy else "SELL",
                          "volume": float(getattr(p, "volume", 0.0) or 0.0), "price_open": p.price_open,
@@ -12564,6 +12798,10 @@ class KronosDesktopApp:
         try:
             if not hasattr(self, "manual_mgr_vars"):
                 return
+            try:
+                self.__dict__["_cm_tg_on"] = bool(self.telegram_enabled_var.get())  # cho tin lệnh tay gửi từ luồng nền
+            except Exception:
+                self.__dict__["_cm_tg_on"] = False
             visible = self._manual_tab_visible()
             all_rows, parts, errs, any_on, read_err = [], [], [], False, False
             done_syms = set()
@@ -13248,6 +13486,9 @@ class KronosDesktopApp:
         raw = self._positions_get_checked(symbol=symbol)
         if raw is None:
             return "Không đọc được lệnh từ MT5, bấm lại sau."
+        prot = self._cm_protected()
+        kept = [p for p in raw if p.ticket in prot and getattr(p, "magic", None) in (0, self.SIGCOPY_MAGIC)]
+        raw = [p for p in raw if p.ticket not in prot]
         mine = [p for p in raw if getattr(p, "magic", None) == self.SIGCOPY_MAGIC]
         if data in self._SIGCOPY_CLOSE_SIDE:
             # Đóng hết (người dùng yêu cầu 01/12/2026): lệnh copy kèo + lệnh tay (Magic 0) mã Vàng, hủy mọi lệnh chờ của cả hai.
@@ -13272,7 +13513,8 @@ class KronosDesktopApp:
                     bad.append(f"#{p.ticket}")
             return (f"{word}:\n- Đã đóng {ok_n}/{len(mine)} lệnh{sw} (copy kèo + {n_man} lệnh tay), lãi/lỗ khoảng {pnl:+.2f}$\n"
                     f"- Hủy {n_rm} lệnh chờ{sw}"
-                    + (f"\n- KHÔNG đóng được: {', '.join(bad)}" if bad else ""))
+                    + (f"\n- KHÔNG đóng được: {', '.join(bad)}" if bad else "")
+                    + (f"\n- Giữ nguyên (lệnh GIỮ): {', '.join(f'#{p.ticket}' for p in kept)}" if kept else ""))
         if not mine:
             return "Không có lệnh copy kèo nào đang mở."
         with self._mt5_lock:
@@ -13340,12 +13582,12 @@ class KronosDesktopApp:
             st["done"].add(p.ticket)
             st["moved"].add(p.ticket)
             watch.discard(p.ticket)
-            self.log(f"[Copy kèo] Dời BE lệnh copy {side} #{p.ticket}: SL về Entry+{be_plus:g}")
+            self._sigcopy_event(f"Dời BE lệnh copy {side} #{p.ticket}\n- SL về Entry+{be_plus:g}")
             return True
         if res == "tp":
             self.__dict__.setdefault("_sigcopy_be_tp", set()).add(p.ticket)
             watch.discard(p.ticket)
-            self.log(f"[Copy kèo] Dời BE lệnh copy {side} #{p.ticket}: đang lỗ, TP về Entry+{be_plus:g} (giá về hòa vốn là thoát)")
+            self._sigcopy_event(f"Dời BE lệnh copy {side} #{p.ticket}\n- Đang lỗ: TP về Entry+{be_plus:g} (giá về hòa vốn là thoát)")
             return True
         return False
 
@@ -13361,7 +13603,8 @@ class KronosDesktopApp:
         raw = self._positions_get_checked(symbol=symbol)
         if raw is None:
             return "Không đọc được lệnh từ MT5, thử lại sau."
-        mine = [p for p in raw if getattr(p, "magic", None) == self.SIGCOPY_MAGIC]
+        prot = self._cm_protected()
+        mine = [p for p in raw if getattr(p, "magic", None) == self.SIGCOPY_MAGIC and p.ticket not in prot]
         if not mine:
             return "Không có lệnh copy kèo nào đang mở."
         with self._mt5_lock:
@@ -13421,6 +13664,8 @@ class KronosDesktopApp:
             mg = getattr(o, "magic", None)
             if side is not None and (int(getattr(o, "type", -1)) in (2, 4, 6)) != side:
                 continue
+            if o.ticket in self._cm_protected():
+                continue  # lệnh chờ GIỮ (/giu): không hủy
             if (mg == self.SIGCOPY_MAGIC or (include_manual and mg == 0)) and self._sigcopy_remove_order(o, why):
                 n += 1
         return n
@@ -13511,7 +13756,10 @@ class KronosDesktopApp:
                 why = f"quá {hours:g} giờ chưa khớp"
             if why is None:
                 why = kill_why.get(self._sigcopy_key(o, is_order=True))
-            if t in rm_why:
+            if t in self._cm_protected():
+                why = None
+                status = "Lệnh GIỮ: bot không tự hủy (/bo_giu để bỏ)"
+            elif t in rm_why:
                 status = "Đang hủy..."
             elif why and act:
                 status = f"Đang hủy: {why}"
@@ -13557,6 +13805,8 @@ class KronosDesktopApp:
         tp_set = self.__dict__.setdefault("_sigcopy_be_tp", set())
         watch.intersection_update(open_t)
         tp_set.intersection_update(open_t)
+        # Báo Telegram khi lệnh copy đóng (người dùng yêu cầu 02/12/2026; chỉ khi Copy kèo BẬT)
+        self._cm_track_closed("copy", self.__dict__.setdefault("_sigcopy_open_known", {}), mine, act)
         if not mine:
             return []
         tols = self._get_symbol_tolerances(symbol)
@@ -13586,7 +13836,9 @@ class KronosDesktopApp:
             except ValueError:
                 tp1 = 0.0
             target = round((p.price_open + be_plus) if is_buy else (p.price_open - be_plus), digits)
-            if p.ticket in st["done"] or at_be:
+            if p.ticket in self._cm_protected():
+                status = "Lệnh GIỮ: bot không đụng (/bo_giu để bỏ)"
+            elif p.ticket in st["done"] or at_be:
                 st["done"].add(p.ticket)
                 watch.discard(p.ticket)
                 status = "Bot đã dời SL về Entry, không đụng lại" if p.ticket in st["moved"] else "SL đã ở Entry trở lên"
@@ -13629,11 +13881,11 @@ class KronosDesktopApp:
                                  f"({target:.{digits}f}) ({'giá chạm TP1' if be_mode == 'tp1' else (f'lãi {be_price:g} giá' if be_mode == 'price' else 'lãi 1R')})")
                         st["moved"].add(p.ticket)
                         status = f"Đang dời SL về {target:.{digits}f}"
+                        tg_m = log_m.replace(f"[Copy kèo {symbol}] ", "").replace(f" về Entry+{be_plus:g} ", f" về Entry+{be_plus:g}\n- SL ", 1)
                         if is_ui_thread:
-                            self._dispatch_pos_action_async(("SIGCOPY_BE", p.ticket), self._modify_position_sltp, p, target, p.tp, log_msg=log_m)
-                        elif self._modify_position_sltp(p, target, p.tp):
+                            self._dispatch_pos_action_async(("SIGCOPY_BE", p.ticket), self._cm_modify_notify, p, target, p.tp, "copy", tg_m)
+                        elif self._cm_modify_notify(p, target, p.tp, "copy", tg_m):
                             st["done"].add(p.ticket)
-                            self.log(log_m)
             rows.append({"ticket": p.ticket, "symbol": symbol, "time": int(getattr(p, "time", 0) or 0), "type": side,
                          "volume": float(getattr(p, "volume", 0.0) or 0.0), "price_open": p.price_open,
                          "price_current": p.price_current, "sl": sl, "tp": float(getattr(p, "tp", 0.0) or 0.0),
