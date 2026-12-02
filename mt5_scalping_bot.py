@@ -9389,8 +9389,8 @@ class KronosDesktopApp:
         y_max = max(highs)
         raw_span = max(y_max - y_min, 0.5)
 
-        # Chừa lề an toàn 10% (tối thiểu 0.8 giá) ở cả đỉnh và đáy để nến không bao giờ chạm sát hay đâm xuyên biên
-        pad = max(raw_span * 0.10, 0.8)
+        # Chừa lề 4% (tối thiểu 0.3 giá) ở đỉnh và đáy: nến cao hơn trên khung (người dùng yêu cầu 02/12/2026; trước 10%, tối thiểu 0.8)
+        pad = max(raw_span * 0.04, 0.3)
         target_y0 = y_min - pad
         target_y1 = y_max + pad
 
