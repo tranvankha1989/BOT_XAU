@@ -495,13 +495,19 @@ class TestButtons(unittest.TestCase):
         a._telegram_api_call = mock.Mock(side_effect=lambda tok, meth, data=None, **k: admins if meth == "getChatAdministrators" else None)
         a._handle_telegram_callback({"id": "w1", "data": "cp_close_buy", "from": {"id": 555, "first_name": "An"},
                                      "message": {}}, "-100777", "T")
-        self.assertEqual(a._sigcopy_button.call_args[1]["who"], "An (admin nhóm)")
+        self.assertEqual(a._sigcopy_button.call_args[1]["who"], "An (Admin)")
+        a._tg_can_control = mock.Mock(return_value=True)
+        a._handle_telegram_callback({"id": "w2", "data": "cp_be", "from": {"id": 9, "first_name": "Chu"},
+                                     "message": {}}, "-100777", "T")
+        self.assertEqual(a._sigcopy_button.call_args[1]["who"], "")
         b2 = make_app()
         b2._sigcopy_manual_action = mock.Mock(return_value="Chốt 50%: xong.")
         b2._sigcopy_event = mock.Mock()
         b2._telegram_send_with_keyboard = mock.Mock()
         b2._sigcopy_button_run("cp_half", "-100777", "T", "An (admin nhóm)")
         self.assertTrue(b2._telegram_send_with_keyboard.call_args[0][2].startswith("An (admin nhóm) bấm nút Chốt 50%."))
+        b2._sigcopy_button_run("cp_half", "-100777", "T", "")
+        self.assertEqual(b2._telegram_send_with_keyboard.call_args[0][2], "Chốt 50%: xong.")
 
     def test_huy_lenh_cho_gom_lenh_tay(self):
         a = make_app()

@@ -8411,8 +8411,8 @@ class KronosDesktopApp:
             fr = cq.get("from") or {}
             name = (" ".join(str(fr.get(k, "") or "") for k in ("first_name", "last_name")).strip()
                     or (("@" + str(fr["username"])) if fr.get("username") else f"ID ...{cq_from[-4:]}"))
-            role = "chủ bot" if is_ctrl else ("admin nhóm" if is_admin else "thành viên nhóm")
-            self._sigcopy_button(data, cq_id, chat_id, token, who=f"{name} ({role})")
+            # Chủ bot bấm: không ghi tên; người khác bấm: ghi "Tên (Admin)" (người dùng yêu cầu 02/12/2026)
+            self._sigcopy_button(data, cq_id, chat_id, token, who="" if is_ctrl else f"{name} (Admin)")
             return
 
         # Bấm nút xem ở một tin cũ còn nút (vd tin gửi từ bản trước, bot chưa ghi nhớ): gỡ nút tin đó khi gửi tin trả lời có nút mới
@@ -13508,7 +13508,7 @@ class KronosDesktopApp:
         try:
             label = dict((d, t) for t, d in self.SIGCOPY_BUTTONS).get(data, data)
             text = self._sigcopy_manual_action(data, who=who)
-            if who not in text:
+            if who and who not in text:
                 text = f"{who} bấm nút {label}.\n" + text
         except Exception as e:
             text = f"Lỗi khi xử lý nút: {type(e).__name__}: {str(e)[:120]}"
@@ -13543,7 +13543,8 @@ class KronosDesktopApp:
             buy_t = getattr(mt5, "POSITION_TYPE_BUY", 0)
             sel = [p for p in raw if (want is None or (getattr(p, "type", -1) == buy_t) == want)]
             word = "Đóng hết" if want is None else ("Đóng/Hủy BUY" if want else "Đóng/Hủy SELL")
-            n_rm = self._sigcopy_cancel_all(f"{who} bấm {word} trên Telegram", include_manual=True, side=want)
+            n_rm = self._sigcopy_cancel_all(f"{who} bấm {word} trên Telegram" if who else f"bấm {word} trên Telegram",
+                                            include_manual=True, side=want)
             mine = [p for p in sel if getattr(p, "magic", None) == self.SIGCOPY_MAGIC]
             n_man = sum(1 for p in sel if getattr(p, "magic", None) == 0)
             mine = mine + [p for p in sel if getattr(p, "magic", None) == 0]
@@ -13568,7 +13569,7 @@ class KronosDesktopApp:
         done, skip = [], []
         if data == "cp_be":
             # Nút Dời BE (01/12/2026): lệnh lãi đủ xa -> dời SL về Entry + BE+; lệnh đang lỗ -> dời TP về Entry + BE+
-            return self._sigcopy_be_command(f"{who} bấm Dời BE trên Telegram")
+            return self._sigcopy_be_command(f"{who} bấm Dời BE trên Telegram" if who else "bấm trên Telegram")
         elif data == "cp_half":
             step = float(getattr(info, "volume_step", 0.01) or 0.01) if info else 0.01
             vmin = float(getattr(info, "volume_min", step) or step) if info else step
