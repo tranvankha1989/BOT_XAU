@@ -12905,10 +12905,11 @@ class KronosDesktopApp:
         try:
             now_s = datetime.now(tz=VN_TZ).strftime("%H:%M:%S")
             ev = self.__dict__.setdefault("_sigcopy_events", [])
-            ev.append(f"{now_s}  {text}")
+            one = " | ".join(x.strip() for x in str(text).splitlines() if x.strip())  # nhật ký / tab: 1 dòng; Telegram: nhiều dòng
+            ev.append(f"{now_s}  {one}")
             del ev[:-50]
             self.__dict__["_sigcopy_ev_ver"] = int(self.__dict__.get("_sigcopy_ev_ver", 0)) + 1
-            self.log(f"[Copy kèo] {text}")
+            self.log(f"[Copy kèo] {one}")
             q = getattr(self, "_telegram_queue", None)
             if notify and q is not None:
                 q.put((text, None))  # tin Telegram không ghi "[COPY KÈO]" (người dùng yêu cầu 01/12/2026); dispatcher gửi vào ID nhóm chat Mục 5 / chat riêng, không bao giờ vào nhóm bắn kèo
@@ -13041,7 +13042,7 @@ class KronosDesktopApp:
             if age > self.SIGCOPY_MAX_AGE_S:
                 self._sigcopy_event(f"Bỏ tin dời BE: tin đã gửi {int(age)} giây trước. Tin: {short}")
                 return
-            self._sigcopy_event(f"Admin nhắn dời BE ({short}). " + self._sigcopy_be_command("admin nhắn dời SL về Entry"))
+            self._sigcopy_event(f"Admin nhắn dời BE ({short}).\n" + self._sigcopy_be_command("admin nhắn dời SL về Entry"))
             return
         if sig is None:
             if why != "not_signal":
@@ -13053,11 +13054,11 @@ class KronosDesktopApp:
         if sig["bad_tps"]:
             desc += f" [bỏ TP sai phía: {', '.join(f'{x:g}' for x in sig['bad_tps'])}]"
         if age > self.SIGCOPY_MAX_AGE_S:
-            self._sigcopy_event(f"Bỏ kèo {desc}: tin đã gửi {int(age)} giây trước (quá {int(self.SIGCOPY_MAX_AGE_S)} giây).")
+            self._sigcopy_event(f"Bỏ kèo {desc}\n- Lý do: tin đã gửi {int(age)} giây trước (quá {int(self.SIGCOPY_MAX_AGE_S)} giây).")
             return
         symbol = snap.get("symbol") or ""
         if not symbol:
-            self._sigcopy_event(f"Bỏ kèo {desc}: chưa có mã Vàng ở tab XAUUSD.")
+            self._sigcopy_event(f"Bỏ kèo {desc}\n- Lý do: chưa có mã Vàng ở tab XAUUSD.")
             return
         is_buy = (side == "BUY")
         with self._mt5_lock:
@@ -13065,20 +13066,20 @@ class KronosDesktopApp:
             tick = mt5.symbol_info_tick(symbol)
             info = mt5.symbol_info(symbol)
         if tick is None or info is None or not (tick.bid > 0 and tick.ask > 0):
-            self._sigcopy_event(f"Bỏ kèo {desc}: không đọc được giá {symbol} từ MT5 (chưa kết nối / thị trường đóng).")
+            self._sigcopy_event(f"Bỏ kèo {desc}\n- Lý do: không đọc được giá {symbol} từ MT5 (chưa kết nối / thị trường đóng).")
             return
         digits = int(getattr(info, "digits", 2) or 2)
         price = float(tick.ask if is_buy else tick.bid)
         mode = str(snap.get("entry_mode", "levels"))
         min_stop = float(self._get_symbol_tolerances(symbol, tick).get("min_stop_dist", 0.0) or 0.0)
         if (is_buy and not sl < float(tick.bid) - min_stop) or ((not is_buy) and not sl > float(tick.ask) + min_stop):
-            self._sigcopy_event(f"Bỏ kèo {desc}: giá hiện tại {price:.{digits}f} đã quá sát hoặc vượt SL.")
+            self._sigcopy_event(f"Bỏ kèo {desc}\n- Lý do: giá hiện tại {price:.{digits}f} đã quá sát hoặc vượt SL.")
             return
         tps_all = list(sig["tps"])
         if mode == "market":
             dev = zone_deviation(price, lo, hi)
             if dev > float(snap.get("max_dev", 2.0)):
-                self._sigcopy_event(f"Bỏ kèo {desc}: giá hiện tại {price:.{digits}f} cách vùng vào {dev:.2f} giá "
+                self._sigcopy_event(f"Bỏ kèo {desc}\n- Lý do: giá hiện tại {price:.{digits}f} cách vùng vào {dev:.2f} giá "
                                     f"(quá mức lệch tối đa {float(snap.get('max_dev', 2.0)):g}).")
                 return
             tps_ok = [x for x in tps_all if ((x > price + min_stop) if is_buy else (x < price - min_stop))]
@@ -13090,10 +13091,10 @@ class KronosDesktopApp:
         # Chặn kèo trùng (người dùng chọn 01/12/2026): kèo cùng chiều, cùng SL và TP1 đang còn lệnh chờ/lệnh mở -> không vào thêm
         dup = self._sigcopy_count_dup(symbol, is_buy, sl, tp1)
         if dup is None:
-            self._sigcopy_event(f"Bỏ kèo {desc}: không đọc được lệnh trên MT5 để kiểm tra kèo trùng, hãy gửi lại sau.")
+            self._sigcopy_event(f"Bỏ kèo {desc}\n- Lý do: không đọc được lệnh trên MT5 để kiểm tra kèo trùng, hãy gửi lại sau.")
             return
         if dup:
-            self._sigcopy_event(f"Bỏ kèo {desc}: kèo này đã có {dup} lệnh copy (lệnh chờ hoặc đang mở), không vào thêm.")
+            self._sigcopy_event(f"Bỏ kèo {desc}\n- Lý do: kèo này đã có {dup} lệnh copy (lệnh chờ hoặc đang mở), không vào thêm.")
             return
         step = float(getattr(info, "volume_step", 0.01) or 0.01)
         vmin = float(getattr(info, "volume_min", step) or step)
@@ -13145,7 +13146,8 @@ class KronosDesktopApp:
                 done_txt.append(f"#{ticket} vào ngay {vol:g} lot giá {fill:.{digits}f}{tp_txt}")
             else:
                 done_txt.append(f"#{ticket} lệnh chờ {side} LIMIT {vol:g} lot ở {lvl:.{digits}f}{tp_txt}")
-        self._sigcopy_event(f"Kèo {desc} -> " + "; ".join(done_txt))
+        # Mỗi lệnh 1 dòng (người dùng yêu cầu 02/12/2026)
+        self._sigcopy_event(f"{desc}\n" + "\n".join(f"- {x}" for x in done_txt))
 
     def _sigcopy_count_dup(self, symbol: str, is_buy: bool, sl: float, tp1: float):
         """Số lệnh copy (Magic SIGCOPY_MAGIC) của CÙNG kèo đang còn: cùng chiều, cùng TP1 (comment 'KRCP <TP1>'),
@@ -13224,7 +13226,7 @@ class KronosDesktopApp:
             label = dict((d, t) for t, d in self.SIGCOPY_BUTTONS).get(data, data)
             text = self._sigcopy_manual_action(data, who=who)
             if who not in text:
-                text = f"{who} bấm nút {label}. " + text
+                text = f"{who} bấm nút {label}.\n" + text
         except Exception as e:
             text = f"Lỗi khi xử lý nút: {type(e).__name__}: {str(e)[:120]}"
             self._write_file_log(f"[COPY KÈO] Lỗi nút Telegram {data}: {e}", is_error=True)
@@ -13268,9 +13270,9 @@ class KronosDesktopApp:
                     pnl += float(getattr(p, "profit", 0.0) or 0.0)
                 else:
                     bad.append(f"#{p.ticket}")
-            return (f"{word}: đã đóng {ok_n}/{len(mine)} lệnh{sw} (copy kèo + {n_man} lệnh tay, lãi/lỗ khoảng {pnl:+.2f}$), "
-                    f"hủy {n_rm} lệnh chờ{sw}."
-                    + (f" KHÔNG đóng được: {', '.join(bad)}." if bad else ""))
+            return (f"{word}:\n- Đã đóng {ok_n}/{len(mine)} lệnh{sw} (copy kèo + {n_man} lệnh tay), lãi/lỗ khoảng {pnl:+.2f}$\n"
+                    f"- Hủy {n_rm} lệnh chờ{sw}"
+                    + (f"\n- KHÔNG đóng được: {', '.join(bad)}" if bad else ""))
         if not mine:
             return "Không có lệnh copy kèo nào đang mở."
         with self._mt5_lock:
@@ -13300,7 +13302,7 @@ class KronosDesktopApp:
             head = f"Chốt 50%: đã chốt {len(done)}/{len(mine)} lệnh copy (lãi/lỗ khoảng {pnl:+.2f}$)"
         else:
             return "Nút không rõ."
-        return head + (f": {', '.join(done)}" if done else "") + (f". Bỏ qua: {'; '.join(skip)}." if skip else ".")
+        return head + "".join(f"\n- {x}" for x in done) + "".join(f"\n- Bỏ qua {x}" for x in skip)
 
     def _sigcopy_key(self, obj, is_order: bool = False) -> tuple:
         """Khóa nhận kèo của 1 lệnh copy: (BUY?, TP1). TP1 lấy ở comment 'KRCP <TP1>' hoặc bảng _sigcopy_tp1."""
@@ -13402,7 +13404,7 @@ class KronosDesktopApp:
             parts.append(f"giá đang sát Entry, bot tự làm tiếp khi giá cách đủ xa: {', '.join(wait_n)}.")
         if skip:
             parts.append(f"Bỏ qua: {'; '.join(skip)}.")
-        return " ".join(parts)
+        return "\n- ".join(parts)
 
     def _sigcopy_cancel_all(self, why: str = "bạn hủy bằng lệnh /copy_cancel", include_manual: bool = False, side=None) -> int:
         """Lệnh Telegram /copy_cancel (luồng nền): hủy mọi lệnh chờ copy kèo của mã Vàng. include_manual=True (nút Đóng hết,
@@ -13486,7 +13488,7 @@ class KronosDesktopApp:
                     info = known.pop(t)
                     why = rm_why.pop(t, None)
                     if why:
-                        self._sigcopy_event(f"Đã hủy lệnh chờ #{t} ({info}): {why}.")
+                        self._sigcopy_event(f"Đã hủy lệnh chờ #{t} ({info})\n- Lý do: {why}.")
                     elif t in pos_t:
                         self._sigcopy_event(f"Lệnh chờ #{t} ({info}) ĐÃ KHỚP.")
                     else:
