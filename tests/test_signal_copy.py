@@ -107,6 +107,10 @@ class TestHandle(unittest.TestCase):
         self.assertEqual(reqs[0]["volume"], 0.01)
         self.assertEqual(app._sigcopy_tp1, {1001: 3610.0, 1002: 3610.0})
         app._telegram_queue.put.assert_called_once()
+        # Tin báo: dòng đầu là kèo, mỗi lệnh 1 dòng '- #...' (02/12/2026)
+        lines = app._telegram_queue.put.call_args[0][0][0].split("\n")
+        self.assertTrue(lines[0].startswith("SELL "))
+        self.assertEqual([ln[:7] for ln in lines[1:]], ["- #1001", "- #1002"])
 
     def test_gia_lech_xa_khong_vao(self):
         app = self.run_handle(SAMPLE, 3617.0, 3617.2)                    # cách vùng 4 giá > 2
@@ -460,7 +464,7 @@ class TestButtons(unittest.TestCase):
             out = a._sigcopy_manual_action("cp_close")
         self.assertEqual(sorted(c.args[0].ticket for c in a._close_single_pos.call_args_list), [1, 2, 3])
         a._sigcopy_cancel_all.assert_called_once_with("bạn bấm Đóng hết trên Telegram", include_manual=True, side=None)
-        self.assertIn("hủy 1 lệnh chờ", out)
+        self.assertIn("- Hủy 1 lệnh chờ", out)
         self.assertIn("1 lệnh tay", out)
 
     def test_dong_huy_theo_chieu(self):
