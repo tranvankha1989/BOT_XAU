@@ -23,6 +23,20 @@ def symbol_tolerances(symbol, spread: float, stops_dist: float) -> dict:
             "min_atr_sl_floor": 20.0,
             "min_tp_floor": 30.0,
         }
+    if any(k in sym_up for k in ("OIL", "WTI", "BRENT", "XTI", "XBR")):
+        # Dầu (USOILm ~ 60$, bước giá 0.001; chỉ dùng cho quản lý lệnh tay, 02/12/2026): ngưỡng nhỏ hơn vàng ~10 lần
+        return {
+            "is_btc": False,
+            "eps_equal": 0.005,
+            "min_stop_dist": max(stops_dist * 1.2, spread * 1.2, 0.03),
+            "min_trail_step": 0.02,
+            "min_manual_be_dist": 0.02,
+            "sl_break_tol": 0.015,
+            "max_sl_tol": 0.005,
+            "min_candle_body": 0.005,
+            "min_atr_sl_floor": 0.1,
+            "min_tp_floor": 0.15,
+        }
     return {
         "is_btc": False,
         "eps_equal": 0.05,
