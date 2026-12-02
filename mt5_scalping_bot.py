@@ -355,7 +355,7 @@ PARAM_HELP_GUIDE = {
     },
     "manual_be": {
         "title": "Quản lý lệnh vào tay: tự dời SL về BE+",
-        "what_is_it": "Bật/tắt RIÊNG từng mã (Vàng, BTC), không phụ thuộc bot đang chạy hay dừng (chỉ cần app mở và kết nối MT5). Bot theo dõi lệnh bạn tự vào bằng tay trên MT5 (máy tính hoặc điện thoại, Magic = 0) của mã đặt ở tab XAUUSD (Vàng) và tab BTCUSD (BTC). Khi lệnh tay đã lãi đạt 'Mức kích hoạt' (mặc định 1R), bot dời SL về Entry + 'Giá BE+'.\n- 1R = khoảng cách từ giá vào tới SL đầu tiên bot thấy trên lệnh (SL còn ở vùng lỗ).\n- Lệnh tay KHÔNG đặt SL: ô 'SL tự đặt' > 0 thì bot đặt SL sao cho chạm SL lỗ đúng số USD đó theo lot của lệnh; = 0 thì bot bỏ qua lệnh.\n- Ô 'Chốt lời' > 0: lệnh nào lãi từ số USD đó trở lên thì bot đóng lệnh đó.\n- Mỗi lệnh bot chỉ dời SL 1 lần; sau đó bạn tự sửa SL thế nào bot cũng không đụng lại.\n- Ngoài 'Chốt lời', bot không đóng lệnh tay; không sửa TP, không nới SL ra xa. Lệnh của bot và lệnh của EA khác (Magic khác 0) không bị ảnh hưởng.",
+        "what_is_it": "Bật/tắt RIÊNG từng mã (Vàng, BTC, Dầu), không phụ thuộc bot đang chạy hay dừng (chỉ cần app mở và kết nối MT5). Bot theo dõi lệnh bạn tự vào bằng tay trên MT5 (máy tính hoặc điện thoại, Magic = 0) của mã đặt ở tab XAUUSD (Vàng), tab BTCUSD (BTC) và ô 'Mã trên MT5' của Dầu. Khi lệnh tay đã lãi đạt 'Mức kích hoạt' (mặc định 1R), bot dời SL về Entry + 'Giá BE+'.\n- 1R = khoảng cách từ giá vào tới SL đầu tiên bot thấy trên lệnh (SL còn ở vùng lỗ).\n- Lệnh tay KHÔNG đặt SL: ô 'SL tự đặt' > 0 thì bot đặt SL sao cho chạm SL lỗ đúng số USD đó theo lot của lệnh; = 0 thì bot bỏ qua lệnh.\n- Ô 'Chốt lời' > 0: lệnh nào lãi từ số USD đó trở lên thì bot đóng lệnh đó.\n- Mỗi lệnh bot chỉ dời SL 1 lần; sau đó bạn tự sửa SL thế nào bot cũng không đụng lại.\n- Ngoài 'Chốt lời', bot không đóng lệnh tay; không sửa TP, không nới SL ra xa. Lệnh của bot và lệnh của EA khác (Magic khác 0) không bị ảnh hưởng.",
         "how_to_set": "- TẮT (Mặc định).\n- BẬT khi bạn có vào lệnh tay và muốn bot giữ hòa vốn giúp."
     },
     "manual_be_trigger_r": {
@@ -366,7 +366,7 @@ PARAM_HELP_GUIDE = {
     "manual_be_plus": {
         "title": "Giá BE+ cho lệnh tay (Giá)",
         "what_is_it": "Khoảng giá cộng thêm vào Entry khi dời SL lệnh tay (BUY: Entry + giá này, SELL: Entry - giá này) để lệnh chạm SL vẫn có lãi nhỏ bù phí. Riêng cho lệnh tay, không dùng chung ô 'Giá lãi nhỏ cộng vào Entry khi BE+' của bot.",
-        "how_to_set": "- Vàng: 0.2 (Mặc định). BTC: 5 (Mặc định).\n- Mỗi mã đặt riêng vì 1 giá vàng khác hẳn 1 giá BTC.\n- 0 = dời SL về đúng Entry. Không được âm."
+        "how_to_set": "- Vàng: 0.2 (Mặc định). BTC: 5 (Mặc định). Dầu: 0.02 (Mặc định).\n- Mỗi mã đặt riêng vì 1 giá vàng khác hẳn 1 giá BTC.\n- 0 = dời SL về đúng Entry. Không được âm."
     },
     "manual_auto_sl": {
         "title": "SL tự đặt cho lệnh tay chưa có SL (USD)",
@@ -377,6 +377,11 @@ PARAM_HELP_GUIDE = {
         "title": "Chốt lời lệnh tay theo USD",
         "what_is_it": "Lệnh tay nào đang lãi (cột Lợi nhuận trên MT5) từ số USD này trở lên thì bot đóng lệnh đó ngay. Tính RIÊNG từng lệnh, không cộng dồn các lệnh. VD ô = 10: lệnh lãi 10.05 USD thì bot đóng.\n- Chỉ chạy khi ô BẬT quản lý lệnh tay của mã đó đang tích.\n- Lệnh đóng bằng giá thị trường nên số lãi thật có thể lệch vài cent so với lúc bot thấy.",
         "how_to_set": "- 0 = Tắt (Mặc định).\n- Ví dụ: 10 = lãi 10 USD là chốt. Không được âm."
+    },
+    "manual_symbol": {
+        "title": "Mã dầu trên MT5",
+        "what_is_it": "Tên mã dầu đúng như trong Market Watch của MT5 (Exness: USOILm). Dầu chỉ có quản lý lệnh tay, không có bot AI. Bot chỉ xét lệnh bạn tự vào (Magic = 0) của đúng mã này; lệnh dầu tay cũng hiện ở tab LỆNH TAY, Báo cáo Telegram và tab Lịch sử (chọn Mã USOIL).",
+        "how_to_set": "- USOILm (Mặc định, tài khoản Exness có đuôi m).\n- Sàn khác thì gõ đúng tên mã của sàn đó (vd USOIL, XTIUSD).\n- Giá BE+ của dầu tính theo giá dầu: 0.02 (Mặc định) = 2 cent."
     },
     "sigcopy_enabled": {
         "title": "Copy kèo từ nhóm Telegram",
@@ -1457,7 +1462,8 @@ class KronosDesktopApp:
         self.manual_mgr_vars = {
             pk: {"enabled": tk.BooleanVar(value=False), "trigger_r": tk.StringVar(value=d["trigger_r"]),
                  "be_plus": tk.StringVar(value=d["be_plus"]), "sl_usd": tk.StringVar(value=d["sl_usd"]),
-                 "tp_usd": tk.StringVar(value=d["tp_usd"])}
+                 "tp_usd": tk.StringVar(value=d["tp_usd"]),
+                 **({"symbol": tk.StringVar(value=d["symbol"])} if "symbol" in d else {})}
             for pk, d in self.MANUAL_MGR_DEFAULTS.items()
         }
         # Tab COPY KÈO (01/12/2026): lưu khóa "signal_copy" trong user_settings.json
@@ -3871,7 +3877,7 @@ class KronosDesktopApp:
         self.hist_range_btn.pack(side=tk.LEFT, padx=(0, 10))
 
         tk.Label(left_ctrl, text="Mã:", bg=PANEL_BG, fg=TEXT_MUTED, font=("Segoe UI", 8, "bold")).pack(side=tk.LEFT, padx=(0, 2))
-        sym_cb = ttk.Combobox(left_ctrl, textvariable=self.hist_symbol_var, values=["Tất cả", "XAUUSD", "BTCUSD"], width=8, state="readonly")
+        sym_cb = ttk.Combobox(left_ctrl, textvariable=self.hist_symbol_var, values=["Tất cả", "XAUUSD", "BTCUSD", "USOIL"], width=8, state="readonly")
         sym_cb.pack(side=tk.LEFT, padx=(0, 4))
 
         cb_manual = tk.Checkbutton(
@@ -6532,6 +6538,9 @@ class KronosDesktopApp:
         is_manual = include_manual.get() if include_manual is not None else False
         sym_filter = None
         pk_hist = None
+        if sym_choice == "USOIL":
+            # Dầu chỉ có lệnh tay (02/12/2026): luôn lấy mọi lệnh của mã dầu, không lọc magic bot
+            return self._manual_mgr_symbol("USOIL") or "USOILm", None, "ALL"
         if is_manual:
             magic_scope = "ALL"
             if sym_choice == "XAUUSD":
@@ -8744,7 +8753,14 @@ class KronosDesktopApp:
 
         floating_profit = sum(float(p.profit) for p in open_positions) if open_positions else 0.0
         cm = self._cm_today_stats(sym_xau)  # lệnh copy kèo + lệnh tay mã Vàng (02/12/2026)
-        total_pnl = pnl_xau + pnl_btc + floating_profit + sum(v[0] for v in cm.values())
+        # Lệnh tay Dầu (người dùng yêu cầu 02/12/2026): chỉ có lệnh tay, không có bot
+        try:
+            sym_oil = self._manual_mgr_symbol("USOIL")
+        except Exception:
+            sym_oil = ""
+        cm_oil = self._cm_today_stats(sym_oil) if sym_oil and sym_oil != sym_xau else {}
+        total_pnl = (pnl_xau + pnl_btc + floating_profit + sum(v[0] for v in cm.values())
+                     + (cm_oil["manual"][0] if "manual" in cm_oil else 0.0))
 
         lines = [
             "📊 [TRADING AI PRO] BÁO CÁO TOÀN DIỆN",
@@ -8768,6 +8784,10 @@ class KronosDesktopApp:
                 v_pnl, v_w, v_l, v_be = cm[kind]
                 lines += ["", f"{title} ({sym_xau}):", f"   • Lãi ngày (lệnh đã đóng): {v_pnl:+,.2f} USD",
                           f"   • {v_w + v_l + v_be} lệnh: {v_w}W - {v_l}L - {v_be} hòa"]
+        if "manual" in cm_oil:
+            v_pnl, v_w, v_l, v_be = cm_oil["manual"]
+            lines += ["", f"LỆNH TAY DẦU ({sym_oil}):", f"   • Lãi ngày (lệnh đã đóng): {v_pnl:+,.2f} USD",
+                      f"   • {v_w + v_l + v_be} lệnh: {v_w}W - {v_l}L - {v_be} hòa"]
         lines += [
             "────────────────────────",
             f"⚡ Lệnh đang mở: {len(open_positions)} vị thế (Lãi thả nổi: {floating_profit:+,.2f}$)",
@@ -8790,7 +8810,7 @@ class KronosDesktopApp:
                 lines.append(f"   ... và còn {len(open_positions) - 10} lệnh khác.")
         pend = []
         if MT5_AVAILABLE and getattr(mt5, "orders_get", None) is not None:
-            for sym_ in dict.fromkeys(x for x in (sym_xau, sym_btc) if x):
+            for sym_ in dict.fromkeys(x for x in (sym_xau, sym_btc, sym_oil) if x):
                 try:
                     with self._mt5_lock:
                         pend.extend(list(mt5.orders_get(symbol=sym_) or []))
@@ -8801,8 +8821,9 @@ class KronosDesktopApp:
             lines.append(f"⏳ Lệnh chờ: {len(pend)} lệnh")
             for o in pend[:10]:
                 vol = float(getattr(o, "volume_current", 0.0) or getattr(o, "volume_initial", 0.0) or 0.0)
+                _dg = 3 if o.symbol == sym_oil else 2
                 lines.append(f"   • #{o.ticket}: {names.get(int(getattr(o, 'type', -1)), 'CHỜ')} {o.symbol} {vol:.2f}L "
-                             f"ở {float(o.price_open):.2f} [{_kind(o)}]")
+                             f"ở {float(o.price_open):.{_dg}f} [{_kind(o)}]")
             if len(pend) > 10:
                 lines.append(f"   ... và còn {len(pend) - 10} lệnh chờ khác.")
 
@@ -12457,9 +12478,11 @@ class KronosDesktopApp:
     MANUAL_MGR_DEFAULTS = {
         "XAUUSD": {"enabled": False, "trigger_r": "1.0", "be_plus": "0.2", "sl_usd": "0", "tp_usd": "0"},
         "BTCUSD": {"enabled": False, "trigger_r": "1.0", "be_plus": "5.0", "sl_usd": "0", "tp_usd": "0"},
+        # Dầu (người dùng yêu cầu 02/12/2026): chỉ quản lý lệnh tay, không có bot AI; mã gõ ở ô "symbol" (không có tab hồ sơ)
+        "USOIL": {"enabled": False, "trigger_r": "1.0", "be_plus": "0.02", "sl_usd": "0", "tp_usd": "0", "symbol": "USOILm"},
     }
     # 30/11: SL tự đặt đổi từ số giá ("auto_sl", v1.3.56) sang số USD ("sl_usd"); khóa cũ không chuyển (khác đơn vị).
-    MANUAL_MGR_NAMES = {"XAUUSD": "Vàng", "BTCUSD": "BTC"}
+    MANUAL_MGR_NAMES = {"XAUUSD": "Vàng", "BTCUSD": "BTC", "USOIL": "Dầu"}
 
     def _manual_mgr_settings_dict(self) -> dict:
         """Cài đặt tab LỆNH TAY để ghi file (giữ chuỗi như người dùng gõ)."""
@@ -12472,6 +12495,8 @@ class KronosDesktopApp:
                            "be_plus": str(v["be_plus"].get()).strip(),
                            "sl_usd": str(v["sl_usd"].get()).strip(),
                            "tp_usd": str(v["tp_usd"].get()).strip()}
+                if "symbol" in dflt:
+                    out[pk]["symbol"] = str(v["symbol"].get()).strip()
             except Exception:
                 out[pk] = dict(dflt)
         return out
@@ -12500,8 +12525,9 @@ class KronosDesktopApp:
                 v["enabled"].set(self._cfg_flag(saved, "enabled"))
                 v["trigger_r"].set(str(saved.get("trigger_r", dflt["trigger_r"])).strip() or dflt["trigger_r"])
                 v["be_plus"].set(str(saved.get("be_plus", dflt["be_plus"])).strip() or dflt["be_plus"])
-                for k in ("sl_usd", "tp_usd"):
-                    v[k].set(str(saved.get(k, dflt[k])).strip() or dflt[k])
+                for k in ("sl_usd", "tp_usd", "symbol"):
+                    if k in dflt:
+                        v[k].set(str(saved.get(k, dflt[k])).strip() or dflt[k])
             # Ghi nhận trạng thái vừa nạp để lần bấm sau chỉ ghi log mã thật sự đổi bật/tắt
             self.__dict__.setdefault("_manual_mgr_last_on", {}).update(
                 {pk: bool(self.manual_mgr_vars[pk]["enabled"].get()) for pk in self.MANUAL_MGR_DEFAULTS})
@@ -12540,7 +12566,17 @@ class KronosDesktopApp:
         return bool(v["enabled"].get()), trig, be_plus, usd["sl_usd"], usd["tp_usd"], "; ".join(errs)
 
     def _manual_mgr_symbol(self, pk: str) -> str:
-        """Mã của tab XAUUSD / BTCUSD (lệnh tay chỉ xét mã này)."""
+        """Mã của tab XAUUSD / BTCUSD (lệnh tay chỉ xét mã này). Dầu: mã gõ ở ô Mục 6 (không có tab hồ sơ)."""
+        dflt = self.MANUAL_MGR_DEFAULTS.get(pk, {})
+        if "symbol" in dflt:
+            # Luồng nền (báo cáo Telegram) không đọc ô Tk: dùng bản chụp ghi ở luồng giao diện
+            snap = self.__dict__.setdefault("_mm_sym_snap", {})
+            if threading.current_thread() is threading.main_thread():
+                try:
+                    snap[pk] = str(self.manual_mgr_vars[pk]["symbol"].get()).strip()
+                except Exception:
+                    pass
+            return snap.get(pk, str(dflt["symbol"]))
         sym = ""
         if self.active_profile_key == pk and hasattr(self, "symbol_var"):
             sym = str(self.symbol_var.get()).strip()
@@ -12699,8 +12735,16 @@ class KronosDesktopApp:
             else:
                 why = cmt or "không rõ"
             res = "LÃI" if pnl > 0.005 else ("LỖ" if pnl < -0.005 else "HÒA")
-            self._cm_notify(kind, f"Đóng lệnh {who} {side} #{ticket} ({vol:g} lot): {res} {pnl:+.2f}$\n"
-                                  f"- Vào {open_p:.2f} -> ra {close_p:.2f}\n- Lý do: {why}")
+            dg = 2
+            try:
+                with self._mt5_lock:
+                    s_inf = mt5.symbol_info(sym) if sym else None
+                dg = int(getattr(s_inf, "digits", 2) or 2) if s_inf else 2
+            except Exception:
+                dg = 2
+            sym_s = f" ({sym})" if sym and "XAU" not in sym.upper() else ""
+            self._cm_notify(kind, f"Đóng lệnh {who} {side} #{ticket}{sym_s} ({vol:g} lot): {res} {pnl:+.2f}$\n"
+                                  f"- Vào {open_p:.{dg}f} -> ra {close_p:.{dg}f}\n- Lý do: {why}")
         except Exception as e:
             self._write_file_log(f"[COPY/TAY] Lỗi báo đóng lệnh #{ticket}: {e}", is_error=True)
 
@@ -12947,6 +12991,8 @@ class KronosDesktopApp:
         for pk in self.MANUAL_MGR_DEFAULTS:
             v = self.manual_mgr_vars[pk]
             _check(sec6.content, f"BẬT quản lý lệnh vào tay {self.MANUAL_MGR_NAMES.get(pk, pk)}", v["enabled"], "manual_be", on_m)
+            if "symbol" in v:
+                _entry(sec6.content, "Mã trên MT5:", v["symbol"], "manual_symbol", on_m, 10)
             _entry(sec6.content, "Mức kích hoạt dời BE (R):", v["trigger_r"], "manual_be_trigger_r", on_m)
             _entry(sec6.content, "Giá BE+ (Giá):", v["be_plus"], "manual_be_plus", on_m)
             _entry(sec6.content, "SL tự đặt nếu chưa có (USD, 0=Tắt):", v["sl_usd"], "manual_auto_sl", on_m)

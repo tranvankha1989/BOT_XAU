@@ -40,7 +40,9 @@ def _vars(xau_on=True, btc_on=False):
     return {"XAUUSD": {"enabled": FakeVar(xau_on), "trigger_r": FakeVar("1.0"), "be_plus": FakeVar("0.2"),
                        "sl_usd": FakeVar("0"), "tp_usd": FakeVar("0")},
             "BTCUSD": {"enabled": FakeVar(btc_on), "trigger_r": FakeVar("1.0"), "be_plus": FakeVar("5.0"),
-                       "sl_usd": FakeVar("0"), "tp_usd": FakeVar("0")}}
+                       "sl_usd": FakeVar("0"), "tp_usd": FakeVar("0")},
+            "USOIL": {"enabled": FakeVar(False), "trigger_r": FakeVar("1.0"), "be_plus": FakeVar("0.02"),
+                      "sl_usd": FakeVar("0"), "tp_usd": FakeVar("0"), "symbol": FakeVar("USOILm")}}
 
 
 def _app(positions=None):
@@ -230,12 +232,52 @@ class TestManualMgrSettings(unittest.TestCase):
         saved = {"manual_mgr": app._manual_mgr_settings_dict()}
         self.assertEqual(saved["manual_mgr"], {
             "XAUUSD": {"enabled": True, "trigger_r": "0.8", "be_plus": "0.2", "sl_usd": "0", "tp_usd": "0"},
-            "BTCUSD": {"enabled": True, "trigger_r": "1.0", "be_plus": "10", "sl_usd": "200", "tp_usd": "10"}})
+            "BTCUSD": {"enabled": True, "trigger_r": "1.0", "be_plus": "10", "sl_usd": "200", "tp_usd": "10"},
+            "USOIL": {"enabled": False, "trigger_r": "1.0", "be_plus": "0.02", "sl_usd": "0", "tp_usd": "0",
+                      "symbol": "USOILm"}})
         app2 = _app()
         app2.manual_mgr_vars = _vars(False, False)
         app2._manual_mgr_apply_saved(saved)
         self.assertEqual(app2._manual_mgr_settings_dict(), saved["manual_mgr"])
-        self.assertEqual(app2._manual_mgr_last_on, {"XAUUSD": True, "BTCUSD": True})
+        self.assertEqual(app2._manual_mgr_last_on, {"XAUUSD": True, "BTCUSD": True, "USOIL": False})
+
+    def test_dau_ma_rieng_luu_nap_va_luong_nen(self):
+        """Dầu (02/12/2026): chỉ lệnh tay, mã lấy ở ô 'Mã trên MT5'; luồng nền đọc bản chụp, không đọc ô Tk."""
+        d = b.KronosDesktopApp.MANUAL_MGR_DEFAULTS["USOIL"]
+        self.assertEqual((d["enabled"], d["be_plus"], d["symbol"]), (False, "0.02", "USOILm"))
+        self.assertEqual(b.KronosDesktopApp.MANUAL_MGR_NAMES["USOIL"], "Dầu")
+        self.assertIn("manual_symbol", b.PARAM_HELP_GUIDE)
+        app = _app()
+        app.manual_mgr_vars["USOIL"]["symbol"].set("XTIUSD")
+        app.manual_mgr_vars["USOIL"]["enabled"].set(True)
+        self.assertEqual(app._manual_mgr_symbol("USOIL"), "XTIUSD")
+        app.manual_mgr_vars["USOIL"]["symbol"].set("USOIL")
+        out = {}
+        t = threading.Thread(target=lambda: out.setdefault("s", app._manual_mgr_symbol("USOIL")))
+        t.start()
+        t.join()
+        self.assertEqual(out["s"], "XTIUSD")  # luồng nền: bản chụp lần đọc gần nhất ở luồng giao diện
+        saved = {"manual_mgr": app._manual_mgr_settings_dict()}
+        self.assertEqual(saved["manual_mgr"]["USOIL"]["symbol"], "USOIL")
+        app2 = _app()
+        app2._manual_mgr_apply_saved(saved)
+        self.assertEqual(app2._manual_mgr_symbol("USOIL"), "USOIL")
+        self.assertTrue(app2.manual_mgr_vars["USOIL"]["enabled"].get())
+        # File cũ chưa có Dầu: giữ mặc định
+        app3 = _app()
+        app3._manual_mgr_apply_saved({"manual_mgr": {"XAUUSD": {"enabled": True}}})
+        self.assertEqual(app3._manual_mgr_symbol("USOIL"), "USOILm")
+
+    def test_dau_dung_sai_va_lich_su(self):
+        from trading_modules.symbol_profile import symbol_tolerances
+        t = symbol_tolerances("USOILm", 0.02, 0.0)
+        self.assertEqual(t["eps_equal"], 0.005)
+        self.assertAlmostEqual(t["min_stop_dist"], 0.03)
+        self.assertEqual(symbol_tolerances("XAUUSDm", 0.1, 0.0)["eps_equal"], 0.05)  # vàng không đổi
+        app = _app()
+        app.hist_symbol_var = FakeVar("USOIL")
+        app.hist_include_manual_var = FakeVar(False)
+        self.assertEqual(app._hist_filter_args(), ("USOILm", None, "ALL"))
 
     def test_chuyen_tu_v1_3_54_bo_phang_sang_vang(self):
         app = _app()
