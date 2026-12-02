@@ -1,6 +1,6 @@
 {
-  "version": "1.3.77",
+  "version": "1.3.78",
   "name": "Trading AI PRO by Kha Tran Design",
   "release_date": "2026-12-02",
-  "description": "Phiên bản v1.3.77:\n- Tin báo kết quả nút Telegram (Dời BE, Chốt 50%, Đóng hết, Đóng/Hủy BUY, SELL): chủ bot bấm thì không ghi tên; người khác bấm thì ghi tên kèm (Admin)."
+  "description": "Phiên bản v1.3.78:\n- Thêm Dầu (USOILm) vào Mục 6 Lệnh tay: bật/tắt riêng, tự dời SL về Entry + BE+ (mặc định 0.02), tự đặt SL / chốt lời theo USD như Vàng; ô 'Mã trên MT5' để đổi tên mã nếu sàn khác. Dầu chỉ quản lý lệnh tay, không có bot AI.\n- Thống kê: Báo cáo Telegram có mục LỆNH TAY DẦU (lãi ngày, số lệnh thắng/thua) và liệt kê lệnh chờ dầu; tab Lịch sử chọn Mã USOIL để xem lệnh dầu.\n- Tin báo đóng lệnh tay ghi đúng số lẻ của giá dầu và tên mã."
 }
