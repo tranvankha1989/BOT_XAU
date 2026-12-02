@@ -141,5 +141,20 @@ class TestTodayStats(unittest.TestCase):
         self.assertEqual(st["manual"], (0.01, 0, 0, 1))
 
 
+class TestChartStable(unittest.TestCase):
+    def test_truc_gia_khong_nhay_khi_van_vua(self):
+        a = make_app()
+        a.active_profile_key = "XAUUSD"
+        a.chart_view_tf_by_profile = {"XAUUSD": "M1"}
+        y1 = a._stable_ylim((3570.0, 3600.0))
+        self.assertEqual(a._stable_ylim((3572.0, 3599.0)), y1)       # vẫn vừa khung cũ -> giữ nguyên, không nhảy
+        y2 = a._stable_ylim((3570.0, 3610.0))                         # giá vượt đỉnh -> đổi khung
+        self.assertGreaterEqual(y2[1], 3610.0)
+        y3 = a._stable_ylim((3590.0, 3600.0))                         # vùng cần thấy nhỏ hẳn -> thu lại cho nến cao
+        self.assertLess(y3[1] - y3[0], 20.0)
+        a.chart_view_tf_by_profile["XAUUSD"] = "H1"                   # đổi khung giờ -> tính lại
+        self.assertNotEqual(a._stable_ylim((3591.0, 3599.0)), y3)
+
+
 if __name__ == "__main__":
     unittest.main()

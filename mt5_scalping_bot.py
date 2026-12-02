@@ -1403,7 +1403,7 @@ class KronosDesktopApp:
         self.cross_time_annot = None
         self.cross_ohlc_text = None
         self._last_hover_xy = None
-        self._saved_bottom_panel_h = 240
+        self._saved_bottom_panel_h = self.BOTTOM_PANEL_DEFAULT_H
         self.right_paned = None
 
         # Trạng thái hiển thị % trên nút Reload Pill góc phải trên & đồng bộ trạng thái Bot
@@ -3358,7 +3358,8 @@ class KronosDesktopApp:
         self.signal_detail_lbl = tk.Label(
             sig_left,
             text="💡 Rê chuột: Crosshair | Lăn chuột: Co giãn nến | Kéo chuột: Di chuyển | Chuột phải / Nháy đúp: Reset.",
-            bg=PANEL_BG, fg=TEXT_MAIN, font=("Consolas", 8), justify=tk.LEFT, anchor="w"
+            bg=PANEL_BG, fg=TEXT_MAIN, font=("Consolas", 8), justify=tk.LEFT, anchor="nw",
+            height=2  # luôn cao 2 dòng: chữ 1 dòng / 2 dòng không đẩy biểu đồ lên xuống (chống nhảy, 02/12/2026)
         )
         self.signal_detail_lbl.pack(fill=tk.X, pady=(2, 0))
 
@@ -6394,6 +6395,9 @@ class KronosDesktopApp:
         c.create_oval(coords[-1][0] - 4, coords[-1][1] - 4, coords[-1][0] + 4, coords[-1][1] + 4, fill=line_color, outline="#ffffff")
         c.create_text(coords[-1][0], coords[-1][1] - 12, text=f"${vals[-1]:,.2f}", fill=line_color, font=("Consolas", 8, "bold"))
 
+    # Chiều cao mặc định bảng lệnh dưới biểu đồ (02/12/2026: 240 -> 190 cho biểu đồ cao hơn, người dùng yêu cầu)
+    BOTTOM_PANEL_DEFAULT_H = 190
+
     def _init_right_paned_sash(self):
         """Đặt vị trí ban đầu cho thanh kéo giãn giữa Biểu đồ và Bảng lệnh."""
         if not hasattr(self, "right_paned") or self.right_paned is None or not self.right_paned.winfo_exists():
@@ -6402,16 +6406,24 @@ class KronosDesktopApp:
             self.root.update_idletasks()
             total_h = self.right_paned.winfo_height()
             if total_h > 350:
-                saved_h = getattr(self, "_saved_bottom_panel_h", 240)
+                saved_h = getattr(self, "_saved_bottom_panel_h", self.BOTTOM_PANEL_DEFAULT_H)
                 if not isinstance(saved_h, (int, float)) or saved_h < 120 or saved_h > total_h - 180:
-                    saved_h = 240
+                    saved_h = self.BOTTOM_PANEL_DEFAULT_H
                 target_sash_y = max(180, total_h - int(saved_h))
                 self.right_paned.sash_place(0, 0, target_sash_y)
         except Exception:
             pass
 
     def _on_sash_released(self, event=None):
-        """Lưu lại chiều cao bảng lệnh khi người dùng thả chuột kéo thanh splitter."""
+        """Lưu lại chiều cao bảng lệnh khi người dùng thả chuột kéo thanh splitter.
+        opaqueresize=False: thanh ngăn chỉ dời SAU khi lớp PanedWindow xử lý lần thả chuột (chạy sau hàm này) -> đọc
+        chiều cao ngay thì ra chiều cao CŨ (lỗi: mở lại app luôn về mặc định, 02/12/2026). Đợi 80ms rồi mới đọc."""
+        if event is not None:
+            try:
+                self.root.after(80, self._on_sash_released)
+            except Exception:
+                pass
+            return
         if not hasattr(self, "bottom_notebook") or self.bottom_notebook is None or not self.bottom_notebook.winfo_exists():
             return
         try:
@@ -6445,7 +6457,7 @@ class KronosDesktopApp:
             if cur_nb_h < 320:
                 target_nb_h = min(total_h - 180, max(460, int(total_h * 0.58)))
             else:
-                target_nb_h = 240
+                target_nb_h = self.BOTTOM_PANEL_DEFAULT_H
             target_sash_y = max(180, total_h - target_nb_h)
             self.right_paned.sash_place(0, 0, target_sash_y)
             self._saved_bottom_panel_h = target_nb_h
@@ -7165,7 +7177,7 @@ class KronosDesktopApp:
             payload["hf_token"] = token_val
             payload["hf_space"] = space_val
             payload["last_active_tab"] = self.active_profile_key
-            payload["bottom_panel_height"] = int(getattr(self, "_saved_bottom_panel_h", 240))
+            payload["bottom_panel_height"] = int(getattr(self, "_saved_bottom_panel_h", self.BOTTOM_PANEL_DEFAULT_H))
             payload["auto_running_profiles"] = [
                 pk for pk in ("XAUUSD", "BTCUSD")
                 if self.profile_ctx.get(pk, {}).get("auto_loop_running", False)
@@ -7338,8 +7350,11 @@ class KronosDesktopApp:
             if isinstance(data, dict) and "bottom_panel_height" in data:
                 try:
                     self._saved_bottom_panel_h = int(data["bottom_panel_height"])
+                    if self._saved_bottom_panel_h == 240:
+                        # 240 = mặc định cũ (lỗi lưu cũ luôn ghi lại 240) -> dùng mặc định mới
+                        self._saved_bottom_panel_h = self.BOTTOM_PANEL_DEFAULT_H
                 except Exception:
-                    self._saved_bottom_panel_h = 240
+                    self._saved_bottom_panel_h = self.BOTTOM_PANEL_DEFAULT_H
 
             if ("--after-update" in sys.argv) and isinstance(data, dict) and isinstance(data.get("auto_running_profiles"), list):
                 self._pending_restore_running_profiles = [
@@ -9395,6 +9410,28 @@ class KronosDesktopApp:
         target_y1 = y_max + pad
 
         return (target_y0, target_y1)
+
+    def _stable_ylim(self, need):
+        """Chống biểu đồ nhảy (người dùng báo 02/12/2026): trước đây mỗi lần vẽ lại (mỗi giây) trục giá tính lại theo
+        nến -> râu nến mới, nến cũ trôi khỏi khung, đường vùng canh bật/tắt đều làm cả biểu đồ co giãn. Nay giữ nguyên
+        khung giá cũ nếu nó vẫn chứa đủ vùng cần thấy và không rộng quá 1.3 lần; khi phải đổi thì chừa thêm 3% mỗi phía để lần sau
+        ít phải đổi. Chỉ đổi cách hiển thị."""
+        try:
+            n0, n1 = float(need[0]), float(need[1])
+            span_n = max(n1 - n0, 1e-6)
+            old = getattr(self, "_stable_ylim_last", None)
+            pk_ = getattr(self, "active_profile_key", None)
+            key = (pk_, (getattr(self, "chart_view_tf_by_profile", None) or {}).get(pk_))
+            if old is not None and old[0] == key:
+                o0, o1 = old[1]
+                if o0 <= n0 and o1 >= n1 and (o1 - o0) <= span_n * 1.3:
+                    return (o0, o1)
+            extra = span_n * 0.03
+            res = (n0 - extra, n1 + extra)
+            self._stable_ylim_last = (key, res)
+            return res
+        except Exception:
+            return need
 
     def _sync_xlim_dependents(self, xlim):
         """Cập nhật mật độ nhãn thời gian trục X và vị trí nhãn Entry/SL/TP khi thu phóng hoặc kéo biểu đồ."""
@@ -17247,6 +17284,7 @@ class KronosDesktopApp:
             self.ax.set_xlim(view_xlim)
             auto_ylim = self._compute_visible_ylim(view_xlim[0], view_xlim[1])
             if auto_ylim is not None:
+                auto_ylim = self._stable_ylim(auto_ylim)
                 self.saved_ylim = auto_ylim
                 self.ax.set_ylim(auto_ylim)
             self._sync_xlim_dependents(view_xlim)
@@ -17270,7 +17308,12 @@ class KronosDesktopApp:
         self._last_drawn_chart_key = (symbol, tf, show_ai_ov, hist["timestamps"].iloc[-1])
         self._last_drawn_pos_sig = (pos_sig, pb_sig, ai_sl_tp_sig, getattr(self, "_chart_extra_sig_drawn", None))
 
-        self.fig.subplots_adjust(left=0.045, right=0.945, top=0.93, bottom=0.07)
+        # Lề theo điểm ảnh (02/12/2026, người dùng thấy biểu đồ hẹp): tiêu đề ~26px, nhãn giờ ~24px, khung nến được phần còn lại
+        try:
+            _fh = max(float(self.fig.get_size_inches()[1] * self.fig.dpi), 200.0)
+            self.fig.subplots_adjust(left=0.045, right=0.945, top=min(0.97, 1.0 - 26.0 / _fh), bottom=max(0.03, 24.0 / _fh))
+        except Exception:
+            self.fig.subplots_adjust(left=0.045, right=0.945, top=0.93, bottom=0.07)
         self._request_canvas_redraw()
 
 
