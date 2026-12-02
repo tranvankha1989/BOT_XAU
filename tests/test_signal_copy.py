@@ -459,9 +459,45 @@ class TestButtons(unittest.TestCase):
         with self.mt5():
             out = a._sigcopy_manual_action("cp_close")
         self.assertEqual(sorted(c.args[0].ticket for c in a._close_single_pos.call_args_list), [1, 2, 3])
-        a._sigcopy_cancel_all.assert_called_once_with("bạn bấm Đóng hết trên Telegram", include_manual=True)
+        a._sigcopy_cancel_all.assert_called_once_with("bạn bấm Đóng hết trên Telegram", include_manual=True, side=None)
         self.assertIn("hủy 1 lệnh chờ", out)
         self.assertIn("1 lệnh tay", out)
+
+    def test_dong_huy_theo_chieu(self):
+        # Đóng/Hủy SELL (02/12/2026): chỉ lệnh SELL copy + tay, lệnh chờ SELL; kèo BUY không đụng
+        a = self.app([self.pos(1, typ=0), self.pos(2, typ=1), self.pos(3, typ=1, magic=0), self.pos(4, typ=0, magic=0)])
+        with self.mt5():
+            out = a._sigcopy_manual_action("cp_close_sell", who="An (admin nhóm)")
+        self.assertEqual(sorted(c.args[0].ticket for c in a._close_single_pos.call_args_list), [2, 3])
+        a._sigcopy_cancel_all.assert_called_once_with("An (admin nhóm) bấm Đóng/Hủy SELL trên Telegram",
+                                                      include_manual=True, side=False)
+        self.assertIn("lệnh chờ SELL", out)
+
+    def test_huy_lenh_cho_theo_chieu(self):
+        a = make_app()
+        a._sigcopy_remove_order = mock.Mock(return_value=True)
+        mg = b.KronosDesktopApp.SIGCOPY_MAGIC
+        ords = [types.SimpleNamespace(ticket=1, magic=mg, type=2), types.SimpleNamespace(ticket=2, magic=mg, type=3),
+                types.SimpleNamespace(ticket=3, magic=0, type=3)]
+        with mock.patch.multiple(b.mt5, create=True, orders_get=mock.Mock(return_value=ords)):
+            self.assertEqual(a._sigcopy_cancel_all("x", include_manual=True, side=False), 2)
+        self.assertEqual(sorted(c.args[0].ticket for c in a._sigcopy_remove_order.call_args_list), [2, 3])
+
+    def test_tin_bao_ghi_ten_nguoi_bam(self):
+        a = make_app({"admin_buttons": True})
+        a._tg_can_control = mock.Mock(return_value=False)
+        a._sigcopy_button = mock.Mock()
+        admins = {"ok": True, "result": [{"user": {"id": 555}}]}
+        a._telegram_api_call = mock.Mock(side_effect=lambda tok, meth, data=None, **k: admins if meth == "getChatAdministrators" else None)
+        a._handle_telegram_callback({"id": "w1", "data": "cp_close_buy", "from": {"id": 555, "first_name": "An"},
+                                     "message": {}}, "-100777", "T")
+        self.assertEqual(a._sigcopy_button.call_args[1]["who"], "An (admin nhóm)")
+        b2 = make_app()
+        b2._sigcopy_manual_action = mock.Mock(return_value="Chốt 50%: xong.")
+        b2._sigcopy_event = mock.Mock()
+        b2._telegram_send_with_keyboard = mock.Mock()
+        b2._sigcopy_button_run("cp_half", "-100777", "T", "An (admin nhóm)")
+        self.assertTrue(b2._telegram_send_with_keyboard.call_args[0][2].startswith("An (admin nhóm) bấm nút Chốt 50%."))
 
     def test_huy_lenh_cho_gom_lenh_tay(self):
         a = make_app()

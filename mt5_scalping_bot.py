@@ -435,12 +435,12 @@ PARAM_HELP_GUIDE = {
     },
     "sigcopy_admin_buttons": {
         "title": "Cho admin nhóm bấm nút copy kèo",
-        "what_is_it": "Bật: admin trong nhóm Telegram của bạn (ô 'ID nhóm chat' Mục 5) bấm được 3 nút Dời BE / Chốt 50% / Đóng hết (Đóng hết đóng cả lệnh copy kèo + lệnh tay Vàng và hủy lệnh chờ). Tắt: chỉ người có ID ở ô 'ID người điều khiển' Mục 5 bấm được. Bật/tắt bot và các lệnh khác luôn chỉ người có ID.",
+        "what_is_it": "Bật: admin trong nhóm Telegram của bạn (ô 'ID nhóm chat' Mục 5) bấm được các nút Dời BE / Chốt 50% / Đóng hết / Đóng/Hủy BUY / Đóng/Hủy SELL (Đóng hết đóng cả lệnh copy kèo + lệnh tay Vàng và hủy lệnh chờ; Đóng/Hủy BUY, SELL chỉ làm với lệnh và lệnh chờ đúng chiều đó). Tin báo kết quả ghi tên người bấm. Tắt: chỉ người có ID ở ô 'ID người điều khiển' Mục 5 bấm được. Bật/tắt bot và các lệnh khác luôn chỉ người có ID.",
         "how_to_set": "- Tắt (Mặc định)."
     },
     "sigcopy_all_buttons": {
         "title": "Cho MỌI thành viên nhóm bấm nút copy kèo",
-        "what_is_it": "Bật: BẤT KỲ ai trong nhóm Telegram của bạn (ô 'ID nhóm chat' Mục 5) bấm được 3 nút Dời BE / Chốt 50% / Đóng hết dưới tin bot gửi trong nhóm đó, không cần là admin. Đóng hết đóng cả lệnh copy kèo + lệnh tay Vàng và hủy lệnh chờ. Bật/tắt bot và các lệnh khác vẫn chỉ người có ID ở ô 'ID người điều khiển'.",
+        "what_is_it": "Bật: BẤT KỲ ai trong nhóm Telegram của bạn (ô 'ID nhóm chat' Mục 5) bấm được các nút Dời BE / Chốt 50% / Đóng hết / Đóng/Hủy BUY / Đóng/Hủy SELL dưới tin bot gửi trong nhóm đó, không cần là admin. Đóng hết đóng cả lệnh copy kèo + lệnh tay Vàng và hủy lệnh chờ; Đóng/Hủy BUY, SELL chỉ làm với chiều đó. Tin báo kết quả ghi tên người bấm. Bật/tắt bot và các lệnh khác vẫn chỉ người có ID ở ô 'ID người điều khiển'.",
         "how_to_set": "- Tắt (Mặc định). Chỉ bật khi nhóm toàn người tin cậy: thành viên mới vào nhóm cũng bấm Đóng hết được."
     },
     "sigcopy_follow_be_msg": {
@@ -8113,7 +8113,8 @@ class KronosDesktopApp:
         ]
         # Copy kèo đang BẬT: thêm hàng nút quản lý lệnh copy (người dùng yêu cầu 01/12/2026)
         if (self.__dict__.get("_sigcopy_snap") or {}).get("enabled"):
-            rows.append([{"text": t, "callback_data": d} for t, d in self.SIGCOPY_BUTTONS])
+            rows.append([{"text": t, "callback_data": d} for t, d in self.SIGCOPY_BUTTONS[:3]])
+            rows.append([{"text": t, "callback_data": d} for t, d in self.SIGCOPY_BUTTONS[3:]])
         return {"inline_keyboard": rows}
 
     def _telegram_send_with_keyboard(self, token: str, chat_id: str, text: str, reply_markup: dict = None, timeout: int = 15):
@@ -8378,16 +8379,24 @@ class KronosDesktopApp:
             snap = self.__dict__.get("_sigcopy_snap") or {}
             # Ô 'Cho MỌI thành viên nhóm bấm' (người dùng yêu cầu 01/12/2026): ai trong nhóm Mục 5 bấm cũng được
             cq_chat = str((msg_obj.get("chat") or {}).get("id", ""))
-            grp_member = bool(snap.get("all_buttons")) and str(chat_id).startswith("-") and cq_chat == str(chat_id)
-            grp_admin = (not grp_member and bool(snap.get("admin_buttons")) and str(chat_id).startswith("-")
-                         and bool(cq_from) and cq_from in self._tg_group_admin_ids(token, str(chat_id)))
-            if not (grp_member or self._tg_can_control(chat_id, cq_from) or grp_admin):
+            in_grp = str(chat_id).startswith("-")
+            grp_member = bool(snap.get("all_buttons")) and in_grp and cq_chat == str(chat_id)
+            is_ctrl = self._tg_can_control(chat_id, cq_from)
+            is_admin = (not is_ctrl and in_grp and bool(cq_from) and (bool(snap.get("admin_buttons")) or grp_member)
+                        and cq_from in self._tg_group_admin_ids(token, str(chat_id)))
+            grp_admin = is_admin and bool(snap.get("admin_buttons"))
+            if not (grp_member or is_ctrl or grp_admin):
                 self._telegram_api_call(token, "answerCallbackQuery", {
                     "callback_query_id": cq_id, "text": "Chỉ chủ bot hoặc admin nhóm được quản lý lệnh copy kèo.", "show_alert": True})
                 return
             if msg_id:
                 self._tg_mark_kb_stale(chat_id, msg_id)
-            self._sigcopy_button(data, cq_id, chat_id, token)
+            # Tin báo kết quả ghi rõ AI bấm (người dùng yêu cầu 02/12/2026)
+            fr = cq.get("from") or {}
+            name = (" ".join(str(fr.get(k, "") or "") for k in ("first_name", "last_name")).strip()
+                    or (("@" + str(fr["username"])) if fr.get("username") else f"ID ...{cq_from[-4:]}"))
+            role = "chủ bot" if is_ctrl else ("admin nhóm" if is_admin else "thành viên nhóm")
+            self._sigcopy_button(data, cq_id, chat_id, token, who=f"{name} ({role})")
             return
 
         # Bấm nút xem ở một tin cũ còn nút (vd tin gửi từ bản trước, bot chưa ghi nhớ): gỡ nút tin đó khi gửi tin trả lời có nút mới
@@ -8577,7 +8586,7 @@ class KronosDesktopApp:
                 lines.append(f"Mỗi kèo {snap.get('n', 1)} lệnh x {float(snap.get('lot', 0.01)):g} lot, "
                              f"lệch tối đa {float(snap.get('max_dev', 2.0)):g} giá")
             lines.append("Lệnh: /copy_on (bật), /copy_off (tắt), /copy (xem trạng thái), /copy_cancel (hủy mọi lệnh chờ)")
-            lines.append("Khi copy kèo BẬT, dưới tin bot có nút: Dời BE, Chốt 50% (lệnh copy kèo), Đóng hết (lệnh copy kèo + lệnh tay + mọi lệnh chờ của chúng)")
+            lines.append("Khi copy kèo BẬT, dưới tin bot có nút: Dời BE, Chốt 50% (lệnh copy kèo), Đóng hết (lệnh copy kèo + lệnh tay + mọi lệnh chờ của chúng), Đóng/Hủy BUY, Đóng/Hủy SELL (như Đóng hết nhưng chỉ 1 chiều)")
             self._telegram_api_call(token, "sendMessage", {"chat_id": chat_id, "text": "\n".join(lines)})
 
         elif not in_group:
@@ -12799,7 +12808,10 @@ class KronosDesktopApp:
     SIGCOPY_CMD_STATUS = ("/copy",)
     SIGCOPY_CMD_CANCEL = ("/copy_cancel", "hủy lệnh chờ")
     # Nút Telegram quản lý lệnh copy (01/12/2026): chỉ lệnh Magic SIGCOPY_MAGIC, chỉ người điều khiển
-    SIGCOPY_BUTTONS = (("Dời BE", "cp_be"), ("Chốt 50%", "cp_half"), ("Đóng hết", "cp_close"))
+    # Hàng 1: 3 nút cũ; hàng 2: đóng/hủy theo chiều (người dùng yêu cầu 02/12/2026: có kèo BUY + SELL cùng lúc)
+    SIGCOPY_BUTTONS = (("Dời BE", "cp_be"), ("Chốt 50%", "cp_half"), ("Đóng hết", "cp_close"),
+                       ("Đóng/Hủy BUY", "cp_close_buy"), ("Đóng/Hủy SELL", "cp_close_sell"))
+    _SIGCOPY_CLOSE_SIDE = {"cp_close": None, "cp_close_buy": True, "cp_close_sell": False}
 
     def _sigcopy_set_enabled(self, on: bool):
         """Lệnh Telegram /copy_on, /copy_off (luồng giao diện): đổi ô bật, lưu cài đặt, ghi log như bấm tay."""
@@ -13194,7 +13206,7 @@ class KronosDesktopApp:
             self._sigcopy_event(f"Hủy lệnh chờ #{order.ticket} THẤT BẠI ({err or 'sàn từ chối'}), sẽ thử lại.", notify=False)
         return ok
 
-    def _sigcopy_button(self, data: str, cq_id: str, chat_id: str, token: str):
+    def _sigcopy_button(self, data: str, cq_id: str, chat_id: str, token: str, who: str = "bạn"):
         """Nút Dời BE / Chốt 50% / Đóng hết (luồng nghe Telegram, đã kiểm quyền). Bấm 1 lần là làm.
         Việc gửi lệnh MT5 chạy ở luồng riêng; đang chạy dở thì bỏ lần bấm mới (chống bấm đúp)."""
         def _ans(text, alert=False):
@@ -13205,11 +13217,14 @@ class KronosDesktopApp:
         # 'Đóng hết' bấm 1 lần là làm (người dùng chọn 01/12/2026, bỏ bước bấm 2 lần xác nhận)
         self.__dict__["_sigcopy_btn_busy"] = True
         _ans("Đang xử lý...")
-        threading.Thread(target=self._sigcopy_button_run, args=(data, chat_id, token), daemon=True).start()
+        threading.Thread(target=self._sigcopy_button_run, args=(data, chat_id, token, who), daemon=True).start()
 
-    def _sigcopy_button_run(self, data: str, chat_id: str, token: str):
+    def _sigcopy_button_run(self, data: str, chat_id: str, token: str, who: str = "bạn"):
         try:
-            text = self._sigcopy_manual_action(data)
+            label = dict((d, t) for t, d in self.SIGCOPY_BUTTONS).get(data, data)
+            text = self._sigcopy_manual_action(data, who=who)
+            if who not in text:
+                text = f"{who} bấm nút {label}. " + text
         except Exception as e:
             text = f"Lỗi khi xử lý nút: {type(e).__name__}: {str(e)[:120]}"
             self._write_file_log(f"[COPY KÈO] Lỗi nút Telegram {data}: {e}", is_error=True)
@@ -13221,8 +13236,9 @@ class KronosDesktopApp:
         except Exception:
             pass
 
-    def _sigcopy_manual_action(self, data: str) -> str:
-        """Làm việc của 1 nút trên mọi lệnh copy kèo (Magic SIGCOPY_MAGIC) mã Vàng đang mở. Trả câu báo kết quả. Luồng nền."""
+    def _sigcopy_manual_action(self, data: str, who: str = "bạn") -> str:
+        """Làm việc của 1 nút trên mọi lệnh copy kèo (Magic SIGCOPY_MAGIC) mã Vàng đang mở. Trả câu báo kết quả. Luồng nền.
+        who: người bấm (ghi vào lý do hủy lệnh chờ / dời BE)."""
         snap = self.__dict__.get("_sigcopy_snap") or {}
         symbol = str(snap.get("symbol", "") or "")
         if not symbol:
@@ -13231,12 +13247,19 @@ class KronosDesktopApp:
         if raw is None:
             return "Không đọc được lệnh từ MT5, bấm lại sau."
         mine = [p for p in raw if getattr(p, "magic", None) == self.SIGCOPY_MAGIC]
-        if data == "cp_close":
+        if data in self._SIGCOPY_CLOSE_SIDE:
             # Đóng hết (người dùng yêu cầu 01/12/2026): lệnh copy kèo + lệnh tay (Magic 0) mã Vàng, hủy mọi lệnh chờ của cả hai.
+            # Đóng/Hủy BUY, Đóng/Hủy SELL (02/12/2026): như Đóng hết nhưng chỉ lệnh + lệnh chờ đúng chiều đó.
             # Lệnh bot AI (Magic hồ sơ) KHÔNG đụng.
-            n_rm = self._sigcopy_cancel_all("bạn bấm Đóng hết trên Telegram", include_manual=True)
-            n_man = sum(1 for p in raw if getattr(p, "magic", None) == 0)
-            mine = mine + [p for p in raw if getattr(p, "magic", None) == 0]
+            want = self._SIGCOPY_CLOSE_SIDE[data]
+            buy_t = getattr(mt5, "POSITION_TYPE_BUY", 0)
+            sel = [p for p in raw if (want is None or (getattr(p, "type", -1) == buy_t) == want)]
+            word = "Đóng hết" if want is None else ("Đóng/Hủy BUY" if want else "Đóng/Hủy SELL")
+            n_rm = self._sigcopy_cancel_all(f"{who} bấm {word} trên Telegram", include_manual=True, side=want)
+            mine = [p for p in sel if getattr(p, "magic", None) == self.SIGCOPY_MAGIC]
+            n_man = sum(1 for p in sel if getattr(p, "magic", None) == 0)
+            mine = mine + [p for p in sel if getattr(p, "magic", None) == 0]
+            sw = "" if want is None else (" BUY" if want else " SELL")
             ok_n, pnl, bad = 0, 0.0, []
             for p in mine:
                 ok, _m = self._close_single_pos(p, reason="CPALL")
@@ -13245,8 +13268,8 @@ class KronosDesktopApp:
                     pnl += float(getattr(p, "profit", 0.0) or 0.0)
                 else:
                     bad.append(f"#{p.ticket}")
-            return (f"Đóng hết: đã đóng {ok_n}/{len(mine)} lệnh (copy kèo + {n_man} lệnh tay, lãi/lỗ khoảng {pnl:+.2f}$), "
-                    f"hủy {n_rm} lệnh chờ."
+            return (f"{word}: đã đóng {ok_n}/{len(mine)} lệnh{sw} (copy kèo + {n_man} lệnh tay, lãi/lỗ khoảng {pnl:+.2f}$), "
+                    f"hủy {n_rm} lệnh chờ{sw}."
                     + (f" KHÔNG đóng được: {', '.join(bad)}." if bad else ""))
         if not mine:
             return "Không có lệnh copy kèo nào đang mở."
@@ -13256,7 +13279,7 @@ class KronosDesktopApp:
         done, skip = [], []
         if data == "cp_be":
             # Nút Dời BE (01/12/2026): lệnh lãi đủ xa -> dời SL về Entry + BE+; lệnh đang lỗ -> dời TP về Entry + BE+
-            return self._sigcopy_be_command("bạn bấm Dời BE trên Telegram")
+            return self._sigcopy_be_command(f"{who} bấm Dời BE trên Telegram")
         elif data == "cp_half":
             step = float(getattr(info, "volume_step", 0.01) or 0.01) if info else 0.01
             vmin = float(getattr(info, "volume_min", step) or step) if info else step
@@ -13381,9 +13404,10 @@ class KronosDesktopApp:
             parts.append(f"Bỏ qua: {'; '.join(skip)}.")
         return " ".join(parts)
 
-    def _sigcopy_cancel_all(self, why: str = "bạn hủy bằng lệnh /copy_cancel", include_manual: bool = False) -> int:
+    def _sigcopy_cancel_all(self, why: str = "bạn hủy bằng lệnh /copy_cancel", include_manual: bool = False, side=None) -> int:
         """Lệnh Telegram /copy_cancel (luồng nền): hủy mọi lệnh chờ copy kèo của mã Vàng. include_manual=True (nút Đóng hết,
-        người dùng yêu cầu 01/12/2026): hủy cả lệnh chờ bạn tự đặt (Magic 0). Trả số lệnh đã gửi hủy."""
+        người dùng yêu cầu 01/12/2026): hủy cả lệnh chờ bạn tự đặt (Magic 0). side True/False: chỉ lệnh chờ BUY/SELL
+        (nút Đóng/Hủy BUY, SELL 02/12/2026); None = mọi chiều. Trả số lệnh đã gửi hủy."""
         symbol = str((self.__dict__.get("_sigcopy_snap") or {}).get("symbol", "") or "")
         fn = getattr(mt5, "orders_get", None)
         if not symbol or fn is None:
@@ -13393,6 +13417,8 @@ class KronosDesktopApp:
         n = 0
         for o in (raw or []):
             mg = getattr(o, "magic", None)
+            if side is not None and (int(getattr(o, "type", -1)) in (2, 4, 6)) != side:
+                continue
             if (mg == self.SIGCOPY_MAGIC or (include_manual and mg == 0)) and self._sigcopy_remove_order(o, why):
                 n += 1
         return n
