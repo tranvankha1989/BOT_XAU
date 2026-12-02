@@ -31,6 +31,25 @@ class TestProtect(unittest.TestCase):
         self.assertEqual(a._cm_protected(), set())
         self.assertIsNone(a._cm_protect_command("/copy"))
 
+    def test_gui_so_lenh_hoac_thang_hoac_gach_cheo_la_giu(self):
+        a = make_app()
+        a._tg_can_control = mock.Mock(return_value=True)
+        a._telegram_api_call = mock.Mock()
+        with mock.patch.multiple(b.mt5, create=True, orders_get=mock.Mock(return_value=[])):
+            for txt, t in (("881302323", 881302323), ("#881302324", 881302324), ("/881302325", 881302325)):
+                a._handle_telegram_command(txt, "111", "T", from_id="111")
+                self.assertIn(t, a._cm_protected())
+                self.assertIn(f"Đã GIỮ lệnh #{t}", a._telegram_api_call.call_args[0][2]["text"])
+        self.assertIsNone(a._cm_protect_command("123"))          # số quá ngắn: không phải số lệnh
+
+    def test_nguoi_khac_go_so_trong_nhom_thi_im_lang(self):
+        a = make_app()
+        a._tg_can_control = mock.Mock(return_value=False)
+        a._telegram_api_call = mock.Mock()
+        a._handle_telegram_command("881302323", "-100777", "T", from_id="888", in_group=True)
+        a._telegram_api_call.assert_not_called()
+        self.assertEqual(a._cm_protected(), set())
+
     def test_chi_chu_bot_duoc_giu_lenh(self):
         a = make_app()
         a._tg_can_control = mock.Mock(return_value=False)

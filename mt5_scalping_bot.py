@@ -8513,6 +8513,11 @@ class KronosDesktopApp:
         control_cmds = ("tạm dừng", "/pause", "/stop", "bật bot", "chạy", "/resume", "/run", "/start_bot") + \
             self.SIGCOPY_CMD_ON + self.SIGCOPY_CMD_OFF + self.SIGCOPY_CMD_CANCEL
         is_protect = bool(re.match(r"^(/giu|giữ|/bo_giu|bỏ giữ)(\s|$)", norm_txt))
+        # Gửi riêng số lệnh: '881302323', '#881302323' hoặc '/881302323' = giữ lệnh đó (người dùng yêu cầu 02/12/2026)
+        is_bare_id = bool(re.match(r"^[#/]?\d{5,}$", norm_txt))
+        if is_bare_id and not self._tg_can_control(chat_id, from_id):
+            return  # người khác gõ số (vd trong nhóm): im lặng, không báo lỗi
+        is_protect = is_protect or is_bare_id
         if (norm_txt in control_cmds or is_protect) and not self._tg_can_control(chat_id, from_id):
             self._telegram_api_call(token, "sendMessage", {"chat_id": chat_id, "text": self._tg_deny_control_text(chat_id)})
             return
@@ -8587,7 +8592,7 @@ class KronosDesktopApp:
                 lines.append(f"Nhóm bắn kèo: {snap.get('group_id') or 'CHƯA ĐIỀN (bot chưa nghe nhóm nào)'}")
                 lines.append(f"Mỗi kèo {snap.get('n', 1)} lệnh x {float(snap.get('lot', 0.01)):g} lot, "
                              f"lệch tối đa {float(snap.get('max_dev', 2.0)):g} giá")
-            lines.append("Lệnh: /copy_on (bật), /copy_off (tắt), /copy (xem trạng thái), /copy_cancel (hủy mọi lệnh chờ), /giu <số lệnh> (bot không đụng lệnh đó), /bo_giu <số lệnh>")
+            lines.append("Lệnh: /copy_on (bật), /copy_off (tắt), /copy (xem trạng thái), /copy_cancel (hủy mọi lệnh chờ), /giu <số lệnh> hoặc chỉ gửi số lệnh / #số lệnh (bot không đụng lệnh đó), /bo_giu <số lệnh>")
             lines.append("Khi copy kèo BẬT, dưới tin bot có nút: Dời BE, Chốt 50% (lệnh copy kèo), Đóng hết (lệnh copy kèo + lệnh tay + mọi lệnh chờ của chúng), Đóng/Hủy BUY, Đóng/Hủy SELL (như Đóng hết nhưng chỉ 1 chiều)")
             self._telegram_api_call(token, "sendMessage", {"chat_id": chat_id, "text": "\n".join(lines)})
 
@@ -12542,14 +12547,17 @@ class KronosDesktopApp:
         danh sách. Trả câu trả lời; None nếu không phải lệnh này. Luồng nghe Telegram."""
         m = re.match(r"^(/giu|giữ|/bo_giu|bỏ giữ)(?:\s+#?(\d+))?$", norm_txt.strip())
         if not m:
-            return None
+            m2 = re.match(r"^[#/]?(\d{5,})$", norm_txt.strip())  # chỉ gửi số lệnh / #số / /số = giữ
+            if not m2:
+                return None
+            m = re.match(r"^(/giu) (\d+)$", "/giu " + m2.group(1))
         prot = self._cm_protected()
         add = m.group(1) in ("/giu", "giữ")
         if not m.group(2):
             if not add:
                 return "Gõ /bo_giu <số lệnh>, ví dụ /bo_giu 881302323"
             return (("Lệnh đang GIỮ (bot không đụng): " + ", ".join(f"#{t}" for t in sorted(prot))) if prot
-                    else "Chưa có lệnh nào được GIỮ.") + "\nGiữ thêm: /giu <số lệnh>. Bỏ giữ: /bo_giu <số lệnh>"
+                    else "Chưa có lệnh nào được GIỮ.") + "\nGiữ thêm: gửi số lệnh (vd 881302323, #881302323, /881302323) hoặc /giu <số lệnh>. Bỏ giữ: /bo_giu <số lệnh>"
         t = int(m.group(2))
         if not add:
             if t not in prot:
