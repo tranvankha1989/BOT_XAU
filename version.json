@@ -1,6 +1,6 @@
 {
-  "version": "1.3.75",
+  "version": "1.3.76",
   "name": "Trading AI PRO by Kha Tran Design",
   "release_date": "2026-12-02",
-  "description": "Phiên bản v1.3.75:\n- Lệnh GIỮ (bot không đụng lệnh): ngoài /giu <số lệnh>, giờ chỉ cần gửi số lệnh cho bot, dạng 881302323, #881302323 hoặc /881302323. Bỏ giữ: /bo_giu <số lệnh>. Chỉ chủ bot dùng được; người khác gõ số trong nhóm thì bot im lặng."
+  "description": "Phiên bản v1.3.76:\n- Biểu đồ không còn nhảy/co giãn liên tục: khung giá giữ nguyên khi nến vẫn vừa khung, chỉ đổi khi giá vượt ra ngoài hoặc đổi khung giờ; dòng tín hiệu phía trên luôn cao 2 dòng nên không đẩy biểu đồ lên xuống.\n- Biểu đồ cao và thoáng hơn: nến chiếm nhiều chỗ hơn (lề trên/dưới gọn lại), bảng lệnh phía dưới mặc định thấp hơn.\n- Sửa lỗi kéo thanh ngăn giữa biểu đồ và bảng lệnh: mở lại app giờ giữ đúng vị trí đã kéo."
 }
