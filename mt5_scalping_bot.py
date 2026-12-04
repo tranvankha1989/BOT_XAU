@@ -366,7 +366,7 @@ PARAM_HELP_GUIDE = {
     "manual_be_trigger_price": {
         "title": "Dời BE lệnh tay Vàng khi lãi (Giá)",
         "what_is_it": "Lệnh tay Vàng lãi được bao nhiêu GIÁ (tính từ Entry) thì bot dời SL về Entry + BE+. VD 3: BUY vào 2650, giá lên 2653 thì dời SL. Lệnh chưa có SL: cần ô 'SL tự đặt' > 0 (bot đặt SL trước rồi mới dời BE). Đặt được qua Telegram: 'set be3'.",
-        "how_to_set": "- 3 (Mặc định). Phải lớn hơn 0.\n- Telegram (chủ bot): 'set sl10' = SL tự đặt 10 USD, 'set be3' = dời BE khi lãi 3 giá, 'set tp5' = chốt lời 5 USD; gộp được 'set sl10 be3 tp5'; gõ 'set' để xem."
+        "how_to_set": "- 3 (Mặc định). Phải lớn hơn 0.\n- Telegram (chủ bot): 'set sl10' = SL tự đặt 10 USD, 'set be3' = dời BE khi lãi 3 giá, 'set tp5' = chốt lời 5 USD; gộp được 'set sl10 be3 tp5'; 'set on' / 'set off' = bật/tắt quản lý lệnh tay Vàng; gõ 'set' để xem."
     },
     "manual_be_plus": {
         "title": "Giá BE+ cho lệnh tay (Giá)",
@@ -8639,7 +8639,7 @@ class KronosDesktopApp:
             # Tin nhắn thường (không phải đúng một lệnh): KHÔNG kích hoạt gì, chỉ gợi ý lệnh hợp lệ (trong nhóm thì im lặng, tránh spam)
             self._telegram_api_call(token, "sendMessage", {
                 "chat_id": chat_id,
-                "text": "ℹ️ Lệnh hợp lệ (gõ đúng nguyên lệnh): /menu, /stats (hoặc 'thống kê'), /ai (hoặc 'phân tích'), /pause (hoặc 'tạm dừng'), /resume (hoặc 'bật bot', 'chạy'), /copy_on, /copy_off, /copy, /copy_cancel (copy kèo), /giu <số lệnh> (bot không đụng lệnh đó), /bo_giu <số lệnh>, set sl10 / set be3 / set tp5 (lệnh tay Vàng, gõ 'set' để xem).",
+                "text": "ℹ️ Lệnh hợp lệ (gõ đúng nguyên lệnh): /menu, /stats (hoặc 'thống kê'), /ai (hoặc 'phân tích'), /pause (hoặc 'tạm dừng'), /resume (hoặc 'bật bot', 'chạy'), /copy_on, /copy_off, /copy, /copy_cancel (copy kèo), /giu <số lệnh> (bot không đụng lệnh đó), /bo_giu <số lệnh>, set sl10 / set be3 / set tp5 / set on / set off (lệnh tay Vàng, gõ 'set' để xem).",
             })
         elif in_group:
             self._tg_diag("ignore_group", f"Tin trong nhóm không phải lệnh hợp lệ nên bot im lặng: '{text[:30]}' (gõ đúng nguyên lệnh: /menu /stats /ai /pause /resume).", 60.0)
@@ -12515,10 +12515,13 @@ class KronosDesktopApp:
         Luồng nghe Telegram: không đọc/ghi ô Tk, đổi ô qua _ui_after; giá trị hiện tại đọc bản chụp _mm_cfg_snap."""
         name = self.MANUAL_MGR_NAMES.get(pk, pk)
         usage = ("Cú pháp: set sl10 (SL tự đặt 10 USD), set be3 (dời BE khi lãi 3 giá), set tp5 (chốt lời 5 USD), "
-                 "gộp được: set sl10 be3 tp5. Số 0 ở sl/tp = tắt.")
+                 "gộp được: set sl10 be3 tp5. Số 0 ở sl/tp = tắt. Bật/tắt quản lý lệnh tay: set on / set off.")
         rest = re.sub(r"^/?set", "", norm_txt.strip()).strip()
+        # 'set on' / 'set off' (người dùng yêu cầu 04/12/2026): bật/tắt quản lý lệnh tay, gộp được với sl/be/tp
+        onoff = re.findall(r"(?<![a-z])(on|off)(?![a-z])", rest)
         pairs = re.findall(r"(sl|be|tp)\s*[=:]?\s*(\d+(?:[.,]\d+)?)", rest)
-        leftover = re.sub(r"(sl|be|tp)\s*[=:]?\s*(\d+(?:[.,]\d+)?)", "", rest).replace(",", " ").strip()
+        leftover = re.sub(r"(?<![a-z])(on|off)(?![a-z])", "", rest)
+        leftover = re.sub(r"(sl|be|tp)\s*[=:]?\s*(\d+(?:[.,]\d+)?)", "", leftover).replace(",", " ").strip()
         snap = (self.__dict__.get("_mm_cfg_snap") or {}).get(pk)
         if not rest:
             if not snap:
@@ -12528,9 +12531,13 @@ class KronosDesktopApp:
                     f"- SL tự đặt: {f'{sl_usd:g} USD' if sl_usd > 0 else 'tắt'}\n"
                     f"- Dời BE khi lãi {self._mm_trig_text(pk, trig)} (SL về Entry+{be_plus:g})\n"
                     f"- Chốt lời: {f'{tp_usd:g} USD' if tp_usd > 0 else 'tắt'}\n{usage}")
-        if not pairs or leftover:
+        if not (pairs or onoff) or leftover or len(set(onoff)) > 1:
             return f"Không hiểu lệnh '{norm_txt}'.\n{usage}"
         changes, parts = {}, []
+        turn_on = (onoff[0] == "on") if onoff else None
+        if turn_on is not None:
+            changes["enabled"] = turn_on
+            parts.append(f"{'BẬT' if turn_on else 'TẮT'} quản lý lệnh tay")
         for k, val in pairs:
             x = float(val.replace(",", "."))
             if k == "be" and not x > 0:
@@ -12545,8 +12552,8 @@ class KronosDesktopApp:
         self._ui_after(0, self._mm_set_apply, pk, changes)
         self.log(f"[Lệnh tay] Telegram đổi cài đặt lệnh tay {name}: " + ", ".join(parts))
         msg = f"Đã cài lệnh tay {name}: " + ", ".join(parts) + "."
-        if snap and not snap[0]:
-            msg += f"\nLưu ý: quản lý lệnh tay {name} đang TẮT (bật ở Mục 6 trên app)."
+        if turn_on is None and snap and not snap[0]:
+            msg += f"\nLưu ý: quản lý lệnh tay {name} đang TẮT (gõ set on để bật)."
         return msg
 
     def _mm_set_apply(self, pk: str, changes: dict):
