@@ -1,6 +1,6 @@
 {
-  "version": "1.3.79",
+  "version": "1.3.80",
   "name": "Trading AI PRO by Kha Tran Design",
   "release_date": "2026-12-04",
-  "description": "Phiên bản v1.3.79:\n- Lệnh tay Vàng: 'Dời BE khi lãi' tính theo GIÁ (mặc định 3: lệnh lãi 3 giá thì dời SL về Entry + BE+), thay cho đơn vị R. Số R cũ không chuyển sang, hãy kiểm tra lại ô này ở Mục 6.\n- Cài lệnh tay Vàng qua Telegram (chủ bot): 'set sl10' = SL tự đặt 10 USD, 'set be3' = dời BE khi lãi 3 giá, 'set tp5' = chốt lời 5 USD; gộp được 'set sl10 be3 tp5'; gõ 'set' để xem cài đặt hiện tại. Số 0 ở sl/tp = tắt."
+  "description": "Phiên bản v1.3.80:\n- Bật/tắt quản lý lệnh tay Vàng qua Telegram (chủ bot): 'set on' = bật, 'set off' = tắt; gộp được với thông số, vd 'set on sl10 be3 tp5'. Gõ 'set' để xem đang bật hay tắt.\n- (Từ v1.3.79) Lệnh tay Vàng: 'Dời BE khi lãi' tính theo GIÁ (mặc định 3); Telegram 'set sl10' / 'set be3' / 'set tp5'."
 }

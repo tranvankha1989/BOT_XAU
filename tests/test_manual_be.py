@@ -632,6 +632,23 @@ class TestManualGoldPriceTriggerAndTelegramSet(unittest.TestCase):
         app._mm_cfg_snap = {"XAUUSD": (False, 3.0, 0.2, 0.0, 0.0)}
         self.assertIn("đang TẮT", app._mm_set_command("set tp5"))
 
+    def test_set_on_off(self):
+        app = self._tg_app()
+        app._mm_cfg_snap = {"XAUUSD": (False, 3.0, 0.2, 0.0, 0.0)}
+        app.manual_mgr_vars["XAUUSD"]["enabled"].set(False)
+        r = app._mm_set_command("set on")
+        self.assertIn("BẬT quản lý lệnh tay", r)
+        self.assertNotIn("đang TẮT", r)
+        self.assertIs(app.manual_mgr_vars["XAUUSD"]["enabled"].get(), True)
+        app._mm_set_command("set off")
+        self.assertIs(app.manual_mgr_vars["XAUUSD"]["enabled"].get(), False)
+        r = app._mm_set_command("set on sl10 be3")
+        self.assertIs(app.manual_mgr_vars["XAUUSD"]["enabled"].get(), True)
+        self.assertEqual(app.manual_mgr_vars["XAUUSD"]["sl_usd"].get(), "10")
+        self.assertIn("Không hiểu", app._mm_set_command("set on off"))
+        self.assertIn("Không hiểu", app._mm_set_command("set onx"))
+        self.assertIs(app.manual_mgr_vars["BTCUSD"]["enabled"].get(), False)  # chỉ Vàng
+
     def test_telegram_chi_nguoi_dieu_khien(self):
         app = self._tg_app()
         app._telegram_api_call = mock.Mock()
