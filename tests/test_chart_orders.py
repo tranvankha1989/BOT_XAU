@@ -76,7 +76,7 @@ class TestChartOrders(unittest.TestCase):
         self.assertNotIn("#13", joined)  # lệnh BOT đang mở đã vẽ ở phần cũ
         self.assertIn("SIGNAL lệnh chờ #21 BUY LIMIT", joined)
         self.assertIn("SIGNAL 2 lệnh SL lệnh chờ 3607.00", joined)  # SL trùng của 2 lệnh chờ gộp 1 nhãn
-        self.assertIn("TAY #11 dời BE khi tới 3630.00", joined)    # 1R = 10, kích hoạt 1R
+        self.assertIn("TAY #11 dời BE khi tới 3621.00", joined)    # Vàng kích hoạt theo GIÁ (04/12): lãi 1 giá
         self.assertNotIn("SIGNAL #12 dời BE", joined)              # dời BE tại TP1 = đúng TP của lệnh -> không vẽ trùng
         self.assertNotIn("đóng", joined)                           # lệnh đã đóng KHÔNG vẽ (xem tab Lịch sử)
         self.assertEqual(app.ax.lines and [l for l in app.ax.lines if l.get_marker() in ("^", "v", "x")], [])
