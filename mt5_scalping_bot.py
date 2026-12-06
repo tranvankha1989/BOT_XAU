@@ -13567,22 +13567,78 @@ class KronosDesktopApp:
         sec6 = CollapsibleSection(menu_body, "6. Lệnh tay (quản lý lệnh bạn tự vào)", initially_open=False,
                                   group_list=self.accordion_sections)
         on_m = self._manual_mgr_on_change
+
+        def _opt(parent, text, var, hkey, on_change):
+            """Ô tích tùy chọn trong thẻ mã: chữ thường (không đậm, không màu vàng) để không lẫn với ô Bật của mã."""
+            row = tk.Frame(parent, bg=PANEL_BG)
+            row.pack(fill=tk.X, pady=1)
+            tk.Checkbutton(row, text=text, variable=var, bg=PANEL_BG, fg=TEXT_MAIN, selectcolor=BG_DARK,
+                           activebackground=PANEL_BG, font=("Segoe UI", 8), anchor="w",
+                           command=on_change).pack(side=tk.LEFT)
+            if hkey and hkey in PARAM_HELP_GUIDE:
+                self._create_help_badge(row, hkey)
+
+        # Mỗi mã 1 thẻ có viền + thanh tiêu đề màu riêng (người dùng yêu cầu 06/12/2026: khó phân biệt Vàng / BTC / Dầu)
+        mm_colors = {"XAUUSD": "#facc15", "BTCUSD": "#fb923c", "USOIL": "#38bdf8"}
+        hdr_bg = "#1b2230"
         for pk in self.MANUAL_MGR_DEFAULTS:
             v = self.manual_mgr_vars[pk]
-            _check(sec6.content, f"BẬT quản lý lệnh vào tay {self.MANUAL_MGR_NAMES.get(pk, pk)}", v["enabled"], "manual_be", on_m)
+            acc = mm_colors.get(pk, GOLD_ACCENT)
+            card = tk.Frame(sec6.content, bg=PANEL_BG, highlightthickness=1, highlightbackground="#334155",
+                            highlightcolor="#334155")
+            card.pack(fill=tk.X, pady=(6, 2))
+            hdr = tk.Frame(card, bg=hdr_bg)
+            hdr.pack(fill=tk.X)
+            tk.Frame(hdr, bg=acc, width=4).pack(side=tk.LEFT, fill=tk.Y)
+            tk.Label(hdr, text=self.MANUAL_MGR_NAMES.get(pk, pk).upper(), bg=hdr_bg, fg=acc,
+                     font=("Segoe UI", 10, "bold")).pack(side=tk.LEFT, padx=(8, 4), pady=4)
+            tk.Label(hdr, text=pk, bg=hdr_bg, fg="#94a3b8",
+                     font=("Segoe UI", 8)).pack(side=tk.LEFT)
+            badge = self._create_help_badge(hdr, "manual_be")
+            badge.pack_forget()
+            badge.config(bg=hdr_bg)
+            badge.pack(side=tk.RIGHT, padx=(0, 6))
+            st_lbl = tk.Label(hdr, bg=hdr_bg, font=("Segoe UI", 8, "bold"), width=8, anchor="e")
+            tk.Checkbutton(hdr, text="Bật", variable=v["enabled"], bg=hdr_bg, fg=TEXT_MAIN, selectcolor=BG_DARK,
+                           activebackground=hdr_bg, activeforeground=TEXT_MAIN, font=("Segoe UI", 8, "bold"),
+                           command=on_m).pack(side=tk.RIGHT)
+            st_lbl.pack(side=tk.RIGHT, padx=(0, 2))
+
+            def _paint(*_a, _v=v["enabled"], _l=st_lbl):
+                try:
+                    on = bool(_v.get())
+                    _l.config(text="ĐANG BẬT" if on else "ĐANG TẮT", fg=GREEN_UP if on else "#64748b")
+                except Exception:
+                    pass
+            _paint()
+            try:
+                v["enabled"].trace_add("write", _paint)
+            except Exception:
+                pass
+            body = tk.Frame(card, bg=PANEL_BG)
+            body.pack(fill=tk.X, padx=(10, 6), pady=(3, 5))
             if "symbol" in v:
-                _entry(sec6.content, "Mã trên MT5:", v["symbol"], "manual_symbol", on_m, 10)
+                _entry(body, "Mã trên MT5:", v["symbol"], "manual_symbol", on_m, 10)
             if self._mm_trig_price(pk):
-                _entry(sec6.content, "Dời BE khi lãi (Giá):", v["trigger_r"], "manual_be_trigger_price", on_m)
+                _entry(body, "Dời BE khi lãi (Giá):", v["trigger_r"], "manual_be_trigger_price", on_m)
             else:
-                _entry(sec6.content, "Mức kích hoạt dời BE (R):", v["trigger_r"], "manual_be_trigger_r", on_m)
-            _entry(sec6.content, "Giá BE+ (Giá):", v["be_plus"], "manual_be_plus", on_m)
-            _entry(sec6.content, "SL tự đặt nếu chưa có (USD, 0=Tắt):", v["sl_usd"], "manual_auto_sl", on_m)
-            _entry(sec6.content, "Chốt lời (USD, 0=Tắt):", v["tp_usd"], "manual_tp_usd", on_m)
-            _entry(sec6.content, "Trượt SL mỗi bậc lãi (USD, 0=Tắt):", v["trail_usd"], "manual_trail_usd", on_m)
-            _check(sec6.content, "Lệnh lãi gánh SL lệnh vào sau", v["cover"], "manual_cover", on_m)
-            _check(sec6.content, "Chỉ quản lý lệnh chưa có SL/TP", v["own_only"], "manual_own_only", on_m)
-        _combo(sec6.content, "Báo Telegram lệnh tay:", self.manual_notify_var, list(self.MANUAL_NOTIFY_MODES),
+                _entry(body, "Mức kích hoạt dời BE (R):", v["trigger_r"], "manual_be_trigger_r", on_m)
+            _entry(body, "Giá BE+ (Giá):", v["be_plus"], "manual_be_plus", on_m)
+            _entry(body, "SL tự đặt nếu chưa có (USD, 0=Tắt):", v["sl_usd"], "manual_auto_sl", on_m)
+            _entry(body, "Chốt lời (USD, 0=Tắt):", v["tp_usd"], "manual_tp_usd", on_m)
+            _entry(body, "Trượt SL mỗi bậc lãi (USD, 0=Tắt):", v["trail_usd"], "manual_trail_usd", on_m)
+            tk.Frame(body, bg="#273244", height=1).pack(fill=tk.X, pady=(4, 2))
+            _opt(body, "Lệnh lãi gánh SL lệnh vào sau", v["cover"], "manual_cover", on_m)
+            _opt(body, "Chỉ quản lý lệnh chưa có SL/TP", v["own_only"], "manual_own_only", on_m)
+        # Cài đặt chung cho cả 3 mã
+        common = tk.Frame(sec6.content, bg=PANEL_BG, highlightthickness=1, highlightbackground="#334155",
+                          highlightcolor="#334155")
+        common.pack(fill=tk.X, pady=(6, 2))
+        tk.Label(common, text="CÀI ĐẶT CHUNG (cả 3 mã)", bg=hdr_bg, fg="#cbd5e1", font=("Segoe UI", 8, "bold"),
+                 anchor="w").pack(fill=tk.X, ipady=3, ipadx=8)
+        common_body = tk.Frame(common, bg=PANEL_BG)
+        common_body.pack(fill=tk.X, padx=(10, 6), pady=(3, 5))
+        _combo(common_body, "Báo Telegram lệnh tay:", self.manual_notify_var, list(self.MANUAL_NOTIFY_MODES),
                "manual_notify", on_m, 18)
         _note(sec6.content, "Chỉ xét lệnh bạn tự vào trên MT5/điện thoại (Magic = 0). Đổi ô là lưu ngay. "
                             "Bảng lệnh và trạng thái xem ở tab LỆNH TAY phía dưới.")
