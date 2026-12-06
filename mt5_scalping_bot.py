@@ -2907,6 +2907,17 @@ class KronosDesktopApp:
         )
         self.mt5_status_lbl.pack(fill=tk.X, pady=(2, 2))
 
+        # Xem biểu đồ rộng (người dùng yêu cầu 06/12/2026): khung tín hiệu phía trên + bảng tab phía dưới tự ẩn khi
+        # không rê chuột, đưa chuột sát mép trên / mép dưới vùng biểu đồ thì hiện lại (như trình phát video)
+        self.auto_hide_panels_var = tk.BooleanVar(value=False)
+        tk.Checkbutton(
+            menu_top_card, text="Tự ẩn khung tín hiệu + bảng dưới (chart rộng)",
+            variable=self.auto_hide_panels_var, command=self._auto_hide_on_toggle,
+            bg="#121722", fg=TEXT_MAIN, selectcolor=BG_DARK,
+            activebackground="#121722", activeforeground=GOLD_ACCENT,
+            font=("Segoe UI", 8), anchor="w"
+        ).pack(fill=tk.X)
+
         # VÙNG CUỘN CHỨA CÁC MỤC CÀI ĐẶT (24/11/2026, người dùng yêu cầu): màn hình thấp thì Mục dài bị khuất -> cuộn bằng
         # thanh cuộn / con lăn chuột. Tiêu đề + ô Kết nối MT5 cố định ở trên; nút LƯU cố định ở đáy (vùng cuộn pack SAU save_card).
         menu_scroll_outer = tk.Frame(left_panel, bg=PANEL_BG)
@@ -3570,7 +3581,10 @@ class KronosDesktopApp:
 
         self.right_paned.bind("<ButtonRelease-1>", self._on_sash_released, add="+")
         self.right_paned.bind("<Double-Button-1>", self._on_paned_double_click, add="+")
+        self.right_paned.bind("<ButtonPress-1>", lambda e: self.__dict__.__setitem__("_ah_drag", True), add="+")
+        self.right_paned.bind("<ButtonRelease-1>", lambda e: self.__dict__.__setitem__("_ah_drag", False), add="+")
         self.root.after(150, self._init_right_paned_sash)
+        self.root.after(1500, self._auto_hide_kick)
 
     def _build_positions_tab_ui(self, pos_tab: tk.Frame, profile_key: str):
         """Dựng giao diện hợp nhất (All-in-One) cho từng Tab (XAUUSD / BTCUSD): Bảng lệnh Real-Time + Bảng 6 Nến Dự Báo AI & Nhật ký Log."""
@@ -6462,6 +6476,8 @@ class KronosDesktopApp:
             return
         if not hasattr(self, "bottom_notebook") or self.bottom_notebook is None or not self.bottom_notebook.winfo_exists():
             return
+        if not self.bottom_notebook.winfo_manager():
+            return  # bảng dưới đang tự ẩn: không lưu chiều cao
         try:
             h = self.bottom_notebook.winfo_height()
             if h >= 120:
@@ -6469,6 +6485,123 @@ class KronosDesktopApp:
                 self.save_user_settings()
         except Exception:
             pass
+
+    # ===== Tự ẩn khung tín hiệu + bảng dưới (người dùng yêu cầu 06/12/2026, chỉ giao diện) =====
+    AUTO_HIDE_EDGE_PX = 10      # dải sát mép trên / dưới vùng biểu đồ: chuột chạm vào thì hiện khung
+    AUTO_HIDE_DELAY_S = 1.0     # chuột rời khung bao lâu thì ẩn
+    AUTO_HIDE_POLL_MS = 150
+
+    def _auto_hide_on_toggle(self):
+        try:
+            self.save_user_settings()
+        except Exception:
+            pass
+        self._auto_hide_kick()
+
+    def _auto_hide_kick(self):
+        """Chạy vòng tự ẩn ngay (bật) hoặc hiện lại đủ khung (tắt)."""
+        job = self.__dict__.get("_ah_job")
+        if job:
+            try:
+                self.root.after_cancel(job)
+            except Exception:
+                pass
+            self._ah_job = None
+        self._auto_hide_tick()
+
+    def _ah_sig_box(self):
+        """Khung tín hiệu live; None khi đang mở màn hình Backtest (khung này do Backtest ẩn/hiện)."""
+        ws = getattr(self, "bt_ws_frame", None)
+        try:
+            if ws is not None and ws.winfo_exists() and ws.winfo_manager():
+                return None
+        except Exception:
+            return None
+        return getattr(self, "live_sig_box", None)
+
+    def _ah_show_top(self):
+        sb = self._ah_sig_box()
+        if sb is not None and not sb.winfo_manager():
+            sb.pack(fill=tk.X, pady=(0, 4), before=self.right_paned)
+
+    def _ah_show_bottom(self):
+        nb = getattr(self, "bottom_notebook", None)
+        if nb is None or nb.winfo_manager():
+            return
+        self.right_paned.add(nb, minsize=120, stretch="always")
+        self.root.after_idle(self._init_right_paned_sash)  # về đúng chiều cao bảng đã lưu
+
+    def _ah_show_all(self):
+        try:
+            self._ah_show_top()
+            self._ah_show_bottom()
+        except Exception:
+            pass
+
+    @staticmethod
+    def _ah_inside(w, px, py, margin=0):
+        try:
+            if w is None or not w.winfo_manager() or not w.winfo_ismapped():
+                return False
+            x, y = w.winfo_rootx(), w.winfo_rooty()
+            return (x - margin <= px < x + w.winfo_width() + margin
+                    and y - margin <= py < y + w.winfo_height() + margin)
+        except Exception:
+            return False
+
+    def _ah_typing_in(self, w):
+        """Đang gõ vào 1 ô nhập trong khung w -> không ẩn khung."""
+        try:
+            f = self.root.focus_get()
+            return (f is not None and isinstance(f, (tk.Entry, ttk.Entry, tk.Spinbox))
+                    and str(f).startswith(str(w) + "."))
+        except Exception:
+            return False
+
+    def _auto_hide_tick(self):
+        self._ah_job = None
+        try:
+            var = getattr(self, "auto_hide_panels_var", None)
+            if var is None or not bool(var.get()):
+                self._ah_show_all()
+                return  # tắt: không lặp nữa (bật lại ô thì chạy lại)
+            area = self.right_paned.master
+            px, py = self.root.winfo_pointerxy()
+            ax, ay = area.winfo_rootx(), area.winfo_rooty()
+            aw, ah = area.winfo_width(), area.winfo_height()
+            in_x = ax <= px < ax + aw
+            edge = self.AUTO_HIDE_EDGE_PX
+            now = time.time()
+            drag = bool(self.__dict__.get("_ah_drag"))
+            # Phía trên: khung tín hiệu
+            sb = self._ah_sig_box()
+            if sb is not None:
+                if sb.winfo_manager():
+                    keep = drag or self._ah_inside(sb, px, py, 6) or self._ah_typing_in(sb)
+                    if keep:
+                        self._ah_top_last = now
+                    elif now - self.__dict__.get("_ah_top_last", 0) >= self.AUTO_HIDE_DELAY_S:
+                        sb.pack_forget()
+                elif in_x and ay <= py < ay + edge:
+                    self._ah_top_last = now
+                    self._ah_show_top()
+            # Phía dưới: bảng tab
+            nb = self.bottom_notebook
+            if nb.winfo_manager():
+                keep = drag or self._ah_inside(nb, px, py, 10) or self._ah_typing_in(nb)
+                if keep:
+                    self._ah_bot_last = now
+                elif now - self.__dict__.get("_ah_bot_last", 0) >= self.AUTO_HIDE_DELAY_S:
+                    self.right_paned.forget(nb)
+            elif in_x and ay + ah - edge <= py < ay + ah:
+                self._ah_bot_last = now
+                self._ah_show_bottom()
+        except Exception:
+            pass
+        try:
+            self._ah_job = self.root.after(self.AUTO_HIDE_POLL_MS, self._auto_hide_tick)
+        except Exception:
+            self._ah_job = None
 
     def _on_paned_double_click(self, event):
         """Bắt sự kiện nhấp đúp vào thanh phân cách để mở rộng / thu gọn nhanh."""
@@ -7017,7 +7150,7 @@ class KronosDesktopApp:
     MACHINE_LOCAL_KEYS = ("magic_number", "mt5_path", "ai_threads", "paper_trade",
                           "telegram_enabled", "telegram_bot_token", "telegram_chat_id", "telegram_admin_ids", "telegram_notify_open", "telegram_notify_close")
     # Trạng thái riêng từng máy (tab đang mở, chiều cao bảng dưới, bot đang chạy tự động để bật lại sau cập nhật): cũng không chép
-    MACHINE_LOCAL_STATE_KEYS = ("last_active_tab", "bottom_panel_height", "auto_running_profiles")
+    MACHINE_LOCAL_STATE_KEYS = ("last_active_tab", "bottom_panel_height", "auto_running_profiles", "auto_hide_panels")
     # Cấu hình mặc định do người dùng đặt (nút "Lưu cấu hình mặc định"): file riêng, KHÔNG gồm khóa riêng máy và token
     USER_DEFAULTS_FILE_NAME = "user_defaults.json"
     USER_DEFAULTS_EXCLUDED = frozenset(MACHINE_LOCAL_KEYS) | {"hf_token"}
@@ -7217,6 +7350,8 @@ class KronosDesktopApp:
             payload["hf_space"] = space_val
             payload["last_active_tab"] = self.active_profile_key
             payload["bottom_panel_height"] = int(getattr(self, "_saved_bottom_panel_h", self.BOTTOM_PANEL_DEFAULT_H))
+            if hasattr(self, "auto_hide_panels_var"):
+                payload["auto_hide_panels"] = bool(self.auto_hide_panels_var.get())
             payload["auto_running_profiles"] = [
                 pk for pk in ("XAUUSD", "BTCUSD")
                 if self.profile_ctx.get(pk, {}).get("auto_loop_running", False)
@@ -7385,6 +7520,12 @@ class KronosDesktopApp:
             if hasattr(self, "bottom_notebook"):
                 try:
                     self.bottom_notebook.select(self.pos_tab_by_pk.get(last_tab, 0))
+                except Exception:
+                    pass
+
+            if isinstance(data, dict) and "auto_hide_panels" in data and hasattr(self, "auto_hide_panels_var"):
+                try:
+                    self.auto_hide_panels_var.set(bool(data["auto_hide_panels"]))
                 except Exception:
                     pass
 
