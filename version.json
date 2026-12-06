@@ -1,6 +1,6 @@
 {
-  "version": "1.3.87",
+  "version": "1.3.88",
   "name": "Trading AI PRO by Kha Tran Design",
   "release_date": "2026-12-06",
-  "description": "Phiên bản v1.3.87:\n- Sửa lỗi Lệnh tay (Vàng, BTC, Dầu): lệnh được bot tự đặt SL (ô 'SL tự đặt nếu chưa có') trước đây KHÔNG BAO GIỜ được trượt SL theo bậc lãi USD. Nay trượt đúng: lãi đủ 1 bậc thì SL về Entry + BE+, mỗi bậc sau khóa thêm lãi.\n- Lệnh bạn đã tự xóa SL bot đặt thì bot vẫn để yên, không đặt lại."
+  "description": "Phiên bản v1.3.88:\n- Bỏ kiểu rê chuột tự ẩn/hiện của v1.3.86.\n- Thay bằng ô tick 'Hiện khung tín hiệu + bảng dưới' ở đầu menu trái (dưới nút Kết nối MT5): có tick = hiện như bình thường, bỏ tick = ẩn khung tín hiệu và bảng tab phía dưới để biểu đồ rộng.\n- App nhớ lựa chọn cho lần mở sau. Chỉ đổi giao diện, không đổi cách bot vào lệnh."
 }

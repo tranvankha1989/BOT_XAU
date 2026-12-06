@@ -1,4 +1,4 @@
-"""Tự ẩn khung tín hiệu + bảng dưới khi không rê chuột (06/12/2026, chỉ giao diện)."""
+"""Ô tick hiện / ẩn khung tín hiệu + bảng dưới (06/12/2026, chỉ giao diện)."""
 import os
 import sys
 import unittest
@@ -34,14 +34,10 @@ class TestAutoHidePanels(unittest.TestCase):
         app.right_paned.add(app.bottom_notebook, minsize=120, stretch="always")
         app._saved_bottom_panel_h = 200
         app.BOTTOM_PANEL_DEFAULT_H = 200
-        app.auto_hide_panels_var = tk.BooleanVar(value=True)
+        app.show_panels_var = tk.BooleanVar(value=True)
         self.app = app
         self.right = right
         self.root.update()
-        self.clock = [1000.0]
-        p = mock.patch.object(bot.time, "time", side_effect=lambda: self.clock[0])
-        p.start()
-        self.addCleanup(p.stop)
 
     def tearDown(self):
         try:
@@ -51,51 +47,18 @@ class TestAutoHidePanels(unittest.TestCase):
         except Exception:
             pass
 
-    def _tick_at(self, px, py):
-        with mock.patch.object(self.root, "winfo_pointerxy", return_value=(px, py)):
-            self.app._auto_hide_tick()
-        self.root.update()
-
-    def _mid(self):
-        return self.right.winfo_rootx() + 400, self.right.winfo_rooty() + 250
-
-    def test_an_sau_tre_roi_hien_khi_cham_mep(self):
+    def test_bo_tick_thi_an_tick_thi_hien(self):
         app = self.app
-        x, y = self._mid()
-        self._tick_at(x, y)               # chuột ở giữa biểu đồ: chưa ẩn ngay (đếm từ lần đầu)
-        self.clock[0] += 1.5
-        self._tick_at(x, y)
+        app.show_panels_var.set(False)
+        app._apply_panels_visibility()
+        self.root.update()
         self.assertFalse(app.live_sig_box.winfo_manager())
         self.assertFalse(app.bottom_notebook.winfo_manager())
-        # Chạm mép trên -> hiện khung tín hiệu, bảng dưới vẫn ẩn
-        self._tick_at(x, self.right.winfo_rooty() + 2)
-        self.assertTrue(app.live_sig_box.winfo_manager())
-        self.assertFalse(app.bottom_notebook.winfo_manager())
-        # Chạm mép dưới -> hiện bảng dưới
-        self._tick_at(x, self.right.winfo_rooty() + self.right.winfo_height() - 2)
-        self.assertTrue(app.bottom_notebook.winfo_manager())
-
-    def test_chuot_trong_khung_thi_khong_an(self):
-        app = self.app
-        sb = app.live_sig_box
-        px, py = sb.winfo_rootx() + 20, sb.winfo_rooty() + 20
-        for _ in range(5):
-            self.clock[0] += 1.0
-            self._tick_at(px, py)
-        self.assertTrue(sb.winfo_manager())
-
-    def test_tat_o_thi_hien_lai_du(self):
-        app = self.app
-        x, y = self._mid()
-        self._tick_at(x, y)
-        self.clock[0] += 2
-        self._tick_at(x, y)
-        self.assertFalse(app.bottom_notebook.winfo_manager())
-        app.auto_hide_panels_var.set(False)
-        self._tick_at(x, y)
+        app.show_panels_var.set(True)
+        app._apply_panels_visibility()
+        self.root.update()
         self.assertTrue(app.live_sig_box.winfo_manager())
         self.assertTrue(app.bottom_notebook.winfo_manager())
-        self.assertIsNone(app.__dict__.get("_ah_job"))  # tắt thì không lặp nữa
 
     def test_man_hinh_backtest_khong_dung_khung_tin_hieu(self):
         app = self.app
@@ -103,7 +66,16 @@ class TestAutoHidePanels(unittest.TestCase):
         app.bt_ws_frame = tk.Frame(app.chart_holder)
         app.bt_ws_frame.pack()
         self.root.update()
-        self._tick_at(self.right.winfo_rootx() + 50, self.right.winfo_rooty() + 2)
+        app._apply_panels_visibility()
+        self.assertFalse(app.live_sig_box.winfo_manager())
+
+    def test_roi_backtest_khi_bo_tick_khong_hien_lai(self):
+        app = self.app
+        app.show_panels_var.set(False)
+        app._apply_panels_visibility()
+        app.live_chart_frame = tk.Frame(app.chart_holder)
+        app.bt_ws_frame = None
+        app._bt_set_workspace_visible(False)
         self.assertFalse(app.live_sig_box.winfo_manager())
 
 
