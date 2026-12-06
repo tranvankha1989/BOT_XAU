@@ -1,6 +1,6 @@
 {
-  "version": "1.3.85",
+  "version": "1.3.86",
   "name": "Trading AI PRO by Kha Tran Design",
   "release_date": "2026-12-06",
-  "description": "Phiên bản v1.3.85:\n- Mục 6 Lệnh tay dễ nhìn hơn: mỗi mã (VÀNG, BTC, DẦU) nằm trong 1 khung riêng có thanh tiêu đề màu riêng, ô Bật và chữ ĐANG BẬT / ĐANG TẮT ngay trên thanh tiêu đề.\n- Hai ô tùy chọn (gánh SL, chỉ quản lý lệnh chưa có SL/TP) tách bằng đường kẻ, chữ thường cho khỏi lẫn với ô Bật.\n- Ô 'Báo Telegram lệnh tay' chuyển vào khung CÀI ĐẶT CHUNG (cả 3 mã).\n- Chỉ đổi giao diện, không đổi cách bot quản lý lệnh."
+  "description": "Phiên bản v1.3.86:\n- Thêm ô tick 'Tự ẩn khung tín hiệu + bảng dưới (chart rộng)' ở đầu menu trái (dưới nút Kết nối MT5).\n- Bật ô: khung tín hiệu phía trên và bảng tab phía dưới tự ẩn khi không rê chuột vào, biểu đồ giãn ra rộng như TradingView.\n- Muốn xem lại: đưa chuột sát mép trên (khung tín hiệu) hoặc mép dưới (bảng tab) của vùng biểu đồ; rời chuột khoảng 1 giây thì ẩn lại.\n- Đang gõ ô nhập trong bảng thì không ẩn. Bỏ tích là hiện lại như cũ. Chỉ đổi giao diện, không đổi cách bot vào lệnh."
 }
