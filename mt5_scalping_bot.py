@@ -13472,7 +13472,9 @@ class KronosDesktopApp:
             # bậc k >= 2 SL khóa (k - 1) x trail_usd USD; chỉ nhích theo chiều có lãi, không lùi; tính theo giá (không tính phí/swap)
             tr_target = None
             step_d = (trail_usd / (vol * usd_per_price_lot)) if (trail_usd > 0 and vol > 0 and usd_per_price_lot > 0) else 0.0
-            if act and step_d > 0 and move >= step_d and p.ticket not in sl_done:
+            # Lệnh bot tự đặt SL (ô SL tự đặt) vẫn trượt; chỉ bỏ qua lệnh người dùng đã XÓA SL bot đặt (sửa 06/12/2026:
+            # trước đây mọi lệnh bot tự đặt SL đều bị loại -> không bao giờ trượt)
+            if act and step_d > 0 and move >= step_d and not (sl <= 0 and p.ticket in sl_done):
                 k_step = int(move / step_d + 1e-9)
                 lock_d = max(be_plus, (k_step - 1) * step_d)
                 cand = round((p.price_open + lock_d) if is_buy else (p.price_open - lock_d), digits)

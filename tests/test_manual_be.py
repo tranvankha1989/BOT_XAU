@@ -739,6 +739,21 @@ class TestManualTrailUsd(unittest.TestCase):
         self._run(None, app=app)
         self.assertEqual(_sent(app), [])
 
+    def test_lenh_bot_tu_dat_sl_van_truot(self):
+        """Lỗi 06/12: lệnh bot tự đặt SL (ô SL tự đặt) không bao giờ trượt SL."""
+        holder = [_pos(1, price_current=3801.0, sl=0.0, tp=0.0)]
+        app = _app()
+        app._positions_get_checked = mock.Mock(side_effect=lambda symbol: list(holder))
+        step = lambda: app._manual_be_step("XAUUSDm", 100.0, 0.2, act=True, sl_usd=5.0, trig_price=True, trail_usd=2.0)
+        step()  # đặt SL 5 USD
+        holder[0] = _pos(1, price_current=3807.0, sl=3795.0, tp=0.0)  # sàn đã nhận SL, lãi 7 USD
+        rows = step()
+        self.assertIn("bậc 3", rows[0]["status"])
+        # người dùng xóa SL bot đặt -> không đặt lại, không trượt
+        holder[0] = _pos(1, price_current=3809.0, sl=0.0, tp=0.0)
+        rows = step()
+        self.assertIn("bỏ SL", rows[0]["status"])
+
     def test_lenh_khong_sl_van_khoa_lai(self):
         app, _ = self._run(_pos(1, price_current=3805.0, sl=0.0))
         self.assertEqual(_sent(app), [(1, 3802.0, 3810.0)])
