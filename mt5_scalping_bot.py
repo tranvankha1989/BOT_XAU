@@ -1280,6 +1280,7 @@ class KronosDesktopApp:
         self._load_initial_r_cache()  # A11: nạp lại 1R của các lệnh còn mở sau khi khởi động lại
         self._ai_selfcheck_persist = True  # Chỉ app thật lưu điểm tự chấm AI ra file (bộ phát lại/backtest không có cờ này)
         self._cm_protect_path = os.path.join(SETTINGS_DIR, "protected_tickets.json")  # lệnh GIỮ (/giu), chỉ app thật lưu file
+        self._pa_path = os.path.join(SETTINGS_DIR, "price_alerts.json")  # cảnh báo giá Telegram (cb), chỉ app thật lưu file
         self.pending_be_exit_tickets = set()  # Lưu các ticket đang âm bị AI báo đảo chiều -> chờ hồi về Entry thoát
         self.pending_pullback_order = None  # Lưu tín hiệu chờ giá hồi về <= SL tối đa (1 giá = 10 pip) mới vào lệnh
         self.daily_limit_locked_date = None  # Ngày (YYYY-MM-DD) đã chạm mục tiêu Lãi/Lỗ ngày -> Dừng giao dịch hết ngày
@@ -8549,7 +8550,9 @@ class KronosDesktopApp:
         is_protect = is_protect or is_bare_id
         # 'set sl10 / set be3 / set tp5': cài quản lý lệnh tay Vàng (người dùng yêu cầu 04/12/2026)
         is_mm_set = bool(re.match(r"^/?set(\s|$|sl|be|tp)", norm_txt))
-        if (norm_txt in control_cmds or is_protect or is_mm_set) and not self._tg_can_control(chat_id, from_id):
+        # 'cb xau 4000' / 'cb xau off' / 'cb': cảnh báo giá (người dùng yêu cầu 06/12/2026)
+        is_pa = bool(re.match(r"^/?cb(\s|$)", norm_txt))
+        if (norm_txt in control_cmds or is_protect or is_mm_set or is_pa) and not self._tg_can_control(chat_id, from_id):
             self._telegram_api_call(token, "sendMessage", {"chat_id": chat_id, "text": self._tg_deny_control_text(chat_id)})
             return
 
@@ -8635,11 +8638,14 @@ class KronosDesktopApp:
         elif is_mm_set:
             self._telegram_api_call(token, "sendMessage", {"chat_id": chat_id, "text": self._mm_set_command(norm_txt)})
 
+        elif is_pa:
+            self._telegram_api_call(token, "sendMessage", {"chat_id": chat_id, "text": self._pa_command(norm_txt.lstrip("/"))})
+
         elif not in_group:
             # Tin nhắn thường (không phải đúng một lệnh): KHÔNG kích hoạt gì, chỉ gợi ý lệnh hợp lệ (trong nhóm thì im lặng, tránh spam)
             self._telegram_api_call(token, "sendMessage", {
                 "chat_id": chat_id,
-                "text": "ℹ️ Lệnh hợp lệ (gõ đúng nguyên lệnh): /menu, /stats (hoặc 'thống kê'), /ai (hoặc 'phân tích'), /pause (hoặc 'tạm dừng'), /resume (hoặc 'bật bot', 'chạy'), /copy_on, /copy_off, /copy, /copy_cancel (copy kèo), /giu <số lệnh> (bot không đụng lệnh đó), /bo_giu <số lệnh>, set sl10 / set be3 / set tp5 / set on / set off (lệnh tay Vàng; BTC / Dầu: set btc ... / set dau ...; gõ 'set' để xem).",
+                "text": "ℹ️ Lệnh hợp lệ (gõ đúng nguyên lệnh): /menu, /stats (hoặc 'thống kê'), /ai (hoặc 'phân tích'), /pause (hoặc 'tạm dừng'), /resume (hoặc 'bật bot', 'chạy'), /copy_on, /copy_off, /copy, /copy_cancel (copy kèo), /giu <số lệnh> (bot không đụng lệnh đó), /bo_giu <số lệnh>, set sl10 / set be3 / set tp5 / set on / set off (lệnh tay Vàng; BTC / Dầu: set btc ... / set dau ...; gõ 'set' để xem), cb xau 4000 / cb xau off / cb (cảnh báo giá xau, btc, usoil).",
             })
         elif in_group:
             self._tg_diag("ignore_group", f"Tin trong nhóm không phải lệnh hợp lệ nên bot im lặng: '{text[:30]}' (gõ đúng nguyên lệnh: /menu /stats /ai /pause /resume).", 60.0)
@@ -10521,6 +10527,8 @@ class KronosDesktopApp:
                 self._manual_mgr_tick()
                 # Copy kèo Telegram (tab COPY KÈO): dời SL về Entry cho lệnh copy, chạy cả khi bot đang dừng
                 self._sigcopy_tick()
+                # Cảnh báo giá Telegram (lệnh 'cb', 06/12/2026): chạy cả khi bot đang dừng
+                self._pa_tick()
 
                 # Đang xem màn hình Backtest (biểu đồ live bị ẩn): không vẽ biểu đồ live để luồng giao diện rảnh cho biểu đồ Backtest.
                 # Chỉ là vẽ; quản lý lệnh live ở trên vẫn chạy mỗi giây. Quay lại tab live -> _on_tab_changed vẽ lại ngay.
@@ -12687,6 +12695,179 @@ class KronosDesktopApp:
         except Exception:
             return False
 
+    # ===== Cảnh báo giá Telegram (người dùng yêu cầu 06/12/2026) =====
+    PA_SYMBOLS = {"xau": "XAUUSD", "vàng": "XAUUSD", "vang": "XAUUSD", "gold": "XAUUSD", "btc": "BTCUSD",
+                  "usoil": "USOIL", "oil": "USOIL", "dầu": "USOIL", "dau": "USOIL"}
+    PA_MAX = 50
+
+    def _pa_alerts(self) -> list:
+        """Danh sách cảnh báo giá: dict {pk, price, dir ('up' = báo khi giá LÊN tới, 'down' = XUỐNG tới, None = chưa biết)}.
+        Nạp từ file lần đầu (app thật, _pa_path). Sửa danh sách phải giữ _pa_lock (luồng nghe Telegram + luồng giao diện)."""
+        lst = self.__dict__.get("_pa_list")
+        if lst is None:
+            lst = []
+            path = self.__dict__.get("_pa_path")
+            if path and os.path.exists(path):
+                try:
+                    with open(path, "r", encoding="utf-8") as f:
+                        for a in (json.load(f) or []):
+                            if a.get("pk") in self.MANUAL_MGR_NAMES and float(a.get("price", 0)) > 0:
+                                lst.append({"pk": a["pk"], "price": float(a["price"]),
+                                            "dir": a.get("dir") if a.get("dir") in ("up", "down") else None})
+                except Exception:
+                    lst = []
+            self.__dict__["_pa_list"] = lst
+        return lst
+
+    def _pa_lock(self):
+        lk = self.__dict__.get("_pa_lock_obj")
+        if lk is None:
+            lk = self.__dict__.setdefault("_pa_lock_obj", threading.Lock())
+        return lk
+
+    def _pa_save(self):
+        path = self.__dict__.get("_pa_path")
+        if not path:
+            return
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(list(self._pa_alerts()), f)
+        except Exception as e:
+            self._write_file_log(f"[CẢNH BÁO GIÁ] Không lưu được danh sách cảnh báo: {e}", is_error=True)
+
+    def _pa_bid(self, pk: str):
+        """(mã MT5, giá bid, số lẻ) của 1 mã; giá None nếu chưa đọc được. Mã lấy bản chụp _pa_sym_snap (luồng nào cũng gọi được)."""
+        sym = (self.__dict__.get("_pa_sym_snap") or {}).get(pk) or ""
+        if not sym:
+            return sym, None, 2
+        try:
+            with self._mt5_lock:
+                tk_ = mt5.symbol_info_tick(sym)
+                info = mt5.symbol_info(sym)
+            bid = float(getattr(tk_, "bid", 0.0) or 0.0) if tk_ else 0.0
+            return sym, (bid if bid > 0 else None), int(getattr(info, "digits", 2) or 2) if info else 2
+        except Exception:
+            return sym, None, 2
+
+    def _pa_command(self, norm_txt: str) -> str:
+        """Lệnh Telegram 'cb': 'cb xau 4000' đặt cảnh báo (nhiều giá: 'cb xau 4000 4050'), 'cb xau off' xóa hết cảnh báo
+        của mã đó, 'cb off' xóa tất cả, 'cb' / 'cb xau' xem danh sách. Mã: xau / btc / usoil. Luồng nghe Telegram."""
+        usage = ("Cú pháp: cb xau 4000 (giá Vàng chạm 4000 thì báo), cb xau 4000 4050 (nhiều mức), cb xau off (xóa hết "
+                 "cảnh báo Vàng), cb off (xóa tất cả), cb (xem danh sách). Mã: xau, btc, usoil.")
+        toks = norm_txt.strip().split()[1:]
+        names = self.MANUAL_MGR_NAMES
+        alerts = self._pa_alerts()
+
+        def _list(pk=None):
+            items = [a for a in alerts if pk is None or a["pk"] == pk]
+            if not items:
+                return "Chưa có cảnh báo giá nào" + (f" cho {names.get(pk, pk)}." if pk else ".")
+            lines = ["Cảnh báo giá đang chờ:"]
+            for k in names:
+                ps = [a for a in items if a["pk"] == k]
+                if ps:
+                    lines.append(f"- {names[k]}: " + ", ".join(
+                        f"{a['price']:g} ({'lên' if a['dir'] == 'up' else 'xuống' if a['dir'] == 'down' else 'chạm'})"
+                        for a in sorted(ps, key=lambda x: x["price"])))
+            return "\n".join(lines)
+
+        if not toks:
+            return _list() + "\n" + usage
+        if toks == ["off"]:
+            with self._pa_lock():
+                n = len(alerts)
+                alerts.clear()
+                self._pa_save()
+            self.log(f"[Cảnh báo giá] Xóa tất cả {n} cảnh báo (Telegram)")
+            return f"Đã xóa tất cả {n} cảnh báo giá."
+        pk = self.PA_SYMBOLS.get(toks[0])
+        if not pk:
+            return f"Không hiểu mã '{toks[0]}'.\n{usage}"
+        name = names.get(pk, pk)
+        args = toks[1:]
+        if not args:
+            return _list(pk)
+        if args == ["off"]:
+            with self._pa_lock():
+                n = sum(1 for a in alerts if a["pk"] == pk)
+                alerts[:] = [a for a in alerts if a["pk"] != pk]
+                self._pa_save()
+            self.log(f"[Cảnh báo giá] Xóa {n} cảnh báo {name} (Telegram)")
+            return f"Đã xóa {n} cảnh báo giá {name}."
+        prices = []
+        for t in args:
+            try:
+                x = float(t.replace(",", "."))
+                if not x > 0:
+                    raise ValueError
+                prices.append(x)
+            except ValueError:
+                return f"Giá '{t}' không hợp lệ.\n{usage}"
+        sym, bid, dg = self._pa_bid(pk)
+        added, lines = 0, []
+        with self._pa_lock():
+            for x in prices:
+                if any(a["pk"] == pk and abs(a["price"] - x) < 1e-9 for a in alerts):
+                    lines.append(f"- {x:g}: đã có, bỏ qua")
+                    continue
+                if len(alerts) >= self.PA_MAX:
+                    lines.append(f"- {x:g}: đã đủ {self.PA_MAX} cảnh báo, xóa bớt rồi đặt lại")
+                    continue
+                d = None if bid is None else ("up" if bid < x else "down")
+                alerts.append({"pk": pk, "price": x, "dir": d})
+                added += 1
+                lines.append(f"- {x:g}: báo khi giá " + ("LÊN tới" if d == "up" else "XUỐNG tới" if d == "down" else "chạm"))
+            self._pa_save()
+        if added:
+            self.log(f"[Cảnh báo giá] Đặt {added} cảnh báo {name}: " + ", ".join(f"{x:g}" for x in prices))
+        head = f"Cảnh báo giá {name}" + (f" ({sym}, giá hiện {bid:.{dg}f})" if bid is not None else "") + ":"
+        return head + "\n" + "\n".join(lines)
+
+    def _pa_tick(self):
+        """Mỗi giây từ _realtime_tick_loop: giá (bid) chạm mức cảnh báo thì báo Telegram + nhật ký rồi xóa cảnh báo đó."""
+        try:
+            alerts = self.__dict__.get("_pa_list")
+            if alerts is None and self.__dict__.get("_pa_path"):
+                alerts = self._pa_alerts()
+            if not alerts:
+                return
+            with self._pa_lock():
+                items = list(alerts)
+            fired = []
+            for pk in {a["pk"] for a in items}:
+                sym, bid, dg = self._pa_bid(pk)
+                if bid is None:
+                    continue
+                for a in items:
+                    if a["pk"] != pk:
+                        continue
+                    if a["dir"] is None:
+                        a["dir"] = "up" if bid < a["price"] else "down"
+                    if (a["dir"] == "up" and bid >= a["price"]) or (a["dir"] == "down" and bid <= a["price"]):
+                        fired.append((a, sym, bid, dg))
+            if not fired:
+                return
+            with self._pa_lock():
+                for a, *_ in fired:
+                    if a in alerts:
+                        alerts.remove(a)
+                self._pa_save()
+            for a, sym, bid, dg in fired:
+                name = self.MANUAL_MGR_NAMES.get(a["pk"], a["pk"])
+                left = sum(1 for x in alerts if x["pk"] == a["pk"])
+                text = (f"CẢNH BÁO GIÁ {name} ({sym})\n- Giá đã {'lên' if a['dir'] == 'up' else 'xuống'} tới {a['price']:g} "
+                        f"(hiện {bid:.{dg}f})\n- Còn {left} cảnh báo {name}")
+                self.log("[Cảnh báo giá] " + " | ".join(text.splitlines()))
+                q = getattr(self, "_telegram_queue", None)
+                if q is not None and self.__dict__.get("_cm_tg_on"):
+                    q.put((text, None))
+        except Exception as e:
+            now_m = time.monotonic()
+            if now_m - self.__dict__.get("_pa_err_ts", -1e9) >= 60.0:
+                self.__dict__["_pa_err_ts"] = now_m
+                self._write_file_log(f"[CẢNH BÁO GIÁ] Lỗi kiểm tra cảnh báo: {e}", is_error=True)
+
     def _cm_protected(self) -> set:
         """Ticket lệnh / lệnh chờ copy kèo + lệnh tay mà người dùng báo GIỮ (/giu <ticket>, người dùng yêu cầu 02/12/2026):
         bot KHÔNG đóng, không chốt 50%, không hủy, không dời SL/TP. Lưu file khi là app thật (_cm_protect_path)."""
@@ -13001,6 +13182,7 @@ class KronosDesktopApp:
                 self.__dict__.setdefault("_mm_cfg_snap", {})[pk] = (enabled, trig, be_plus, sl_usd, tp_usd)
                 name = self.MANUAL_MGR_NAMES.get(pk, pk)
                 symbol = self._manual_mgr_symbol(pk)
+                self.__dict__.setdefault("_pa_sym_snap", {})[pk] = symbol  # cho lệnh Telegram 'cb' (luồng nghe)
                 any_on = any_on or enabled
                 parts.append(f"{name} {symbol or '---'}: " + (
                     f"BẬT, lãi {self._mm_trig_text(pk, trig)} dời SL về Entry+{be_plus:g}"
