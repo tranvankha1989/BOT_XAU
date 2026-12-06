@@ -373,6 +373,11 @@ PARAM_HELP_GUIDE = {
         "what_is_it": "Bảo vệ phần lãi của lệnh tay theo bậc USD. VD đặt 2: lãi 2 USD -> SL về Entry + BE+; lãi 4 USD -> SL khóa 2 USD; lãi 6 USD -> khóa 4 USD... SL luôn đi sau phần lãi khoảng 1 bậc, chỉ nhích theo chiều có lãi, không lùi. Bot tự đổi USD ra khoảng giá theo lot từng lệnh (tính theo giá, không tính phí/swap). Bạn tự kéo SL cao hơn thì bot không kéo xuống. Lệnh GIỮ (/giu) và lệnh bạn đã bỏ SL bot đặt thì bot không đụng.",
         "how_to_set": "- 0 = TẮT (Mặc định).\n- Nên đặt khoảng nửa số USD của ô Chốt lời; bậc quá nhỏ so với dao động của mã thì dễ bị quét sớm.\n- Telegram: 'set tr2' (Vàng), 'set btc tr2', 'set dau tr2'; 'tr0' = tắt."
     },
+    "manual_cover": {
+        "title": "Lệnh lãi gánh SL lệnh vào sau",
+        "what_is_it": "Khi đang có lệnh tay lãi mà bạn vào thêm lệnh cùng chiều, bot kéo SL của lệnh đang lãi nhiều nhất lên chỗ khóa được số lãi bằng số USD các lệnh vào sau sẽ lỗ nếu chạm SL của chúng (cộng thêm BE+). Giá quay đầu thì lệnh lãi bù đúng lệnh lỗ, cả nhóm hòa vốn.\n- Mỗi lệnh vẫn tự dời BE / trượt SL / chốt lời như cũ; lệnh lãi lấy mức SL cao hơn giữa trượt SL và gánh. SL lệnh vào sau giữ nguyên.\n- Lãi chưa đủ để gánh thì bot chờ, không kéo nửa chừng.\n- Lệnh vào sau phải có SL (hoặc ô SL tự đặt > 0). Chỉ tính lệnh cùng chiều; lệnh GIỮ (/giu) không tính. Chỉ ghi nhật ký, không báo Telegram.",
+        "how_to_set": "- TẮT (Mặc định).\n- Telegram: 'set gop on' / 'set gop off' (Vàng), 'set btc gop on', 'set dau gop on'."
+    },
     "manual_be_plus": {
         "title": "Giá BE+ cho lệnh tay (Giá)",
         "what_is_it": "Khoảng giá cộng thêm vào Entry khi dời SL lệnh tay (BUY: Entry + giá này, SELL: Entry - giá này) để lệnh chạm SL vẫn có lãi nhỏ bù phí. Riêng cho lệnh tay, không dùng chung ô 'Giá lãi nhỏ cộng vào Entry khi BE+' của bot.",
@@ -1474,6 +1479,7 @@ class KronosDesktopApp:
             pk: {"enabled": tk.BooleanVar(value=False), "trigger_r": tk.StringVar(value=d["trigger_r"]),
                  "be_plus": tk.StringVar(value=d["be_plus"]), "sl_usd": tk.StringVar(value=d["sl_usd"]),
                  "tp_usd": tk.StringVar(value=d["tp_usd"]), "trail_usd": tk.StringVar(value=d.get("trail_usd", "0")),
+                 "cover": tk.BooleanVar(value=False),
                  **({"symbol": tk.StringVar(value=d["symbol"])} if "symbol" in d else {})}
             for pk, d in self.MANUAL_MGR_DEFAULTS.items()
         }
@@ -8650,7 +8656,7 @@ class KronosDesktopApp:
             # Tin nhắn thường (không phải đúng một lệnh): KHÔNG kích hoạt gì, chỉ gợi ý lệnh hợp lệ (trong nhóm thì im lặng, tránh spam)
             self._telegram_api_call(token, "sendMessage", {
                 "chat_id": chat_id,
-                "text": "ℹ️ Lệnh hợp lệ (gõ đúng nguyên lệnh): /menu, /stats (hoặc 'thống kê'), /ai (hoặc 'phân tích'), /pause (hoặc 'tạm dừng'), /resume (hoặc 'bật bot', 'chạy'), /copy_on, /copy_off, /copy, /copy_cancel (copy kèo), /giu <số lệnh> (bot không đụng lệnh đó), /bo_giu <số lệnh>, set sl10 / set be3 / set tp5 / set tr2 / set on / set off (lệnh tay Vàng; BTC / Dầu: set btc ... / set dau ...; gõ 'set' để xem), cb xau 4000 / cb xau off / cb (cảnh báo giá xau, btc, usoil).",
+                "text": "ℹ️ Lệnh hợp lệ (gõ đúng nguyên lệnh): /menu, /stats (hoặc 'thống kê'), /ai (hoặc 'phân tích'), /pause (hoặc 'tạm dừng'), /resume (hoặc 'bật bot', 'chạy'), /copy_on, /copy_off, /copy, /copy_cancel (copy kèo), /giu <số lệnh> (bot không đụng lệnh đó), /bo_giu <số lệnh>, set sl10 / set be3 / set tp5 / set tr2 / set gop on / set on / set off (lệnh tay Vàng; BTC / Dầu: set btc ... / set dau ...; gõ 'set' để xem), cb xau 4000 / cb xau off / cb (cảnh báo giá xau, btc, usoil).",
             })
         elif in_group:
             self._tg_diag("ignore_group", f"Tin trong nhóm không phải lệnh hợp lệ nên bot im lặng: '{text[:30]}' (gõ đúng nguyên lệnh: /menu /stats /ai /pause /resume).", 60.0)
@@ -12502,11 +12508,11 @@ class KronosDesktopApp:
         # Vàng (người dùng yêu cầu 04/12/2026; BTC + Dầu 06/12): mức kích hoạt dời BE tính theo GIÁ (lãi 3 giá thì dời), lưu khóa "be_price";
         # ô "trigger_r" cũ (đơn vị R) không chuyển sang (khác đơn vị)
         "XAUUSD": {"enabled": False, "trigger_r": "3", "be_plus": "0.2", "sl_usd": "0", "tp_usd": "0", "trig_unit": "price",
-                   "trail_usd": "0"},
+                   "trail_usd": "0", "cover": False},
         "BTCUSD": {"enabled": False, "trigger_r": "100", "be_plus": "5.0", "sl_usd": "0", "tp_usd": "0", "trig_unit": "price",
-                   "trail_usd": "0"},
+                   "trail_usd": "0", "cover": False},
         # Dầu (người dùng yêu cầu 02/12/2026): chỉ quản lý lệnh tay, không có bot AI; mã gõ ở ô "symbol" (không có tab hồ sơ)
-        "USOIL": {"enabled": False, "trigger_r": "0.1", "be_plus": "0.02", "sl_usd": "0", "tp_usd": "0", "symbol": "USOILm", "trail_usd": "0",
+        "USOIL": {"enabled": False, "trigger_r": "0.1", "be_plus": "0.02", "sl_usd": "0", "tp_usd": "0", "symbol": "USOILm", "trail_usd": "0", "cover": False,
                   "trig_unit": "price"},
     }
     # 30/11: SL tự đặt đổi từ số giá ("auto_sl", v1.3.56) sang số USD ("sl_usd"); khóa cũ không chuyển (khác đơn vị).
@@ -12537,7 +12543,7 @@ class KronosDesktopApp:
         sym_re = r"(?<![a-zà-ỹ])(" + "|".join(self.MM_SET_SYMBOLS) + r")(?![a-zà-ỹ])"
         syms = {self.MM_SET_SYMBOLS[s] for s in re.findall(sym_re, rest)}
         usage = ("Cú pháp: set sl10 (SL tự đặt 10 USD), set be3 (dời BE khi lãi 3 giá), set tp5 (chốt lời 5 USD), "
-                 "set tr2 (trượt SL mỗi 2 USD lãi), gộp được: set sl10 be3 tp5 tr2. Số 0 ở sl/tp/tr = tắt. Bật/tắt: set on / set off. "
+                 "set tr2 (trượt SL mỗi 2 USD lãi), gộp được: set sl10 be3 tp5 tr2. Số 0 ở sl/tp/tr = tắt. Gánh SL lệnh vào sau: set gop on / set gop off. Bật/tắt: set on / set off. "
                  "Mặc định là Vàng; BTC / Dầu thêm chữ btc / dau, vd: set btc sl10, set dau on be0.5.")
         if len(syms) > 1:
             return f"Mỗi lần chỉ cài 1 mã.\n{usage}"
@@ -12548,13 +12554,17 @@ class KronosDesktopApp:
         rest = re.sub(sym_re, "", rest).strip()
         name = self.MANUAL_MGR_NAMES.get(pk, pk)
         cmd = "set " + {"BTCUSD": "btc ", "USOIL": "dau "}.get(pk, "")
+        # 'set gop on' / 'set gop off' (06/12/2026): bật/tắt lệnh lãi gánh SL lệnh vào sau (lấy ra trước 'on'/'off')
+        gop_re = r"(?<![a-zà-ỹ])(?:gop|gộp)\s*(on|off)(?![a-z])"
+        gop = re.findall(gop_re, rest)
+        rest = re.sub(gop_re, " ", rest).strip() if gop else rest
         # 'set on' / 'set off' (người dùng yêu cầu 04/12/2026): bật/tắt quản lý lệnh tay, gộp được với sl/be/tp
         onoff = re.findall(r"(?<![a-z])(on|off)(?![a-z])", rest)
         pairs = re.findall(r"(sl|be|tp|tr)\s*[=:]?\s*(\d+(?:[.,]\d+)?)", rest)
         leftover = re.sub(r"(?<![a-z])(on|off)(?![a-z])", "", rest)
         leftover = re.sub(r"(sl|be|tp|tr)\s*[=:]?\s*(\d+(?:[.,]\d+)?)", "", leftover).replace(",", " ").strip()
         snap = (self.__dict__.get("_mm_cfg_snap") or {}).get(pk)
-        if not rest:
+        if not rest and not gop:
             if not snap:
                 return f"Lệnh tay {name}: chưa đọc được cài đặt, thử lại sau vài giây.\n{usage}"
             on, trig, be_plus, sl_usd, tp_usd = snap
@@ -12563,14 +12573,18 @@ class KronosDesktopApp:
                     f"- SL tự đặt: {f'{sl_usd:g} USD' if sl_usd > 0 else 'tắt'}\n"
                     f"- Dời BE khi lãi {self._mm_trig_text(pk, trig)} (SL về Entry+{be_plus:g})\n"
                     f"- Chốt lời: {f'{tp_usd:g} USD' if tp_usd > 0 else 'tắt'}\n"
-                    f"- Trượt SL: {f'mỗi {tr_usd:g} USD lãi' if tr_usd > 0 else 'tắt'}\n{usage}")
-        if not (pairs or onoff) or leftover or len(set(onoff)) > 1:
+                    f"- Trượt SL: {f'mỗi {tr_usd:g} USD lãi' if tr_usd > 0 else 'tắt'}\n"
+                    f"- Lệnh lãi gánh SL lệnh vào sau: {'bật' if (self.__dict__.get('_mm_cover_snap') or {}).get(pk) else 'tắt'}\n{usage}")
+        if not (pairs or onoff or gop) or leftover or len(set(onoff)) > 1 or len(set(gop)) > 1:
             return f"Không hiểu lệnh '{norm_txt}'.\n{usage}"
         changes, parts = {}, []
         turn_on = (onoff[0] == "on") if onoff else None
         if turn_on is not None:
             changes["enabled"] = turn_on
             parts.append(f"{'BẬT' if turn_on else 'TẮT'} quản lý lệnh tay")
+        if gop:
+            changes["cover"] = (gop[0] == "on")
+            parts.append(f"{'BẬT' if gop[0] == 'on' else 'TẮT'} lệnh lãi gánh SL lệnh vào sau")
         for k, val in pairs:
             x = float(val.replace(",", "."))
             if k == "be" and not x > 0:
@@ -12612,7 +12626,8 @@ class KronosDesktopApp:
                            "be_plus": str(v["be_plus"].get()).strip(),
                            "sl_usd": str(v["sl_usd"].get()).strip(),
                            "tp_usd": str(v["tp_usd"].get()).strip(),
-                           "trail_usd": str(v["trail_usd"].get()).strip()}
+                           "trail_usd": str(v["trail_usd"].get()).strip(),
+                           "cover": bool(v["cover"].get())}
                 if "symbol" in dflt:
                     out[pk]["symbol"] = str(v["symbol"].get()).strip()
             except Exception:
@@ -12644,6 +12659,8 @@ class KronosDesktopApp:
                 v["enabled"].set(self._cfg_flag(saved, "enabled"))
                 v["trigger_r"].set(str(saved.get(self._mm_trig_key(pk), dflt["trigger_r"])).strip() or dflt["trigger_r"])
                 v["be_plus"].set(str(saved.get("be_plus", dflt["be_plus"])).strip() or dflt["be_plus"])
+                if "cover" in v:
+                    v["cover"].set(self._cfg_flag(saved, "cover"))
                 for k in ("sl_usd", "tp_usd", "trail_usd", "symbol"):
                     if k in dflt:
                         v[k].set(str(saved.get(k, dflt[k])).strip() or dflt[k])
@@ -12695,6 +12712,13 @@ class KronosDesktopApp:
             return 0.0, "Trượt SL (USD) không được âm, đang TẮT"
         except KeyError:
             return 0.0, ""
+
+    def _mm_cover(self, pk: str) -> bool:
+        """Ô 'Lệnh lãi gánh SL lệnh vào sau' của 1 mã (06/12/2026). Luồng giao diện."""
+        try:
+            return bool(self.manual_mgr_vars[pk]["cover"].get())
+        except Exception:
+            return False
 
     def _manual_mgr_symbol(self, pk: str) -> str:
         """Mã của tab XAUUSD / BTCUSD (lệnh tay chỉ xét mã này). Dầu: mã gõ ở ô Mục 6 (không có tab hồ sơ)."""
@@ -13053,7 +13077,8 @@ class KronosDesktopApp:
             self._write_file_log(f"[COPY/TAY] Lỗi báo đóng lệnh #{ticket}: {e}", is_error=True)
 
     def _manual_be_step(self, symbol: str, trig: float, be_plus: float, act: bool = True, sl_usd: float = 0.0,
-                        tp_usd: float = 0.0, trig_price: bool = False, trail_usd: float = 0.0):
+                        tp_usd: float = 0.0, trig_price: bool = False, trail_usd: float = 0.0,
+                        cover: bool = False):
         """Lệnh vào tay (Magic = 0, cùng symbol) CÓ SL: lãi đạt trig x 1R (1R = |Entry - SL đầu tiên thấy ở vùng lỗ);
         trig_price=True (Vàng, 04/12/2026): lãi đạt trig GIÁ tính từ Entry, không cần 1R
         -> dời SL về Entry + be_plus (giữ TP). Mỗi lệnh chỉ dời 1 lần: SL đã ở Entry trở lên (bot dời hoặc người dùng tự dời)
@@ -13096,6 +13121,47 @@ class KronosDesktopApp:
         except (TypeError, ValueError):
             usd_per_price_lot = 0.0
         is_ui_thread = (threading.current_thread() is threading.main_thread())
+        # Lệnh lãi gánh SL lệnh vào sau (người dùng yêu cầu 06/12/2026): mỗi chiều, lệnh lãi nhiều nhất kéo SL lên khóa
+        # số lãi = tổng USD các lệnh tay khác cùng chiều sẽ lỗ nếu chạm SL (+ BE+). Lãi chưa đủ thì chờ, không kéo nửa chừng.
+        cover_cand, cover_note = {}, {}
+        if cover and act and usd_per_price_lot > 0:
+            prot_ = self._cm_protected()
+            for buy_side in (True, False):
+                grp = [q for q in manual if (q.type == mt5.POSITION_TYPE_BUY) == buy_side and q.ticket not in prot_
+                       and float(getattr(q, "volume", 0.0) or 0.0) > 0]
+                if len(grp) < 2:
+                    continue
+                mv = lambda q: ((q.price_current - q.price_open) if buy_side else (q.price_open - q.price_current))
+                top = max(grp, key=lambda q: mv(q) * float(q.volume))
+                risk, unknown = 0.0, False
+                for q in grp:
+                    if q is top:
+                        continue
+                    qsl = float(getattr(q, "sl", 0.0) or 0.0)
+                    if qsl > 0:
+                        loss_d = (q.price_open - qsl) if buy_side else (qsl - q.price_open)
+                        if loss_d > eps_eq * 0.5:
+                            risk += loss_d * float(q.volume) * usd_per_price_lot
+                    elif sl_usd > 0 and q.ticket not in sl_done:
+                        risk += sl_usd
+                    else:
+                        unknown = True
+                if unknown:
+                    cover_note[top.ticket] = " | lệnh vào sau chưa có SL, chưa gánh được"
+                    continue
+                if risk <= 0 or top.ticket in sl_done:
+                    continue
+                lock_d = risk / (float(top.volume) * usd_per_price_lot) + be_plus
+                cand = round((top.price_open + lock_d) if buy_side else (top.price_open - lock_d), digits)
+                tsl = float(getattr(top, "sl", 0.0) or 0.0)
+                better = (tsl <= 0) or (cand > tsl + eps_eq * 0.5 if buy_side else cand < tsl - eps_eq * 0.5)
+                if not better:
+                    continue
+                room = (cand <= top.price_current - min_stop_d) if buy_side else (cand >= top.price_current + min_stop_d)
+                if room:
+                    cover_cand[top.ticket] = (cand, risk, lock_d)
+                else:
+                    cover_note[top.ticket] = f" | chờ đủ lãi để gánh {risk:.2f} USD của lệnh vào sau"
         rows = []
         for p in manual:
             is_buy = (p.type == mt5.POSITION_TYPE_BUY)
@@ -13126,6 +13192,10 @@ class KronosDesktopApp:
                 room = (cand <= p.price_current - min_stop_d) if is_buy else (cand >= p.price_current + min_stop_d)
                 if better and room:
                     tr_target = (cand, k_step, lock_d)
+            if p.ticket in cover_cand:
+                c_cand, c_risk, c_lock = cover_cand[p.ticket]
+                if tr_target is None or (c_cand > tr_target[0] if is_buy else c_cand < tr_target[0]):
+                    tr_target = (c_cand, None, c_lock, c_risk)
             if p.ticket in self._cm_protected():
                 status = "Lệnh GIỮ: bot không đụng (/bo_giu để bỏ)"
             elif act and tp_usd > 0 and profit >= tp_usd:
@@ -13143,11 +13213,16 @@ class KronosDesktopApp:
                         if ok:
                             self.log(f"{log_pre}{msg}")
             elif tr_target is not None:
-                cand, k_step, lock_d = tr_target
+                cand, k_step, lock_d = tr_target[:3]
                 lock_usd = lock_d * vol * usd_per_price_lot
-                status = f"Trượt SL bậc {k_step}: SL về {cand:.{digits}f}"
-                log_m = (f"[Lệnh tay {symbol}] Trượt SL lệnh tay {side} #{p.ticket} bậc {k_step} (lãi >= {k_step * trail_usd:g} USD) "
-                         f"-> SL {cand:.{digits}f}" + (" (Entry + BE+)" if k_step == 1 else f" (khóa khoảng {lock_usd:.2f} USD)"))
+                if k_step is None:
+                    status = f"Gánh SL lệnh vào sau: SL về {cand:.{digits}f}"
+                    log_m = (f"[Lệnh tay {symbol}] Lệnh tay {side} #{p.ticket} gánh SL lệnh vào sau: SL {cand:.{digits}f} "
+                             f"(khóa khoảng {lock_usd:.2f} USD, bù {tr_target[3]:.2f} USD lỗ nếu lệnh vào sau chạm SL)")
+                else:
+                    status = f"Trượt SL bậc {k_step}: SL về {cand:.{digits}f}"
+                    log_m = (f"[Lệnh tay {symbol}] Trượt SL lệnh tay {side} #{p.ticket} bậc {k_step} (lãi >= {k_step * trail_usd:g} USD) "
+                             f"-> SL {cand:.{digits}f}" + (" (Entry + BE+)" if k_step == 1 else f" (khóa khoảng {lock_usd:.2f} USD)"))
                 if k_step == 1:
                     moved.add(p.ticket)
                 if is_ui_thread:
@@ -13205,6 +13280,8 @@ class KronosDesktopApp:
                     self._dispatch_pos_action_async(("MANUAL_BE", p.ticket), self._cm_modify_notify, p, target, p.tp, "manual", tg_m)
                 elif self._cm_modify_notify(p, target, p.tp, "manual", tg_m):
                     done.add(p.ticket)
+            if p.ticket in cover_note and p.ticket not in self._cm_protected():
+                status += cover_note[p.ticket]
             rows.append({"ticket": p.ticket, "symbol": symbol, "time": int(getattr(p, "time", 0) or 0),
                          "type": "BUY" if is_buy else "SELL",
                          "volume": float(getattr(p, "volume", 0.0) or 0.0), "price_open": p.price_open,
@@ -13230,6 +13307,8 @@ class KronosDesktopApp:
                 trail_usd, err_tr = self._mm_trail_usd(pk)
                 err = "; ".join(x for x in (err, err_tr) if x)
                 self.__dict__.setdefault("_mm_trail_snap", {})[pk] = trail_usd
+                cover = self._mm_cover(pk)
+                self.__dict__.setdefault("_mm_cover_snap", {})[pk] = cover
                 # Bản chụp cho lệnh Telegram 'set' (luồng nghe không đọc ô Tk)
                 self.__dict__.setdefault("_mm_cfg_snap", {})[pk] = (enabled, trig, be_plus, sl_usd, tp_usd)
                 name = self.MANUAL_MGR_NAMES.get(pk, pk)
@@ -13240,6 +13319,7 @@ class KronosDesktopApp:
                     f"BẬT, lãi {self._mm_trig_text(pk, trig)} dời SL về Entry+{be_plus:g}"
                     + (f", chưa có SL thì đặt SL lỗ {sl_usd:g} USD" if sl_usd > 0 else "")
                     + (f", trượt SL mỗi {trail_usd:g} USD lãi" if trail_usd > 0 else "")
+                    + (", lệnh lãi gánh SL lệnh vào sau" if cover else "")
                     + (f", lãi {tp_usd:g} USD thì chốt" if tp_usd > 0 else "") if enabled else "TẮT"))
                 if err:
                     errs.append(f"{name}: {err}")
@@ -13247,7 +13327,7 @@ class KronosDesktopApp:
                     continue
                 done_syms.add(symbol)
                 rows = self._manual_be_step(symbol, trig, be_plus, act=enabled, sl_usd=sl_usd, tp_usd=tp_usd,
-                                            trig_price=self._mm_trig_price(pk), trail_usd=trail_usd)
+                                            trig_price=self._mm_trig_price(pk), trail_usd=trail_usd, cover=cover)
                 if rows is None:
                     read_err = True
                 else:
@@ -13340,6 +13420,7 @@ class KronosDesktopApp:
             _entry(sec6.content, "SL tự đặt nếu chưa có (USD, 0=Tắt):", v["sl_usd"], "manual_auto_sl", on_m)
             _entry(sec6.content, "Chốt lời (USD, 0=Tắt):", v["tp_usd"], "manual_tp_usd", on_m)
             _entry(sec6.content, "Trượt SL mỗi bậc lãi (USD, 0=Tắt):", v["trail_usd"], "manual_trail_usd", on_m)
+            _check(sec6.content, "Lệnh lãi gánh SL lệnh vào sau", v["cover"], "manual_cover", on_m)
         _note(sec6.content, "Chỉ xét lệnh bạn tự vào trên MT5/điện thoại (Magic = 0). Đổi ô là lưu ngay. "
                             "Bảng lệnh và trạng thái xem ở tab LỆNH TAY phía dưới.")
 
