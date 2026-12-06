@@ -38,11 +38,11 @@ def _pos(ticket, typ=BUY, price_open=3800.0, price_current=3803.0, sl=3797.0, tp
 
 def _vars(xau_on=True, btc_on=False):
     return {"XAUUSD": {"enabled": FakeVar(xau_on), "trigger_r": FakeVar("1.0"), "be_plus": FakeVar("0.2"),
-                       "sl_usd": FakeVar("0"), "tp_usd": FakeVar("0"), "trail_usd": FakeVar("0"), "cover": FakeVar(False)},
+                       "sl_usd": FakeVar("0"), "tp_usd": FakeVar("0"), "trail_usd": FakeVar("0"), "cover": FakeVar(False), "own_only": FakeVar(False)},
             "BTCUSD": {"enabled": FakeVar(btc_on), "trigger_r": FakeVar("1.0"), "be_plus": FakeVar("5.0"),
-                       "sl_usd": FakeVar("0"), "tp_usd": FakeVar("0"), "trail_usd": FakeVar("0"), "cover": FakeVar(False)},
+                       "sl_usd": FakeVar("0"), "tp_usd": FakeVar("0"), "trail_usd": FakeVar("0"), "cover": FakeVar(False), "own_only": FakeVar(False)},
             "USOIL": {"enabled": FakeVar(False), "trigger_r": FakeVar("1.0"), "be_plus": FakeVar("0.02"),
-                      "sl_usd": FakeVar("0"), "tp_usd": FakeVar("0"), "trail_usd": FakeVar("0"), "cover": FakeVar(False), "symbol": FakeVar("USOILm")}}
+                      "sl_usd": FakeVar("0"), "tp_usd": FakeVar("0"), "trail_usd": FakeVar("0"), "cover": FakeVar(False), "own_only": FakeVar(False), "symbol": FakeVar("USOILm")}}
 
 
 def _app(positions=None):
@@ -219,9 +219,9 @@ class TestManualMgrSettings(unittest.TestCase):
 
     def test_mac_dinh(self):
         d = b.KronosDesktopApp.MANUAL_MGR_DEFAULTS
-        self.assertEqual(d["XAUUSD"], {"enabled": False, "trigger_r": "3", "be_plus": "0.2", "sl_usd": "0", "tp_usd": "0", "trail_usd": "0", "cover": False,
+        self.assertEqual(d["XAUUSD"], {"enabled": False, "trigger_r": "3", "be_plus": "0.2", "sl_usd": "0", "tp_usd": "0", "trail_usd": "0", "cover": False, "own_only": True,
                                        "trig_unit": "price"})
-        self.assertEqual(d["BTCUSD"], {"enabled": False, "trigger_r": "100", "be_plus": "5.0", "sl_usd": "0", "tp_usd": "0", "trail_usd": "0", "cover": False,
+        self.assertEqual(d["BTCUSD"], {"enabled": False, "trigger_r": "100", "be_plus": "5.0", "sl_usd": "0", "tp_usd": "0", "trail_usd": "0", "cover": False, "own_only": True,
                                        "trig_unit": "price"})
         self.assertEqual(d["USOIL"]["trigger_r"], "0.1")
 
@@ -234,9 +234,9 @@ class TestManualMgrSettings(unittest.TestCase):
         app.manual_mgr_vars["BTCUSD"]["tp_usd"].set("10")
         saved = {"manual_mgr": app._manual_mgr_settings_dict()}
         self.assertEqual(saved["manual_mgr"], {
-            "XAUUSD": {"enabled": True, "be_price": "0.8", "be_plus": "0.2", "sl_usd": "0", "tp_usd": "0", "trail_usd": "0", "cover": False, "cover": False},
-            "BTCUSD": {"enabled": True, "be_price": "1.0", "be_plus": "10", "sl_usd": "200", "tp_usd": "10", "trail_usd": "0", "cover": False, "cover": False},
-            "USOIL": {"enabled": False, "be_price": "1.0", "be_plus": "0.02", "sl_usd": "0", "tp_usd": "0", "trail_usd": "0", "cover": False,
+            "XAUUSD": {"enabled": True, "be_price": "0.8", "be_plus": "0.2", "sl_usd": "0", "tp_usd": "0", "trail_usd": "0", "cover": False, "own_only": False, "cover": False, "own_only": False, "own_only": False},
+            "BTCUSD": {"enabled": True, "be_price": "1.0", "be_plus": "10", "sl_usd": "200", "tp_usd": "10", "trail_usd": "0", "cover": False, "own_only": False, "cover": False, "own_only": False, "own_only": False},
+            "USOIL": {"enabled": False, "be_price": "1.0", "be_plus": "0.02", "sl_usd": "0", "tp_usd": "0", "trail_usd": "0", "cover": False, "own_only": False,
                       "symbol": "USOILm"}})
         app2 = _app()
         app2.manual_mgr_vars = _vars(False, False)
@@ -287,8 +287,8 @@ class TestManualMgrSettings(unittest.TestCase):
         app.manual_mgr_vars = _vars(False, False)
         app._manual_mgr_apply_saved({"manual_mgr": {"enabled": True, "trigger_r": "0.9", "be_plus": "0.35"}})
         d = app._manual_mgr_settings_dict()
-        self.assertEqual(d["XAUUSD"], {"enabled": True, "be_price": "3", "be_plus": "0.35", "sl_usd": "0", "tp_usd": "0", "trail_usd": "0", "cover": False, "cover": False})
-        self.assertEqual(d["BTCUSD"], {"enabled": False, "be_price": "1.0", "be_plus": "5.0", "sl_usd": "0", "tp_usd": "0", "trail_usd": "0", "cover": False, "cover": False})
+        self.assertEqual(d["XAUUSD"], {"enabled": True, "be_price": "3", "be_plus": "0.35", "sl_usd": "0", "tp_usd": "0", "trail_usd": "0", "cover": False, "own_only": False, "cover": False, "own_only": False, "own_only": False})
+        self.assertEqual(d["BTCUSD"], {"enabled": False, "be_price": "1.0", "be_plus": "5.0", "sl_usd": "0", "tp_usd": "0", "trail_usd": "0", "cover": False, "own_only": False, "cover": False, "own_only": False, "own_only": False})
 
     def test_chuyen_tu_o_cu_v1_3_53(self):
         app = _app()
@@ -296,7 +296,7 @@ class TestManualMgrSettings(unittest.TestCase):
         app._manual_mgr_apply_saved({"profiles": {"XAUUSD": {"manual_be": True, "manual_be_trigger_r": "0.9",
                                                              "be_plus_price": "0.3"}}})
         self.assertEqual(app._manual_mgr_settings_dict()["XAUUSD"],
-                         {"enabled": True, "be_price": "3", "be_plus": "0.3", "sl_usd": "0", "tp_usd": "0", "trail_usd": "0", "cover": False, "cover": False})
+                         {"enabled": True, "be_price": "3", "be_plus": "0.3", "sl_usd": "0", "tp_usd": "0", "trail_usd": "0", "cover": False, "own_only": False, "cover": False, "own_only": False, "own_only": False})
 
     def test_file_khong_co_gi_thi_giu_mac_dinh(self):
         app = _app()
@@ -552,7 +552,8 @@ class TestManualTabUi(unittest.TestCase):
                  "sl_usd": tk.StringVar(master=root, value="0"),
                  "tp_usd": tk.StringVar(master=root, value="0"),
                  "trail_usd": tk.StringVar(master=root, value="0"),
-                 "cover": tk.BooleanVar(master=root, value=False)}
+                 "cover": tk.BooleanVar(master=root, value=False),
+                 "own_only": tk.BooleanVar(master=root, value=False)}
             for pk, d in b.KronosDesktopApp.MANUAL_MGR_DEFAULTS.items()}
         frame = tk.Frame(root)
         app._build_manual_tab_ui(frame)
@@ -852,6 +853,101 @@ class TestManualCover(unittest.TestCase):
         app._mm_cover_snap = {"XAUUSD": True}
         self.assertIn("Lệnh lãi gánh SL lệnh vào sau: bật", app._mm_set_command("set xau"))
         self.assertIn("manual_cover", b.PARAM_HELP_GUIDE)
+
+
+class TestManualOwnOnly(unittest.TestCase):
+    """06/12/2026: chỉ quản lý lệnh tay lúc đầu chưa có SL lẫn TP; người dùng tự sửa SL/TP thì bot thôi quản lý."""
+    def setUp(self):
+        p = mock.patch.object(b, "mt5", FAKE_MT5)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def _step(self, app, positions, own=True, sl_usd=0.0, cover=False):
+        app._positions_get_checked = mock.Mock(return_value=positions)
+        app._dispatch_pos_action_async.reset_mock()
+        rows = app._manual_be_step("XAUUSDm", 1.0, 0.2, trig_price=True, sl_usd=sl_usd, own_only=own, cover=cover)
+        return {r["ticket"]: r for r in rows}
+
+    def test_lenh_co_sl_luc_dau_thi_bot_khong_dung(self):
+        app = _app()
+        rows = self._step(app, [_pos(1, price_current=3803.0, sl=3797.0)])
+        self.assertEqual(_sent(app), [])
+        self.assertIn("bot không đụng", rows[1]["status"])
+        app2 = _app()
+        self._step(app2, [_pos(1, price_current=3803.0, sl=3797.0)], own=False)  # tắt ô: như cũ
+        self.assertEqual(_sent(app2), [(1, 3800.2, 3810.0)])
+
+    def test_lenh_chi_co_tp_cung_khong_dung(self):
+        app = _app()
+        self._step(app, [_pos(1, price_current=3790.0, sl=0.0, tp=3810.0)], sl_usd=5.0)
+        self.assertEqual(_sent(app), [])
+
+    def test_lenh_trong_bot_dat_sl_roi_quan_ly_tiep(self):
+        app = _app()
+        self._step(app, [_pos(1, price_current=3799.0, sl=0.0, tp=0.0)], sl_usd=10.0)
+        self.assertEqual([x[:2] for x in _sent(app)], [(1, 3790.0)])
+        # sàn nhận SL bot đặt -> vẫn là lệnh bot quản lý, lãi đủ thì dời BE
+        rows = self._step(app, [_pos(1, price_current=3803.0, sl=3790.0, tp=0.0)], sl_usd=10.0)
+        self.assertEqual([x[:2] for x in _sent(app)], [(1, 3800.2)])
+        self.assertNotIn("bot không đụng", rows[1]["status"])
+        # sàn nhận SL BE -> vẫn quản lý
+        self._step(app, [_pos(1, price_current=3803.0, sl=3800.2, tp=0.0)], sl_usd=10.0)
+        self.assertEqual(app._mm_managed_map()["1"]["sl"], 3800.2)
+
+    def test_nguoi_dung_tu_sua_sl_hoac_them_tp_thi_thoi(self):
+        app = _app()
+        self._step(app, [_pos(1, price_current=3799.0, sl=0.0, tp=0.0)])
+        self.assertIn("1", app._mm_managed_map())
+        rows = self._step(app, [_pos(1, price_current=3803.0, sl=3795.0, tp=0.0)])
+        self.assertEqual(_sent(app), [])
+        self.assertIn("bot không đụng", rows[1]["status"])
+        self.assertNotIn("1", app._mm_managed_map())
+        self.assertIn("bạn tự sửa SL/TP", app.log.call_args.args[0])
+        app2 = _app()
+        self._step(app2, [_pos(2, price_current=3799.0, sl=0.0, tp=0.0)])
+        self._step(app2, [_pos(2, price_current=3803.0, sl=0.0, tp=3820.0)])
+        self.assertEqual(_sent(app2), [])
+        self.assertNotIn("2", app2._mm_managed_map())
+
+    def test_luu_file_va_nap_lai(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "manual_managed.json")
+            app = _app()
+            app._mm_managed_path = path
+            self._step(app, [_pos(1, price_current=3799.0, sl=0.0, tp=0.0)], sl_usd=10.0)
+            app2 = _app()
+            app2._mm_managed_path = path
+            self._step(app2, [_pos(1, price_current=3803.0, sl=3790.0, tp=0.0)], sl_usd=10.0)
+            self.assertEqual([x[:2] for x in _sent(app2)], [(1, 3800.2)])  # nhớ SL 3790 do bot đặt
+            self._step(app2, [])
+            self._step(app2, [_pos(9, price_current=3799.0, sl=0.0, tp=0.0)])
+            self.assertNotIn("1", app2._mm_managed_map())  # lệnh đã đóng: xóa khỏi danh sách
+
+    def test_gánh_bo_qua_lenh_tu_quan(self):
+        app = _app()
+        self._step(app, [_pos(1, price_open=3800.0, price_current=3801.0, sl=0.0, tp=0.0)], cover=True)
+        positions = [_pos(1, price_open=3800.0, price_current=3808.0, sl=0.0, tp=0.0),
+                     _pos(2, price_open=3807.0, price_current=3808.0, sl=3802.0)]  # lệnh 2 vào đã có SL: tự quản
+        app._positions_get_checked = mock.Mock(return_value=positions)
+        app._manual_be_step("XAUUSDm", 100.0, 0.2, trig_price=True, own_only=True, cover=True)
+        self.assertEqual(_sent(app), [])
+
+    def test_telegram_set_rieng(self):
+        app = _app()
+        app._ui_after = mock.Mock(side_effect=lambda ms, fn, *a: fn(*a))
+        app.save_user_settings = mock.Mock()
+        app._manual_mgr_tick = mock.Mock()
+        app._mm_cfg_snap = {"XAUUSD": (True, 3.0, 0.2, 0.0, 0.0), "BTCUSD": (True, 100.0, 5.0, 0.0, 0.0)}
+        v = app.manual_mgr_vars
+        v["XAUUSD"]["own_only"].set(True)
+        self.assertIn("TẮT chỉ quản lý lệnh chưa có SL/TP", app._mm_set_command("set rieng off"))
+        self.assertIs(v["XAUUSD"]["own_only"].get(), False)
+        app._mm_set_command("set btc rieng on")
+        self.assertIs(v["BTCUSD"]["own_only"].get(), True)
+        app._mm_own_snap = {"XAUUSD": True}
+        self.assertIn("Chỉ quản lý lệnh chưa có SL/TP: bật", app._mm_set_command("set xau"))
+        self.assertIn("manual_own_only", b.PARAM_HELP_GUIDE)
 
 
 if __name__ == "__main__":
