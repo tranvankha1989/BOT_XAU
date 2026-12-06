@@ -121,7 +121,43 @@ class TestNotify(unittest.TestCase):
         a._telegram_queue.put.assert_not_called()                   # chưa chụp cờ Telegram bật
         a.__dict__["_cm_tg_on"] = True
         a._cm_modify_notify(pos(1, magic=0), 3600.2, 0.0, "manual", "Dời BE lệnh tay")
+        a._telegram_queue.put.assert_not_called()                   # mặc định chỉ báo đóng lệnh (06/12)
+        a.__dict__["_mm_notify_mode"] = "all"
+        a._cm_modify_notify(pos(1, magic=0), 3600.2, 0.0, "manual", "Dời BE lệnh tay")
         a._telegram_queue.put.assert_called_once()
+
+    def test_muc_bao_lenh_tay_va_tin_1_dong(self):
+        """06/12/2026: mặc định chỉ báo đóng lệnh, tin 1 dòng; 'Tắt' không gửi gì; tin copy kèo giữ nguyên."""
+        a = make_app()
+        a.__dict__["_cm_tg_on"] = True
+        deals = [self.deal(0, 3600.0, 0.0), self.deal(1, 3610.0, 10.0, reason=5)]
+        with mock.patch.multiple(b.mt5, create=True, history_deals_get=mock.Mock(return_value=deals)):
+            a._cm_notify_closed("manual", 7, ("BUY", 3600.0, 0.04, "BTCUSDm"))
+        msg = a._telegram_queue.put.call_args[0][0][0]
+        self.assertEqual(len(msg.splitlines()), 1)
+        self.assertIn("BTCUSDm BUY 0.04 #7: LÃI +9.80$ |", msg)
+        self.assertIn("| chạm TP", msg)
+        a._telegram_queue.put.reset_mock()
+        a.__dict__["_mm_notify_mode"] = "off"
+        with mock.patch.multiple(b.mt5, create=True, history_deals_get=mock.Mock(return_value=deals)):
+            a._cm_notify_closed("manual", 7, ("BUY", 3600.0, 0.04, "BTCUSDm"))
+        a._telegram_queue.put.assert_not_called()
+        a.log.assert_called()                                        # vẫn ghi nhật ký app
+
+    def test_telegram_set_bao(self):
+        a = make_app()
+        a._ui_after = mock.Mock(side_effect=lambda ms, fn, *x: fn(*x))
+        a.save_user_settings = mock.Mock()
+        a.manual_notify_var = types.SimpleNamespace(v="", set=lambda x: setattr(a.manual_notify_var, "v", x))
+        r = a._mm_set_command("set bao tat")
+        self.assertIn("báo Telegram lệnh tay (cả 3 mã): Tắt", r)
+        self.assertEqual(a.manual_notify_var.v, "Tắt")
+        self.assertEqual(a.__dict__["_mm_notify_mode"], "off")
+        a._mm_set_command("set bao het")
+        self.assertEqual(a.__dict__["_mm_notify_mode"], "all")
+        a._mm_set_command("set bao đóng")
+        self.assertEqual(a.__dict__["_mm_notify_mode"], "close")
+        self.assertIn("manual_notify", b.PARAM_HELP_GUIDE)
 
 
 class TestTodayStats(unittest.TestCase):
