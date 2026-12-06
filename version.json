@@ -1,6 +1,6 @@
 {
-  "version": "1.3.81",
+  "version": "1.3.82",
   "name": "Trading AI PRO by Kha Tran Design",
   "release_date": "2026-12-06",
-  "description": "Phiên bản v1.3.81:\n- Lệnh tay BTC và Dầu giống Vàng: 'Dời BE khi lãi' tính theo GIÁ (mặc định BTC 100, Dầu 0.1). Số R cũ không chuyển sang, hãy kiểm tra lại ô này ở Mục 6.\n- Telegram cài được cả BTC và Dầu: thêm chữ btc / dau sau set, vd 'set btc sl10 be150', 'set dau on be0.5 tp3', 'set btc off'. Không ghi mã thì là Vàng như cũ. Gõ 'set' để xem cài đặt cả 3 mã.\n- Cảnh báo giá qua Telegram (chủ bot): 'cb xau 4000' = giá Vàng chạm 4000 thì báo (đặt nhiều mức: 'cb xau 4000 4050'); 'cb xau off' = xóa hết cảnh báo Vàng; 'cb off' = xóa tất cả; 'cb' = xem danh sách. Mã: xau, btc, usoil. Mỗi mức báo 1 lần rồi tự xóa; tắt mở lại app vẫn giữ cảnh báo; chỉ cần app mở và MT5 kết nối."
+  "description": "Phiên bản v1.3.82:\n- Lệnh tay (Vàng, BTC, Dầu): thêm ô 'Trượt SL mỗi bậc lãi (USD, 0=Tắt)' ở Mục 6. VD đặt 2: lãi 2 USD -> SL về Entry + BE+; lãi 4 USD -> SL khóa 2 USD; lãi 6 USD -> khóa 4 USD... SL chỉ nhích theo chiều có lãi, không lùi; tự đổi USD ra giá theo lot từng lệnh. Mặc định TẮT.\n- Telegram: 'set tr2' (Vàng), 'set btc tr2', 'set dau tr2'; 'tr0' = tắt; gõ 'set' để xem.\n- Chỉ áp dụng lệnh tay (không đụng lệnh copy kèo, lệnh bot AI); lệnh GIỮ (/giu) bot không đụng; mỗi lần nhích SL chỉ ghi nhật ký trên app, không báo Telegram."
 }
