@@ -364,9 +364,9 @@ PARAM_HELP_GUIDE = {
         "how_to_set": "- 1.0 (Mặc định): lãi bằng đúng phần rủi ro thì dời (VD SL cách 3 giá, lãi 3 giá thì dời).\n- Muốn dời sớm hơn: 0.8. Phải lớn hơn 0."
     },
     "manual_be_trigger_price": {
-        "title": "Dời BE lệnh tay Vàng khi lãi (Giá)",
-        "what_is_it": "Lệnh tay Vàng lãi được bao nhiêu GIÁ (tính từ Entry) thì bot dời SL về Entry + BE+. VD 3: BUY vào 2650, giá lên 2653 thì dời SL. Lệnh chưa có SL: cần ô 'SL tự đặt' > 0 (bot đặt SL trước rồi mới dời BE). Đặt được qua Telegram: 'set be3'.",
-        "how_to_set": "- 3 (Mặc định). Phải lớn hơn 0.\n- Telegram (chủ bot): 'set sl10' = SL tự đặt 10 USD, 'set be3' = dời BE khi lãi 3 giá, 'set tp5' = chốt lời 5 USD; gộp được 'set sl10 be3 tp5'; 'set on' / 'set off' = bật/tắt quản lý lệnh tay Vàng; gõ 'set' để xem."
+        "title": "Dời BE lệnh tay khi lãi (Giá)",
+        "what_is_it": "Lệnh tay lãi được bao nhiêu GIÁ (tính từ Entry) thì bot dời SL về Entry + BE+. VD 3: BUY vào 2650, giá lên 2653 thì dời SL. Lệnh chưa có SL: cần ô 'SL tự đặt' > 0 (bot đặt SL trước rồi mới dời BE). Đặt được qua Telegram: 'set be3'.",
+        "how_to_set": "- Vàng 3, BTC 100, Dầu 0.1 (Mặc định). Phải lớn hơn 0.\n- Telegram (chủ bot): 'set sl10' = SL tự đặt 10 USD, 'set be3' = dời BE khi lãi 3 giá, 'set tp5' = chốt lời 5 USD; gộp được 'set sl10 be3 tp5'; 'set on' / 'set off' = bật/tắt; mặc định là Vàng, BTC / Dầu thêm chữ btc / dau (vd 'set btc sl10', 'set dau on be0.5'); gõ 'set' để xem cả 3 mã."
     },
     "manual_be_plus": {
         "title": "Giá BE+ cho lệnh tay (Giá)",
@@ -8639,7 +8639,7 @@ class KronosDesktopApp:
             # Tin nhắn thường (không phải đúng một lệnh): KHÔNG kích hoạt gì, chỉ gợi ý lệnh hợp lệ (trong nhóm thì im lặng, tránh spam)
             self._telegram_api_call(token, "sendMessage", {
                 "chat_id": chat_id,
-                "text": "ℹ️ Lệnh hợp lệ (gõ đúng nguyên lệnh): /menu, /stats (hoặc 'thống kê'), /ai (hoặc 'phân tích'), /pause (hoặc 'tạm dừng'), /resume (hoặc 'bật bot', 'chạy'), /copy_on, /copy_off, /copy, /copy_cancel (copy kèo), /giu <số lệnh> (bot không đụng lệnh đó), /bo_giu <số lệnh>, set sl10 / set be3 / set tp5 / set on / set off (lệnh tay Vàng, gõ 'set' để xem).",
+                "text": "ℹ️ Lệnh hợp lệ (gõ đúng nguyên lệnh): /menu, /stats (hoặc 'thống kê'), /ai (hoặc 'phân tích'), /pause (hoặc 'tạm dừng'), /resume (hoặc 'bật bot', 'chạy'), /copy_on, /copy_off, /copy, /copy_cancel (copy kèo), /giu <số lệnh> (bot không đụng lệnh đó), /bo_giu <số lệnh>, set sl10 / set be3 / set tp5 / set on / set off (lệnh tay Vàng; BTC / Dầu: set btc ... / set dau ...; gõ 'set' để xem).",
             })
         elif in_group:
             self._tg_diag("ignore_group", f"Tin trong nhóm không phải lệnh hợp lệ nên bot im lặng: '{text[:30]}' (gõ đúng nguyên lệnh: /menu /stats /ai /pause /resume).", 60.0)
@@ -12486,12 +12486,13 @@ class KronosDesktopApp:
     # user_settings.json, không xuất/nhập theo tab, không có trong Backtest (phát lại không có lệnh tay).
     # Chạy mỗi giây trong _realtime_tick_loop, kể cả khi bot đang dừng. Mã theo dõi = mã của tab XAUUSD / BTCUSD.
     MANUAL_MGR_DEFAULTS = {
-        # Vàng (người dùng yêu cầu 04/12/2026): mức kích hoạt dời BE tính theo GIÁ (lãi 3 giá thì dời), lưu khóa "be_price";
+        # Vàng (người dùng yêu cầu 04/12/2026; BTC + Dầu 06/12): mức kích hoạt dời BE tính theo GIÁ (lãi 3 giá thì dời), lưu khóa "be_price";
         # ô "trigger_r" cũ (đơn vị R) không chuyển sang (khác đơn vị)
         "XAUUSD": {"enabled": False, "trigger_r": "3", "be_plus": "0.2", "sl_usd": "0", "tp_usd": "0", "trig_unit": "price"},
-        "BTCUSD": {"enabled": False, "trigger_r": "1.0", "be_plus": "5.0", "sl_usd": "0", "tp_usd": "0"},
+        "BTCUSD": {"enabled": False, "trigger_r": "100", "be_plus": "5.0", "sl_usd": "0", "tp_usd": "0", "trig_unit": "price"},
         # Dầu (người dùng yêu cầu 02/12/2026): chỉ quản lý lệnh tay, không có bot AI; mã gõ ở ô "symbol" (không có tab hồ sơ)
-        "USOIL": {"enabled": False, "trigger_r": "1.0", "be_plus": "0.02", "sl_usd": "0", "tp_usd": "0", "symbol": "USOILm"},
+        "USOIL": {"enabled": False, "trigger_r": "0.1", "be_plus": "0.02", "sl_usd": "0", "tp_usd": "0", "symbol": "USOILm",
+                  "trig_unit": "price"},
     }
     # 30/11: SL tự đặt đổi từ số giá ("auto_sl", v1.3.56) sang số USD ("sl_usd"); khóa cũ không chuyển (khác đơn vị).
     MANUAL_MGR_NAMES = {"XAUUSD": "Vàng", "BTCUSD": "BTC", "USOIL": "Dầu"}
@@ -12509,14 +12510,29 @@ class KronosDesktopApp:
 
     MM_SET_KEYS = {"sl": "sl_usd", "be": "trigger_r", "tp": "tp_usd"}
 
+    MM_SET_SYMBOLS = {"vàng": "XAUUSD", "vang": "XAUUSD", "xau": "XAUUSD", "gold": "XAUUSD",
+                      "btc": "BTCUSD", "dầu": "USOIL", "dau": "USOIL", "oil": "USOIL"}
+
     def _mm_set_command(self, norm_txt: str, pk: str = "XAUUSD") -> str:
-        """Lệnh Telegram cài quản lý lệnh tay Vàng (người dùng yêu cầu 04/12/2026): 'set sl10' (SL tự đặt 10 USD),
+        """Lệnh Telegram cài quản lý lệnh tay (người dùng yêu cầu 04/12/2026): 'set sl10' (SL tự đặt 10 USD),
         'set be3' (dời BE khi lãi 3 giá), 'set tp5' (chốt lời 5 USD), gộp 'set sl10 be3 tp5'; 'set' = xem.
+        Mặc định Vàng; 06/12 thêm BTC / Dầu: 'set btc sl10', 'set dau be0.5 on' ('set' trống = xem cả 3 mã).
         Luồng nghe Telegram: không đọc/ghi ô Tk, đổi ô qua _ui_after; giá trị hiện tại đọc bản chụp _mm_cfg_snap."""
-        name = self.MANUAL_MGR_NAMES.get(pk, pk)
-        usage = ("Cú pháp: set sl10 (SL tự đặt 10 USD), set be3 (dời BE khi lãi 3 giá), set tp5 (chốt lời 5 USD), "
-                 "gộp được: set sl10 be3 tp5. Số 0 ở sl/tp = tắt. Bật/tắt quản lý lệnh tay: set on / set off.")
         rest = re.sub(r"^/?set", "", norm_txt.strip()).strip()
+        sym_re = r"(?<![a-zà-ỹ])(" + "|".join(self.MM_SET_SYMBOLS) + r")(?![a-zà-ỹ])"
+        syms = {self.MM_SET_SYMBOLS[s] for s in re.findall(sym_re, rest)}
+        usage = ("Cú pháp: set sl10 (SL tự đặt 10 USD), set be3 (dời BE khi lãi 3 giá), set tp5 (chốt lời 5 USD), "
+                 "gộp được: set sl10 be3 tp5. Số 0 ở sl/tp = tắt. Bật/tắt: set on / set off. "
+                 "Mặc định là Vàng; BTC / Dầu thêm chữ btc / dau, vd: set btc sl10, set dau on be0.5.")
+        if len(syms) > 1:
+            return f"Mỗi lần chỉ cài 1 mã.\n{usage}"
+        if not rest:
+            return "\n".join(self._mm_set_command("set " + k, pk=self.MM_SET_SYMBOLS[k]).split("\nCú pháp:")[0]
+                             for k in ("vàng", "btc", "dầu")) + "\n" + usage
+        pk = syms.pop() if syms else pk
+        rest = re.sub(sym_re, "", rest).strip()
+        name = self.MANUAL_MGR_NAMES.get(pk, pk)
+        cmd = "set " + {"BTCUSD": "btc ", "USOIL": "dau "}.get(pk, "")
         # 'set on' / 'set off' (người dùng yêu cầu 04/12/2026): bật/tắt quản lý lệnh tay, gộp được với sl/be/tp
         onoff = re.findall(r"(?<![a-z])(on|off)(?![a-z])", rest)
         pairs = re.findall(r"(sl|be|tp)\s*[=:]?\s*(\d+(?:[.,]\d+)?)", rest)
@@ -12541,7 +12557,7 @@ class KronosDesktopApp:
         for k, val in pairs:
             x = float(val.replace(",", "."))
             if k == "be" and not x > 0:
-                return "Mức dời BE phải lớn hơn 0 (vd set be3)."
+                return f"Mức dời BE phải lớn hơn 0 (vd {cmd}be3)."
             changes[self.MM_SET_KEYS[k]] = f"{x:g}"
             if k == "sl":
                 parts.append(f"SL tự đặt {x:g} USD" if x > 0 else "SL tự đặt: TẮT")
@@ -12553,7 +12569,7 @@ class KronosDesktopApp:
         self.log(f"[Lệnh tay] Telegram đổi cài đặt lệnh tay {name}: " + ", ".join(parts))
         msg = f"Đã cài lệnh tay {name}: " + ", ".join(parts) + "."
         if turn_on is None and snap and not snap[0]:
-            msg += f"\nLưu ý: quản lý lệnh tay {name} đang TẮT (gõ set on để bật)."
+            msg += f"\nLưu ý: quản lý lệnh tay {name} đang TẮT (gõ {cmd}on để bật)."
         return msg
 
     def _mm_set_apply(self, pk: str, changes: dict):
