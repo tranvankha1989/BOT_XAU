@@ -13364,7 +13364,8 @@ class KronosDesktopApp:
                 if unknown:
                     cover_note[top.ticket] = " | lệnh vào sau chưa có SL, chưa gánh được"
                     continue
-                if risk <= 0 or top.ticket in sl_done:
+                # Lệnh bot tự đặt SL vẫn gánh được; chỉ bỏ qua lệnh người dùng đã XÓA SL bot đặt (sửa 07/12/2026)
+                if risk <= 0 or (float(getattr(top, "sl", 0.0) or 0.0) <= 0 and top.ticket in sl_done):
                     continue
                 lock_d = risk / (float(top.volume) * usd_per_price_lot) + be_plus
                 cand = round((top.price_open + lock_d) if buy_side else (top.price_open - lock_d), digits)
