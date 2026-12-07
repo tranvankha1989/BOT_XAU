@@ -13844,6 +13844,7 @@ class KronosDesktopApp:
                         "admin_buttons": False,
                         # Cho MỌI thành viên nhóm Mục 5 bấm 3 nút đó (người dùng yêu cầu 01/12/2026)
                         "all_buttons": False}
+    SIGCOPY_TIN_LOT_MAX = 1.0  # lot ghi trong tin kèo lớn hơn mức này (admin gõ nhầm) -> bỏ, dùng ô Lot mỗi lệnh
     SIGCOPY_MAX_AGE_S = 180.0  # tin kèo cũ hơn 3 phút (app vừa mở lại, mạng chậm) -> không vào
     # Lệnh Telegram bật/tắt từ xa (chỉ người điều khiển; gõ đúng nguyên lệnh)
     SIGCOPY_CMD_ON = ("/copy_on", "bật copy")
@@ -14142,7 +14143,16 @@ class KronosDesktopApp:
         step = float(getattr(info, "volume_step", 0.01) or 0.01)
         vmin = float(getattr(info, "volume_min", step) or step)
         vmax = float(getattr(info, "volume_max", 100.0) or 100.0)
-        vol = round(max(vmin, min(vmax, round(float(snap.get("lot", 0.01)) / step) * step)), 8)
+        # Tin có "lot 0.1" (người dùng yêu cầu 07/12/2026): mỗi lệnh của kèo đi lot theo tin; quá SIGCOPY_TIN_LOT_MAX thì bỏ
+        lot_use, lot_note = float(snap.get("lot", 0.01)), ""
+        tin_lot = sig.get("lot")
+        if tin_lot:
+            if tin_lot <= self.SIGCOPY_TIN_LOT_MAX:
+                lot_use, lot_note = float(tin_lot), f"\n- Lot theo tin: {tin_lot:g}"
+            else:
+                lot_note = (f"\n- Tin ghi lot {tin_lot:g} lớn hơn {self.SIGCOPY_TIN_LOT_MAX:g} nên bỏ qua, "
+                            f"dùng lot cài đặt {lot_use:g}")
+        vol = round(max(vmin, min(vmax, round(lot_use / step) * step)), 8)
         n = max(1, min(10, int(snap.get("n", 1))))
         levels = entry_levels(side, lo, hi, n, float(snap.get("entry_step", 0.0) or 0.0))
         point = float(getattr(info, "point", 0.01) or 0.01)
@@ -14190,7 +14200,7 @@ class KronosDesktopApp:
             else:
                 done_txt.append(f"#{ticket} lệnh chờ {side} LIMIT {vol:g} lot ở {lvl:.{digits}f}{tp_txt}")
         # Mỗi lệnh 1 dòng (người dùng yêu cầu 02/12/2026)
-        self._sigcopy_event(f"{desc}\n" + "\n".join(f"- {x}" for x in done_txt))
+        self._sigcopy_event(f"{desc}{lot_note}\n" + "\n".join(f"- {x}" for x in done_txt))
 
     def _sigcopy_count_dup(self, symbol: str, is_buy: bool, sl: float, tp1: float):
         """Số lệnh copy (Magic SIGCOPY_MAGIC) của CÙNG kèo đang còn: cùng chiều, cùng TP1 (comment 'KRCP <TP1>'),
