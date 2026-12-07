@@ -32,6 +32,24 @@ class TestParser(unittest.TestCase):
         sig, _ = parse_signal("buy 3,620.5\nsl: 3615,5")
         self.assertEqual((sig["entry_lo"], sig["sl"], sig["tps"]), (3620.5, 3615.5, []))
 
+    def test_tin_co_ca_buy_va_sell_theo_sl(self):
+        """07/12/2026: câu nói thường có chữ 'sell' + kèo BUY -> chiều lệnh theo SL (SL dưới Entry = BUY)."""
+        tin = ("Vàng điều chỉnh luôn k đón sell mới buồn chứ.\nBUY #Vàng #Gold #Xauusd\n🔛  Entry 3725 3727\n"
+               "😓  SL 3715\n 🔼 TP 3738 - 3755 - Open\nAE tham khảo plan nha. Chủ động quản lý vốn nhé")
+        sig, why = parse_signal(tin)
+        self.assertEqual(why, "")
+        self.assertEqual((sig["side"], sig["entry_lo"], sig["entry_hi"], sig["sl"], sig["tps"], sig["lot"]),
+                         ("BUY", 3725.0, 3727.0, 3715.0, [3738.0, 3755.0], None))
+        sig, _ = parse_signal("buy hay sell đây ae\nEntry 3621\nSL 3633\nTP 3600")
+        self.assertEqual(sig["side"], "SELL")
+        self.assertIn("nằm trong vùng vào", parse_signal("buy sell\nEntry 3620 3630\nSL 3625")[1])
+
+    def test_doc_lot_trong_tin(self):
+        for tin, lot in (("BUY 3725 lot0.1\nSL 3715", 0.1), ("BUY 3725 lot 0.1\nSL 3715", 0.1),
+                         ("Sell 3621 SL 3633 lot: 0,05", 0.05), ("SELL 0.2 lot\nEntry 3621\nSL 3633", 0.2),
+                         ("BUY 3725\nSL 3715", None)):
+            self.assertEqual(parse_signal(tin)[0]["lot"], lot, tin)
+
     def test_khong_vao(self):
         self.assertEqual(parse_signal("chào ae, hôm nay sell nhé")[1], "not_signal")
         self.assertEqual(parse_signal("TP1 đã chạm, ae dời SL về entry")[1], "not_signal")
@@ -111,6 +129,18 @@ class TestHandle(unittest.TestCase):
         lines = app._telegram_queue.put.call_args[0][0][0].split("\n")
         self.assertTrue(lines[0].startswith("SELL "))
         self.assertEqual([ln[:7] for ln in lines[1:]], ["- #1001", "- #1002"])
+
+    def test_lot_theo_tin(self):
+        app = self.run_handle(SAMPLE + "\nlot 0.05", 3622.0, 3622.2)
+        reqs = [c[0][0] for c in app._send_mt5_order_with_retry.call_args_list]
+        self.assertEqual([r["volume"] for r in reqs], [0.05, 0.05])
+        self.assertIn("Lot theo tin: 0.05", app._telegram_queue.put.call_args[0][0][0])
+
+    def test_lot_tin_qua_lon_bo_qua(self):
+        app = self.run_handle(SAMPLE + "\nlot 5", 3622.0, 3622.2)
+        reqs = [c[0][0] for c in app._send_mt5_order_with_retry.call_args_list]
+        self.assertEqual([r["volume"] for r in reqs], [0.01, 0.01])
+        self.assertIn("nên bỏ qua", app._telegram_queue.put.call_args[0][0][0])
 
     def test_gia_lech_xa_khong_vao(self):
         app = self.run_handle(SAMPLE, 3617.0, 3617.2)                    # cách vùng 4 giá > 2

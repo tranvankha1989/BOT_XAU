@@ -7,7 +7,9 @@ Ví dụ tin:
     TP 3610- 3666 - 3566
 -> SELL, vùng vào 3621-3623, SL 3633, TP hợp lệ [3610, 3566] (3666 nằm sai phía với lệnh SELL nên bị bỏ).
 
-Chỉ nhận chữ BUY / SELL (không nhận "mua"/"bán": dễ nhầm với câu nói thường). Tin có cả BUY và SELL -> không vào.
+Chỉ nhận chữ BUY / SELL (không nhận "mua"/"bán": dễ nhầm với câu nói thường). Tin có cả BUY và SELL (vd câu nói thường
+"k đón sell" + kèo BUY, người dùng yêu cầu 07/12/2026) -> chiều lệnh theo SL: SL dưới vùng Entry = BUY, trên = SELL
+(cần dòng Entry). Tin có "lot 0.1" / "lot0.1" / "0.1 lot" -> trả "lot" (None nếu không có).
 """
 import re
 
@@ -17,6 +19,22 @@ _SELL_RE = re.compile(r"\bsell\b")
 _ENTRY_RE = re.compile(r"\b(?:entry|điểm vào|vùng vào|giá vào)\b")
 _SL_RE = re.compile(r"\b(?:sl|stop\s*loss|stoploss|cắt lỗ)\b")
 _TP_RE = re.compile(r"\b(?:tp|take\s*profit|chốt lời)\s*\d?(?!\d)")
+_LOT_RES = (re.compile(r"\blots?\s*[:=]?\s*(\d+(?:[.,]\d+)?)"),          # 'lot 0.1', 'lot0.1', 'lot: 0,05'
+            re.compile(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*lots?\b"))         # '0.1 lot'
+
+
+def parse_lot(text: str):
+    """Lot ghi trong tin ('lot 0.1', 'lot0.1', 'lot: 0,05', '0.1 lot'); None nếu không có hoặc số không hợp lệ."""
+    t = str(text or "").lower()
+    for rx in _LOT_RES:
+        for m in rx.finditer(t):
+            try:
+                v = float(m.group(1).replace(",", "."))
+            except (TypeError, ValueError):
+                continue
+            if 0 < v < 100:  # 'BUY 3725 lot 0.1': bỏ số giá đứng trước chữ lot
+                return v
+    return None
 
 
 def _nums(s: str) -> list:
@@ -58,9 +76,10 @@ def parse_signal(text: str, max_rel: float = 0.1):
     has_tp = any(_TP_RE.search(ln) for ln in lines)
     if not (has_buy or has_sell) or not (has_sl or has_entry or has_tp):
         return None, "not_signal"
-    if has_buy and has_sell:
-        return None, "Tin có cả BUY và SELL, không rõ chiều lệnh"
-    side = "BUY" if has_buy else "SELL"
+    both = has_buy and has_sell
+    if both and not has_entry:
+        return None, "Tin có cả BUY và SELL mà không có dòng Entry, không rõ chiều lệnh"
+    side = "BUY" if has_buy else "SELL"  # tin có cả 2 chữ: tạm, xác định lại theo SL bên dưới
 
     # Vùng vào: dòng có chữ Entry; không có thì lấy số ngay sau chữ BUY/SELL trên cùng dòng
     entry_nums = []
@@ -103,6 +122,13 @@ def parse_signal(text: str, max_rel: float = 0.1):
                 break
     if sl is None:
         return None, "Không đọc được SL"
+    if both:
+        if sl < lo:
+            side = "BUY"
+        elif sl > hi:
+            side = "SELL"
+        else:
+            return None, f"Tin có cả BUY và SELL, SL {sl:g} nằm trong vùng vào nên không rõ chiều lệnh"
     if side == "BUY" and not sl < lo:
         return None, f"SL {sl:g} không nằm dưới giá vào của lệnh BUY"
     if side == "SELL" and not sl > hi:
@@ -119,7 +145,7 @@ def parse_signal(text: str, max_rel: float = 0.1):
         ok = (x > hi) if side == "BUY" else (x < lo)
         (tps if ok else bad).append(x)
     tps = sorted(dict.fromkeys(tps), key=lambda x: abs(x - mid))
-    return {"side": side, "entry_lo": lo, "entry_hi": hi, "sl": sl, "tps": tps, "bad_tps": bad}, ""
+    return {"side": side, "entry_lo": lo, "entry_hi": hi, "sl": sl, "tps": tps, "bad_tps": bad, "lot": parse_lot(t)}, ""
 
 
 def pick_tp(tps: list, idx: int, mode: str) -> float:
