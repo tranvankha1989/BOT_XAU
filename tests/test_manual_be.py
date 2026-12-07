@@ -870,6 +870,27 @@ class TestManualCover(unittest.TestCase):
         self.assertIn("manual_cover", b.PARAM_HELP_GUIDE)
 
 
+class TestManualCoverBotSl(unittest.TestCase):
+    """Lỗi 07/12: lệnh bot tự đặt SL (ô SL tự đặt) không bao giờ gánh SL lệnh vào sau."""
+    def setUp(self):
+        p = mock.patch.object(b, "mt5", FAKE_MT5)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_lenh_bot_tu_dat_sl_van_ganh(self):
+        book = {1: _pos(1, price_current=3800.2, sl=0.0, tp=0.0)}
+        app = _app()
+        app._positions_get_checked = mock.Mock(side_effect=lambda symbol: list(book.values()))
+        step = lambda: app._manual_be_step("XAUUSDm", 100.0, 0.1, act=True, sl_usd=10.0, trig_price=True, cover=True)
+        step()  # bot đặt SL lỗ 10 USD cho #1
+        book[1] = _pos(1, price_current=3812.0, sl=3790.0, tp=0.0)
+        step()  # sàn đã nhận SL
+        book[2] = _pos(2, price_open=3812.0, price_current=3812.0, sl=3802.0, tp=0.0)
+        app._dispatch_pos_action_async.reset_mock()
+        step()
+        self.assertIn((1, 3810.1, 0.0), _sent(app))
+
+
 class TestManualOwnOnly(unittest.TestCase):
     """06/12/2026: chỉ quản lý lệnh tay lúc đầu chưa có SL lẫn TP; người dùng tự sửa SL/TP thì bot thôi quản lý."""
     def setUp(self):
