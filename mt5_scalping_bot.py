@@ -17067,7 +17067,7 @@ class KronosDesktopApp:
         ana_tf_val = str(cfg.get("analysis_tf", tf_val)).strip() or tf_val
         mode_desc = f"AI phân tích đóng nến {ana_tf_val} -> Python canh vùng giá {tf_val}/Tick" if ana_tf_val != tf_val else f"Canh đóng nến {tf_val} & bám sát vùng giá AI"
         if self._ss_mode_on(pk):
-            mode_desc = "Buy Sell 2 đầu: mỗi nến đóng đặt BUY STOP + SELL STOP theo Mục 6, không chạy AI"
+            mode_desc = "Buy Sell 2 đầu: mỗi nến đóng đặt BUY STOP + SELL STOP theo Mục 8, không chạy AI"
         self.log(f"[{pk} - {sym}] Đã BẬT công tắc AUTO ({mode_desc})...")
         if self.profile_ctx[pk].get("cached_mean_df") is None and not self.profile_ctx[pk].get("is_analyzing", False):
             self.enqueue_ai_scan(profile_key=pk, reason="AUTO_CANDLE")
