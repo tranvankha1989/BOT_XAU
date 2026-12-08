@@ -115,7 +115,7 @@ class TestBtSettings(Base):
 
     def test_section_map_shared(self):
         m = b.KronosDesktopApp.SETTINGS_SECTION_MAP
-        self.assertEqual(sorted(m.keys()), [1, 2, 3, 4, 5])
+        self.assertEqual(sorted(m.keys()), [1, 2, 3, 4, 5, 8])  # 8 = Buy Sell 2 đầu (08/12/2026)
         self.assertIn("max_hold_mins", m[3][1])
         self.assertIn("allow_opposite_entry", m[2][1])
 

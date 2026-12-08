@@ -216,10 +216,50 @@ PARAM_HELP_GUIDE = {
         "what_is_it": "Số luồng CPU dùng để chạy phân tích AI. Chỉ ảnh hưởng TỐC ĐỘ, không làm AI chính xác hơn. Hai máy đặt CÙNG số luồng sẽ cho kết quả phân tích AI giống nhau (khác số luồng thì sai số làm tròn khác, đôi khi đổi kịch bản AI). Áp dụng chung cho cả XAUUSD và BTCUSD.",
         "how_to_set": "- Auto (mặc định): bot tự chọn mức an toàn của máy (tối đa 4 luồng và không quá 1/2 số luồng CPU).\n- Muốn 2 máy ra cùng kết quả: đặt cùng một số trên cả 2 máy, chọn số mà máy YẾU hơn chạy được (vd. 2).\n- Chọn vượt mức an toàn của máy (vd. 6, 8 trên máy 4 luồng): bot tự hạ về mức an toàn và ghi log, để chống quá tải/sập nguồn."
     },
+    "ssb_mode": {
+        "title": "Mục 8: Đặt lệnh chờ theo",
+        "what_is_it": "Chỗ đặt cặp BUY STOP + SELL STOP mỗi khi 1 cây nến đóng:\n- Nến M1 / M5 / M15 / M30 / H1 / H4: BUY STOP ở ĐỈNH, SELL STOP ở ĐÁY cây nến VỪA ĐÓNG của khung đó (cộng ô Khoảng cách Entry). Khung này cũng là nhịp đặt lệnh (mỗi nến 1 lần).\n- Giá hiện tại: cách giá lúc nến đóng đúng ô Khoảng cách Entry; nhịp theo Khung vào lệnh ở Mục 1.",
+        "how_to_set": "- Mặc định: Nến M5.\n- Đánh nhanh: Nến M1 (vào lệnh nhiều hơn, dễ bị quét hơn)."
+    },
+    "ssb_dist": {
+        "title": "Mục 8: Khoảng cách Entry (Giá)",
+        "what_is_it": "Đặt theo nến: số giá ĐỆM thêm trên đỉnh / dưới đáy nến (0 = đúng đỉnh/đáy). Đặt theo Giá hiện tại: số giá tính từ giá lúc nến đóng (phải > 0).",
+        "how_to_set": "- Mặc định 0.\n- Thêm đệm nhỏ (vd 0.2 với vàng) để giảm khớp do râu nến chạm đúng đỉnh/đáy."
+    },
+    "ssb_lot": {
+        "title": "Mục 8: Lot mỗi lệnh",
+        "what_is_it": "Khối lượng mỗi lệnh chờ BUY STOP / SELL STOP của bot 2 đầu (ô Khối lượng ở Mục 1 không dùng cho kiểu này).",
+        "how_to_set": "- Mặc định 0.01."
+    },
+    "ssb_sl_usd": {
+        "title": "Mục 8: SL (USD)",
+        "what_is_it": "Mỗi lệnh chờ đặt sẵn SL sao cho chạm SL thì lỗ đúng số USD này theo lot (BUY dưới giá khớp, SELL trên giá khớp). Bắt buộc > 0, bằng 0 thì bot không đặt lệnh.",
+        "how_to_set": "- Mặc định 5.\n- Lot 0.01 vàng: 1 USD = 1 giá (5 USD = SL cách 5 giá)."
+    },
+    "ssb_tp_usd": {
+        "title": "Mục 8: Chốt lời (USD)",
+        "what_is_it": "Lệnh lãi từ số USD này trở lên thì bot đóng. Nếu ô Trượt SL > 0 thì chạm Chốt lời KHÔNG đóng mà để SL trượt tiếp (lãi Chốt lời + 1 bậc -> SL khóa Chốt lời...). Bot tự đóng nên app phải đang mở.",
+        "how_to_set": "- 0 = Tắt (Mặc định)."
+    },
+    "ssb_be_price": {
+        "title": "Mục 8: Dời BE khi lãi (Giá)",
+        "what_is_it": "Lãi đạt số GIÁ này (tính từ giá khớp) thì SL dời về Entry + BE+, đúng 1 lần.",
+        "how_to_set": "- 0 = Tắt.\n- Vàng mặc định 3."
+    },
+    "ssb_be_plus": {
+        "title": "Mục 8: Giá BE+ (Giá)",
+        "what_is_it": "Khi dời BE, SL đặt ở Entry cộng thêm số giá này (BUY) / trừ đi (SELL) để có lãi nhỏ bù phí.",
+        "how_to_set": "- Vàng mặc định 0.2."
+    },
+    "ssb_trail_usd": {
+        "title": "Mục 8: Trượt SL mỗi bậc lãi (USD)",
+        "what_is_it": "Như lệnh tay: mỗi bậc lãi bằng số USD này thì SL nhích lên 1 bậc (bậc 1 về Entry + BE+, bậc k khóa (k-1) x số này), không lùi. Có ô Chốt lời > 0 thì chỉ trượt sau mốc Chốt lời.",
+        "how_to_set": "- 0 = Tắt (Mặc định)."
+    },
     "trade_method": {
         "title": "Cách vào lệnh",
-        "what_is_it": "Cách bot tự vào lệnh khi bật AUTO:\n- Phân tích AI: như trước, AI Kronos phân tích rồi vào lệnh.\n- Buy Sell 2 đầu: KHÔNG chạy AI. Mỗi khi 1 cây nến đóng, bot đặt 1 lệnh BUY STOP và 1 lệnh SELL STOP theo các ô 'Lệnh chờ 2 đầu' ở Mục 6 của mã này (đặt theo đỉnh/đáy nến hoặc cách giá, lot, SL tự đặt USD). Một bên khớp thì hủy bên kia. Lệnh đã khớp được quản lý bằng các ô của mã ở Mục 6 (dời BE, trượt SL, chốt lời).\n- Nến mới đóng mà cặp cũ chưa khớp: hủy cặp cũ, đặt lại theo nến mới. Đang có lệnh 2 đầu chưa đóng: không đặt cặp mới. Tắt AUTO: hủy cặp chờ chưa khớp.\n- Bật ô Lệnh ẢO thì lệnh chờ và lệnh khớp đều chạy ảo.",
-        "how_to_set": "- Mặc định: Phân tích AI.\n- Chọn Buy Sell 2 đầu: phải BẬT quản lý lệnh tay của mã ở Mục 6 và ô 'SL tự đặt' > 0. Khung nến lấy theo ô 'Lệnh chờ 2 đầu: đặt theo' (chọn Giá hiện tại thì dùng Khung vào lệnh).\n- Các giới hạn của bot AI (lỗ tối đa ngày, nghỉ sau chuỗi thua...) KHÔNG áp dụng cho kiểu này."
+        "what_is_it": "Cách bot tự vào lệnh khi bật AUTO:\n- Phân tích AI: như trước, AI Kronos phân tích rồi vào lệnh.\n- Buy Sell 2 đầu: KHÔNG chạy AI. Mỗi khi 1 cây nến đóng, bot đặt 1 lệnh BUY STOP và 1 lệnh SELL STOP theo các ô ở Mục 8 (hiện ra khi chọn kiểu này): đặt theo nến, khoảng cách Entry, lot, SL, chốt lời, dời BE, trượt SL. Một bên khớp thì hủy bên kia.\n- Nến mới đóng mà cặp cũ chưa khớp: hủy cặp cũ, đặt lại theo nến mới. Đang có lệnh 2 đầu chưa đóng: không đặt cặp mới. Tắt AUTO: hủy cặp chờ chưa khớp.\n- Bật ô Lệnh ẢO thì lệnh chờ và lệnh khớp đều chạy ảo.",
+        "how_to_set": "- Mặc định: Phân tích AI.\n- Chọn Buy Sell 2 đầu: cài ở Mục 8, bấm LƯU. Ô SL (USD) phải > 0. Ô Khối lượng / Số lệnh tối đa ở Mục 1 và Mục 2, 3 không dùng cho kiểu này.\n- Các giới hạn của bot AI (lỗ tối đa ngày, nghỉ sau chuỗi thua...) KHÔNG áp dụng cho kiểu này."
     },
     "paper_trade": {
         "title": "Lệnh ẢO (không gửi lệnh lên MT5)",
@@ -733,6 +773,14 @@ DEFAULT_PROFILE_SETTINGS = {
         "ai_threads": "Auto",
         "paper_trade": False,
         "trade_method": "Phân tích AI",
+        "ssb_mode": "Nến M5",
+        "ssb_dist": "0",
+        "ssb_lot": "0.01",
+        "ssb_sl_usd": "5",
+        "ssb_tp_usd": "0",
+        "ssb_be_price": "3",
+        "ssb_be_plus": "0.2",
+        "ssb_trail_usd": "0",
         "scenarios": "8",
         "consensus": "75",
         "max_dispersion": "2.5",
@@ -811,6 +859,14 @@ DEFAULT_PROFILE_SETTINGS = {
         "ai_threads": "Auto",
         "paper_trade": False,
         "trade_method": "Phân tích AI",
+        "ssb_mode": "Nến M5",
+        "ssb_dist": "0",
+        "ssb_lot": "0.01",
+        "ssb_sl_usd": "5",
+        "ssb_tp_usd": "0",
+        "ssb_be_price": "100",
+        "ssb_be_plus": "5.0",
+        "ssb_trail_usd": "0",
         "scenarios": "8",
         "consensus": "75",
         "max_dispersion": "2.5",
@@ -3261,6 +3317,8 @@ class KronosDesktopApp:
             self._build_menu_manual_sigcopy(menu_body)
         except Exception as _e:
             self._write_file_log(f"[MENU] Không dựng được Mục 6/7: {_e}", is_error=True)
+        # Mục 8: Buy Sell 2 đầu (08/12/2026), chỉ hiện khi Cách vào lệnh = Buy Sell 2 đầu
+        self._build_menu_ss_bot(menu_body)
 
         # KHỐI LƯU CÀI ĐẶT DUY NHẤT Ở ĐÁY CÙNG MENU TRÁI (DƯỚI CÙNG GIAO DIỆN)
         save_card = tk.Frame(left_panel, bg="#121722", padx=8, pady=6, highlightthickness=1, highlightbackground="#263147")
@@ -6870,6 +6928,14 @@ class KronosDesktopApp:
             "ai_threads": self.ai_threads_var,
             "paper_trade": self.paper_trade_var,
             "trade_method": self.trade_method_var,
+            "ssb_mode": self.ssb_mode_var,
+            "ssb_dist": self.ssb_dist_var,
+            "ssb_lot": self.ssb_lot_var,
+            "ssb_sl_usd": self.ssb_sl_usd_var,
+            "ssb_tp_usd": self.ssb_tp_usd_var,
+            "ssb_be_price": self.ssb_be_price_var,
+            "ssb_be_plus": self.ssb_be_plus_var,
+            "ssb_trail_usd": self.ssb_trail_usd_var,
             "scenarios": self.scenarios_var,
             "consensus": self.consensus_var,
             "max_dispersion": self.max_dispersion_var,
@@ -7517,6 +7583,7 @@ class KronosDesktopApp:
         3: ("Mục 3: Quản lý lệnh & Chốt lời", ["auto_be", "be_trigger_r", "auto_trail", "trail_dist_r", "auto_rev_close", "rev_consensus", "rev_be_consensus", "rev_min_move", "be_plus_price", "rev_loss_mode", "basket_tp_usd", "basket_cooldown_mins", "max_hold_mins", "max_hold_action", "daily_tp_usd", "daily_sl_usd", "max_consec_loss", "cooldown_mins", "fast_sl_cooldown_candles", "fast_sl_same_dir", "recovery_close", "stack_half_be", "recovery_mode", "ai_selfcheck_n", "ai_selfcheck_candles", "ai_selfcheck_min_pct"]),
         4: ("Mục 4: Phân tích AI & Mô hình", ["engine", "model", "hf_space", "hf_token", "lookback", "pred_len", "ai_temperature", "debug_trace"]),
         5: ("Mục 5: Thông báo & Điều khiển Telegram", ["telegram_enabled", "telegram_bot_token", "telegram_chat_id", "telegram_admin_ids", "telegram_notify_open", "telegram_notify_close"]),
+        8: ("Mục 8: Buy Sell 2 đầu", ["ssb_mode", "ssb_dist", "ssb_lot", "ssb_sl_usd", "ssb_tp_usd", "ssb_be_price", "ssb_be_plus", "ssb_trail_usd"]),
     }
 
     def _get_effective_defaults(self, pk: str) -> dict:
@@ -13243,8 +13310,7 @@ class KronosDesktopApp:
             waiting = self._ss_auto_waiting(pk, symbol)
             if not waiting:
                 return
-            cfg = dict((self.__dict__.get("_ss_cfg_snap") or {}).get(pk) or {})
-            cfg["symbol"] = symbol or waiting[0]["sym"]
+            cfg = dict(self._ss_bot_cfg(pk), symbol=symbol or waiting[0]["sym"])
             self._ss_cancel(pk, cfg, auto_only=True)
         except Exception as e:
             self._write_file_log(f"[LỆNH CHỜ 2 ĐẦU] Lỗi hủy cặp lệnh bot: {e}", is_error=True)
@@ -13257,17 +13323,12 @@ class KronosDesktopApp:
             ctx["pending_pullback_order"] = None
             if pk == self.active_profile_key:
                 self.pending_pullback_order = None
-        name = self.MANUAL_MGR_NAMES.get(pk, pk)
-        cfg = (self.__dict__.get("_ss_cfg_snap") or {}).get(pk)
+        cfg = dict(self._ss_bot_cfg(pk), symbol=symbol)
         bad = None
-        if not cfg:
-            bad = "chưa đọc được cài đặt Mục 6"
-        elif not cfg.get("on"):
-            bad = f"quản lý lệnh tay {name} ở Mục 6 đang TẮT (cần bật để bot đặt SL, dời BE, trượt SL)"
-        elif float(cfg.get("sl_usd", 0) or 0) <= 0:
-            bad = f"ô 'SL tự đặt' của {name} ở Mục 6 đang = 0"
-        elif cfg.get("symbol") != symbol:
-            bad = f"mã ở Mục 6 ({cfg.get('symbol')}) khác mã bot ({symbol})"
+        if float(cfg.get("sl_usd", 0) or 0) <= 0:
+            bad = "ô SL (USD) ở Mục 8 đang = 0"
+        elif cfg["lot"] <= 0:
+            bad = "ô Lot ở Mục 8 đang = 0"
         if bad:
             now_m = time.monotonic()
             if now_m - ctx.get("_ss_warn_ts", -1e9) >= 300.0:
@@ -13607,7 +13668,7 @@ class KronosDesktopApp:
             if kind == "copy":
                 self._sigcopy_event(text)
                 return
-            self.log("[Lệnh tay] " + " | ".join(x.strip() for x in str(text).splitlines() if x.strip()))
+            self.log(("[Bot 2 đầu] " if kind == "ss" else "[Lệnh tay] ") + " | ".join(x.strip() for x in str(text).splitlines() if x.strip()))
             # Mức báo Telegram (06/12/2026): 'close' = chỉ tin đóng lệnh, 'all' = mọi tin, 'off' = không gửi
             mode = self.__dict__.get("_mm_notify_mode", "close")
             if mode == "off" or (mode == "close" and event != "close"):
@@ -13642,7 +13703,7 @@ class KronosDesktopApp:
         """Lệnh copy / lệnh tay vừa đóng: tra deals của lệnh (chờ lịch sử MT5 tối đa ~6 giây), báo lãi/lỗ + lý do. Luồng nền.
         Lệnh đóng bằng nút Đóng hết / Đóng-Hủy BUY, SELL (KR_CPALL) không báo riêng: tin của nút đã tổng hợp."""
         side, open_p, vol, sym = info
-        who = "copy" if kind == "copy" else "tay"
+        who = {"copy": "copy", "ss": "bot 2 đầu"}.get(kind, "tay")
         deals = None
         for _i in range(4):
             try:
@@ -13701,8 +13762,10 @@ class KronosDesktopApp:
 
     def _manual_be_step(self, symbol: str, trig: float, be_plus: float, act: bool = True, sl_usd: float = 0.0,
                         tp_usd: float = 0.0, trig_price: bool = False, trail_usd: float = 0.0,
-                        cover: bool = False, own_only: bool = False):
-        """Lệnh vào tay (Magic = 0, cùng symbol) CÓ SL: lãi đạt trig x 1R (1R = |Entry - SL đầu tiên thấy ở vùng lỗ);
+                        cover: bool = False, own_only: bool = False, magics=None, st_key: str = None,
+                        kind: str = "manual"):
+        """magics / st_key / kind (08/12/2026): bot 'Buy Sell 2 đầu' dùng chung hàm cho lệnh Magic SS (trạng thái riêng st_key,
+        thông số Mục 8). Mặc định: lệnh vào tay (Magic = 0, cùng symbol) CÓ SL: lãi đạt trig x 1R (1R = |Entry - SL đầu tiên thấy ở vùng lỗ);
         trig_price=True (Vàng, 04/12/2026): lãi đạt trig GIÁ tính từ Entry, không cần 1R
         -> dời SL về Entry + be_plus (giữ TP). Mỗi lệnh chỉ dời 1 lần: SL đã ở Entry trở lên (bot dời hoặc người dùng tự dời)
         thì không đụng lại. Không đóng lệnh, không nới SL. act=False (mã đang tắt): chỉ đọc để hiện bảng, không sửa lệnh.
@@ -13714,10 +13777,10 @@ class KronosDesktopApp:
         raw = self._positions_get_checked(symbol=symbol) if symbol else []
         if raw is None:
             return None
-        # Gồm lệnh bot 'Buy Sell 2 đầu' (Magic SS_MAGIC thật/ảo, 08/12/2026): quản lý y như lệnh tay
-        ss_mg = self._ss_magic_set()
-        manual = [p for p in raw if getattr(p, "magic", None) == 0 or getattr(p, "magic", None) in ss_mg]
-        st = self.__dict__.setdefault("_manual_be_state", {}).setdefault(symbol, {"r": {}, "done": set(), "moved": set()})
+        mset = set(magics) if magics else {0}
+        manual = [p for p in raw if getattr(p, "magic", None) in mset]
+        all_open = {p.ticket for p in raw}
+        st = self.__dict__.setdefault("_manual_be_state", {}).setdefault(st_key or symbol, {"r": {}, "done": set(), "moved": set()})
         r_map, done, moved = st["r"], st["done"], st["moved"]
         sl_req, sl_done, warned = st.setdefault("sl_req", set()), st.setdefault("sl_done", set()), st.setdefault("warned", set())
         open_t = {p.ticket for p in manual}
@@ -13729,7 +13792,7 @@ class KronosDesktopApp:
         for t in [t for t in tp_try_ if t not in open_t]:
             tp_try_.pop(t, None)
         # Báo Telegram khi lệnh tay đóng (người dùng yêu cầu 02/12/2026; chỉ khi mã đang BẬT quản lý)
-        self._cm_track_closed("manual", st.setdefault("known", {}), manual, act)
+        self._cm_track_closed(kind, st.setdefault("known", {}), manual, act)
         if not manual:
             return []
         tols = self._get_symbol_tolerances(symbol)
@@ -13781,7 +13844,7 @@ class KronosDesktopApp:
                     hands_log.add(q.ticket)
                     self.log(f"[Lệnh tay {symbol}] Lệnh tay #{q.ticket}: bạn tự sửa SL/TP -> bot thôi quản lý lệnh này")
         ss_wait = self._ss_wait_set()  # lệnh chờ 2 đầu chưa khớp: giữ bản ghi đăng ký trước (08/12/2026)
-        for k in [k for k, r in mg.items() if r.get("sym") == symbol and int(k) not in open_t and int(k) not in ss_wait]:
+        for k in [k for k, r in mg.items() if r.get("sym") == symbol and int(k) not in all_open and int(k) not in ss_wait]:
             mg.pop(k, None)
             mg_changed = True
         if mg_changed:
@@ -13940,9 +14003,9 @@ class KronosDesktopApp:
                     status = f"Chưa có SL -> đang đặt SL {sl_target:.{digits}f}"
                     tg_m = f"Đặt SL lệnh tay {side} #{p.ticket} ({symbol})\n- SL {sl_target:.{digits}f}, chạm là lỗ khoảng {sl_usd:g}$"
                     if is_ui_thread:
-                        self._dispatch_pos_action_async(("MANUAL_SL", p.ticket), self._cm_modify_notify, p, sl_target, p.tp, "manual", tg_m)
+                        self._dispatch_pos_action_async(("MANUAL_SL", p.ticket), self._cm_modify_notify, p, sl_target, p.tp, kind, tg_m)
                     else:
-                        self._cm_modify_notify(p, sl_target, p.tp, "manual", tg_m)
+                        self._cm_modify_notify(p, sl_target, p.tp, kind, tg_m)
             elif p.ticket in done or at_be:
                 done.add(p.ticket)
                 status = ("Bot đã dời SL về BE+, không đụng lại" if p.ticket in moved
@@ -13965,8 +14028,8 @@ class KronosDesktopApp:
                 tg_m = (f"Dời BE lệnh tay {side} #{p.ticket} ({symbol})\n- SL về {target:.{digits}f} (Entry+{be_plus:g}), "
                         f"lãi đạt {gain_txt}")
                 if is_ui_thread:
-                    self._dispatch_pos_action_async(("MANUAL_BE", p.ticket), self._cm_modify_notify, p, target, p.tp, "manual", tg_m)
-                elif self._cm_modify_notify(p, target, p.tp, "manual", tg_m):
+                    self._dispatch_pos_action_async(("MANUAL_BE", p.ticket), self._cm_modify_notify, p, target, p.tp, kind, tg_m)
+                elif self._cm_modify_notify(p, target, p.tp, kind, tg_m):
                     done.add(p.ticket)
             if p.ticket in cover_note and p.ticket not in self._cm_protected():
                 status += cover_note[p.ticket]
@@ -14032,6 +14095,28 @@ class KronosDesktopApp:
                     read_err = True
                 else:
                     all_rows.extend(rows)
+            # Lệnh bot 'Buy Sell 2 đầu' (08/12/2026): quản lý bằng thông số Mục 8, trạng thái riêng (st_key '<mã>|ss')
+            for pk in ("XAUUSD", "BTCUSD"):
+                try:
+                    sym_b = str(self._get_profile_cfg(pk).get("symbol", "")).strip()
+                    if not sym_b:
+                        continue
+                    st_key = sym_b + "|ss"
+                    known = ((self.__dict__.get("_manual_be_state") or {}).get(st_key) or {}).get("known")
+                    if not self._ss_mode_on(pk) and not known:
+                        continue
+                    c = self._ss_bot_cfg(pk)
+                    rows = self._manual_be_step(sym_b, c["be_price"] if c["be_price"] > 0 else 1e9, c["be_plus"], act=True,
+                                                sl_usd=c["sl_usd"], tp_usd=c["tp_usd"], trig_price=True,
+                                                trail_usd=c["trail_usd"], magics=self._ss_magic_set(), st_key=st_key, kind="ss")
+                    for r in (rows or []):
+                        r["status"] = "Bot 2 đầu: " + str(r.get("status", ""))
+                        all_rows.append(r)
+                except Exception as e_ss:
+                    now_m = time.monotonic()
+                    if now_m - self.__dict__.get("_ss_mgr_err_ts", -1e9) >= 60.0:
+                        self.__dict__["_ss_mgr_err_ts"] = now_m
+                        self._write_file_log(f"[LỆNH CHỜ 2 ĐẦU] Lỗi quản lý lệnh bot 2 đầu: {e_ss}", is_error=True)
             if visible:
                 head = " | ".join(parts)
                 head += (" | Không đọc được lệnh từ MT5, thử lại sau 1 giây" if read_err
@@ -14062,6 +14147,62 @@ class KronosDesktopApp:
                             + (f"; lãi {tp_usd:g} USD thì chốt" if tp_usd > 0 else "") + ")" if on else ""))
             last[pk] = on
         self._manual_mgr_tick()
+
+    def _build_menu_ss_bot(self, menu_body):
+        """Mục 8: thông số bot 'Buy Sell 2 đầu' (khóa hồ sơ ssb_*, lưu bằng nút LƯU như Mục 1-5). Ẩn khi Cách vào lệnh
+        (Mục 1) không phải Buy Sell 2 đầu (người dùng yêu cầu 08/12/2026)."""
+        holder = tk.Frame(menu_body, bg=PANEL_BG)
+        holder.pack(fill=tk.X)
+        sec8 = CollapsibleSection(holder, "8. Buy Sell 2 đầu (bot tự đánh)", initially_open=False,
+                                  group_list=self.accordion_sections, on_reset=lambda: self.reset_section_settings(8))
+        c = sec8.content
+        self.ssb_mode_var = self._add_labeled_combo(c, "Đặt lệnh chờ theo:", list(self.SS_MODES), "Nến M5", help_key="ssb_mode")
+        self.ssb_dist_var = self._add_labeled_entry(c, "Khoảng cách Entry (Giá):", "0", help_key="ssb_dist")
+        self.ssb_lot_var = self._add_labeled_entry(c, "Lot mỗi lệnh:", "0.01", help_key="ssb_lot")
+        self.ssb_sl_usd_var = self._add_labeled_entry(c, "SL (USD):", "5", help_key="ssb_sl_usd")
+        self.ssb_tp_usd_var = self._add_labeled_entry(c, "Chốt lời (USD, 0=Tắt):", "0", help_key="ssb_tp_usd")
+        self.ssb_be_price_var = self._add_labeled_entry(c, "Dời BE khi lãi (Giá, 0=Tắt):", "3", help_key="ssb_be_price")
+        self.ssb_be_plus_var = self._add_labeled_entry(c, "Giá BE+ (Giá):", "0.2", help_key="ssb_be_plus")
+        self.ssb_trail_usd_var = self._add_labeled_entry(c, "Trượt SL mỗi bậc lãi (USD, 0=Tắt):", "0", help_key="ssb_trail_usd")
+        tk.Label(c, text="Một bên khớp thì hủy bên kia. Nến mới đóng mà chưa khớp: đặt lại theo nến mới. Đang có lệnh: chờ lệnh đóng.",
+                 bg=PANEL_BG, fg="#64748b", font=("Segoe UI", 7, "italic"), justify=tk.LEFT, anchor="w",
+                 wraplength=330).pack(fill=tk.X, pady=(2, 2))
+        tk.Button(
+            c, text="↺ Khôi phục mặc định Mục 8 (Buy Sell 2 đầu)", bg="#161e2e", fg="#94a3b8",
+            font=("Segoe UI", 7, "bold"), relief=tk.FLAT, pady=2, cursor="hand2",
+            command=lambda: self.reset_section_settings(8)
+        ).pack(fill=tk.X, pady=(4, 2))
+        self._ss_sec8 = sec8
+
+        def _vis(*_a):
+            try:
+                on = str(self.trade_method_var.get()).strip() == TRADE_METHODS[1]
+                if on and not sec8.winfo_manager():
+                    sec8.pack(fill=tk.X, pady=2)
+                elif not on and sec8.winfo_manager():
+                    sec8.pack_forget()
+            except Exception:
+                pass
+        _vis()
+        try:
+            self.trade_method_var.trace_add("write", _vis)
+        except Exception:
+            pass
+
+    def _ss_bot_cfg(self, pk: str) -> dict:
+        """Thông số bot 2 đầu (Mục 8) của hồ sơ pk, đọc được ở luồng nền (_get_profile_cfg)."""
+        cfg = self._get_profile_cfg(pk)
+        dflt = DEFAULT_PROFILE_SETTINGS.get(pk, {})
+
+        def _f(k):
+            try:
+                return float(str(cfg.get(k, dflt.get(k, "0"))).strip().replace(",", ".") or "0")
+            except (TypeError, ValueError):
+                return 0.0
+        mode = str(cfg.get("ssb_mode", dflt.get("ssb_mode", "Nến M5"))).strip()
+        return {"on": True, "symbol": str(cfg.get("symbol", "")).strip(), "mode": mode if mode in self.SS_MODES else "Nến M5",
+                "dist": _f("ssb_dist"), "lot": _f("ssb_lot"), "sl_usd": _f("ssb_sl_usd"), "tp_usd": _f("ssb_tp_usd"),
+                "be_price": _f("ssb_be_price"), "be_plus": _f("ssb_be_plus"), "trail_usd": _f("ssb_trail_usd")}
 
     def _build_menu_manual_sigcopy(self, menu_body):
         """Menu trái Mục 6 (Lệnh tay) và Mục 7 (Copy kèo): ô cài đặt chuyển từ 2 tab dưới lên menu (người dùng yêu cầu
