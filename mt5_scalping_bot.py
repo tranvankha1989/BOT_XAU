@@ -13373,7 +13373,15 @@ class KronosDesktopApp:
             return
         ctx["_ss_last_ts"] = last_ts
         mg = self._ss_magic_set()
-        if any(getattr(p, "magic", None) in mg for p in pos):
+        busy = [p for p in pos if getattr(p, "magic", None) in mg]
+        if busy:
+            # Nhật ký chẩn đoán (08/12/2026): mỗi nến 1 dòng, để biết vì sao bot chưa đặt cặp mới
+            try:
+                self.log(f"[Bot 2 đầu] Nến mới đóng nhưng chưa đặt cặp mới: còn lệnh 2 đầu đang mở "
+                         + ", ".join(f"#{p.ticket}" + (" (ẢO)" if int(p.magic) >= self.PAPER_MAGIC_BASE else "") for p in busy)
+                         + " -> chờ lệnh này đóng.")
+            except Exception:
+                pass
             return  # đang có lệnh 2 đầu chưa đóng: không đặt cặp mới
         if self._ss_auto_waiting(pk, symbol):
             self._ss_cancel(pk, cfg, auto_only=True)
