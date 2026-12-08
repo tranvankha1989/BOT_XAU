@@ -13365,10 +13365,20 @@ class KronosDesktopApp:
         # (Dời BE, BE+, trượt SL, chốt lời đã đọc lại mỗi giây trong _manual_mgr_tick.)
         sig = (cfg["mode"], cfg["dist"], cfg["lot"], cfg["sl_usd"], self._ss_magic(pk))
         old_sig = ctx.get("_ss_cfg_sig")
-        ctx["_ss_cfg_sig"] = sig
-        if old_sig is not None and old_sig != sig and ctx.get("_ss_last_ts") is not None:
-            ctx["_ss_last_ts"] = None
-            self.log(f"[Bot 2 đầu] {symbol}: thông số đặt lệnh Mục 8 vừa đổi -> cặp chờ chưa khớp được đặt lại ngay theo thông số mới; "
+        now_m = time.monotonic()
+        if old_sig != sig:
+            ctx["_ss_cfg_sig"] = sig
+            if old_sig is not None:
+                # Ô Mục 8 được đọc ngay khi gõ (chưa cần LƯU): chờ thông số đứng yên 3 giây mới dùng, tránh đặt lệnh
+                # theo số đang gõ dở (vd SL 66 USD khi gõ 6 -> 66 -> 5, 08/12/2026)
+                ctx["_ss_sig_since"] = now_m
+                if ctx.get("_ss_last_ts") is not None:
+                    ctx["_ss_last_ts"] = None
+                    ctx["_ss_sig_log"] = True
+        if now_m - ctx.get("_ss_sig_since", -1e9) < 3.0:
+            return
+        if ctx.pop("_ss_sig_log", False):
+            self.log(f"[Bot 2 đầu] {symbol}: thông số đặt lệnh Mục 8 vừa đổi -> cặp chờ chưa khớp được đặt lại theo thông số mới; "
                      "nếu đang có lệnh 2 đầu chạy thì lệnh đó giữ thông số cũ, đóng xong mới áp dụng thông số mới.")
         tf_key = self.SS_TF.get(cfg.get("mode", "")) or self.SS_TF.get("Nến " + str(scalp_tf)) or self.SS_TF["Nến M5"]
         with self._mt5_lock:
