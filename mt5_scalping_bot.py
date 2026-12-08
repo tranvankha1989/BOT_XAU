@@ -373,6 +373,16 @@ PARAM_HELP_GUIDE = {
         "what_is_it": "Bảo vệ phần lãi của lệnh tay theo bậc USD. VD đặt 2: lãi 2 USD -> SL về Entry + BE+; lãi 4 USD -> SL khóa 2 USD; lãi 6 USD -> khóa 4 USD... SL luôn đi sau phần lãi khoảng 1 bậc, chỉ nhích theo chiều có lãi, không lùi.\n- Nếu ô Chốt lời (USD) > 0: chạm Chốt lời KHÔNG đóng lệnh, trượt chỉ bắt đầu SAU mốc đó. VD Chốt lời 50, bậc 10: lãi dưới 60 chỉ có dời BE; lãi 60 -> SL khóa 50 USD; lãi 70 -> khóa 60 USD... Ô này = 0 thì chạm Chốt lời đóng ngay như cũ.\n- Bot tự đổi USD ra khoảng giá theo lot từng lệnh (tính theo giá, không tính phí/swap). Bạn tự kéo SL cao hơn thì bot không kéo xuống. Lệnh GIỮ (/giu) và lệnh bạn đã bỏ SL bot đặt thì bot không đụng.",
         "how_to_set": "- 0 = TẮT (Mặc định).\n- Nên đặt khoảng nửa số USD của ô Chốt lời; bậc quá nhỏ so với dao động của mã thì dễ bị quét sớm.\n- Telegram: 'set tr2' (Vàng), 'set btc tr2', 'set dau tr2'; 'tr0' = tắt."
     },
+    "manual_ss_dist": {
+        "title": "Lệnh chờ 2 đầu: cách giá",
+        "what_is_it": "Bấm nút 'Đặt BUY STOP + SELL STOP' (hoặc gõ Telegram 'ss'; 'ss btc', 'ss dau' cho mã khác) thì bot đặt cùng lúc 1 lệnh BUY STOP trên giá và 1 lệnh SELL STOP dưới giá, cách giá hiện tại đúng số GIÁ này. Giá phá lên thì khớp BUY, phá xuống thì khớp SELL; một bên khớp thì bot hủy ngay bên còn lại. Lệnh chờ không tự hết hạn; muốn bỏ thì bấm 'Hủy cặp chờ' hoặc gõ 'ss huy'.\n- Lệnh chờ đặt sẵn SL theo ô 'SL tự đặt (USD)', không có TP. Khớp xong bot quản lý như lệnh tay: dời BE, trượt SL, chốt lời theo các ô của mã này.\n- Cần BẬT quản lý lệnh tay của mã và ô 'SL tự đặt' > 0 thì mới đặt được.\n- Không dùng AI.",
+        "how_to_set": "- Vàng mặc định 1 giá.\n- Quá sát (vd dưới 1 giá với vàng) thì giá giật nhẹ cũng khớp rồi chạm SL."
+    },
+    "manual_ss_lot": {
+        "title": "Lệnh chờ 2 đầu: lot",
+        "what_is_it": "Khối lượng mỗi lệnh chờ BUY STOP / SELL STOP khi bấm 'Đặt BUY STOP + SELL STOP' hoặc gõ Telegram 'ss'.",
+        "how_to_set": "- Mặc định 0.01.\n- Lot lớn thì số giá tới SL nhỏ lại (SL tính theo USD của ô 'SL tự đặt')."
+    },
     "manual_notify": {
         "title": "Báo Telegram lệnh tay",
         "what_is_it": "Chọn những tin bot gửi Telegram cho lệnh tay (Vàng, BTC, Dầu):\n- Chỉ báo đóng lệnh: mỗi lệnh 1 tin 1 dòng khi lệnh đóng (lãi/lỗ, giá vào -> ra, lý do).\n- Báo tất cả: thêm tin đặt SL, dời BE như trước.\n- Tắt: không gửi gì, chỉ ghi nhật ký trên app.\nKhông ảnh hưởng tin copy kèo, cảnh báo giá, báo cáo.",
@@ -1301,6 +1311,7 @@ class KronosDesktopApp:
         self._ai_selfcheck_persist = True  # Chỉ app thật lưu điểm tự chấm AI ra file (bộ phát lại/backtest không có cờ này)
         self._cm_protect_path = os.path.join(SETTINGS_DIR, "protected_tickets.json")  # lệnh GIỮ (/giu), chỉ app thật lưu file
         self._pa_path = os.path.join(SETTINGS_DIR, "price_alerts.json")  # cảnh báo giá Telegram (cb), chỉ app thật lưu file
+        self._ss_path = os.path.join(SETTINGS_DIR, "stop_pairs.json")  # lệnh chờ 2 đầu (08/12), chỉ app thật
         self._mm_managed_path = os.path.join(SETTINGS_DIR, "manual_managed.json")  # lệnh tay bot quản lý (06/12), chỉ app thật
         self.pending_be_exit_tickets = set()  # Lưu các ticket đang âm bị AI báo đảo chiều -> chờ hồi về Entry thoát
         self.pending_pullback_order = None  # Lưu tín hiệu chờ giá hồi về <= SL tối đa (1 giá = 10 pip) mới vào lệnh
@@ -1491,6 +1502,7 @@ class KronosDesktopApp:
                  "be_plus": tk.StringVar(value=d["be_plus"]), "sl_usd": tk.StringVar(value=d["sl_usd"]),
                  "tp_usd": tk.StringVar(value=d["tp_usd"]), "trail_usd": tk.StringVar(value=d.get("trail_usd", "0")),
                  "cover": tk.BooleanVar(value=False), "own_only": tk.BooleanVar(value=bool(d.get("own_only", True))),
+                 "ss_dist": tk.StringVar(value=d.get("ss_dist", "1")), "ss_lot": tk.StringVar(value=d.get("ss_lot", "0.01")),
                  **({"symbol": tk.StringVar(value=d["symbol"])} if "symbol" in d else {})}
             for pk, d in self.MANUAL_MGR_DEFAULTS.items()
         }
@@ -8646,7 +8658,9 @@ class KronosDesktopApp:
         is_mm_set = bool(re.match(r"^/?set(\s|$|sl|be|tp)", norm_txt))
         # 'cb xau 4000' / 'cb xau off' / 'cb': cảnh báo giá (người dùng yêu cầu 06/12/2026)
         is_pa = bool(re.match(r"^/?cb(\s|$)", norm_txt))
-        if (norm_txt in control_cmds or is_protect or is_mm_set or is_pa) and not self._tg_can_control(chat_id, from_id):
+        # 'ss' / 'ss huy': lệnh chờ 2 đầu BUY STOP + SELL STOP (người dùng yêu cầu 08/12/2026)
+        is_ss = bool(re.match(r"^/?ss(\s|$)", norm_txt))
+        if (norm_txt in control_cmds or is_protect or is_mm_set or is_pa or is_ss) and not self._tg_can_control(chat_id, from_id):
             self._telegram_api_call(token, "sendMessage", {"chat_id": chat_id, "text": self._tg_deny_control_text(chat_id)})
             return
 
@@ -8734,6 +8748,9 @@ class KronosDesktopApp:
 
         elif is_pa:
             self._telegram_api_call(token, "sendMessage", {"chat_id": chat_id, "text": self._pa_command(norm_txt.lstrip("/"))})
+
+        elif is_ss:
+            self._telegram_api_call(token, "sendMessage", {"chat_id": chat_id, "text": self._ss_command(norm_txt)})
 
         elif not in_group:
             # Tin nhắn thường (không phải đúng một lệnh): KHÔNG kích hoạt gì, chỉ gợi ý lệnh hợp lệ (trong nhóm thì im lặng, tránh spam)
@@ -10623,6 +10640,8 @@ class KronosDesktopApp:
                 self._sigcopy_tick()
                 # Cảnh báo giá Telegram (lệnh 'cb', 06/12/2026): chạy cả khi bot đang dừng
                 self._pa_tick()
+                # Lệnh chờ 2 đầu (08/12/2026): 1 bên khớp thì hủy bên kia, chạy cả khi bot đang dừng
+                self._ss_tick()
 
                 # Đang xem màn hình Backtest (biểu đồ live bị ẩn): không vẽ biểu đồ live để luồng giao diện rảnh cho biểu đồ Backtest.
                 # Chỉ là vẽ; quản lý lệnh live ở trên vẫn chạy mỗi giây. Quay lại tab live -> _on_tab_changed vẽ lại ngay.
@@ -12591,11 +12610,12 @@ class KronosDesktopApp:
         # Vàng (người dùng yêu cầu 04/12/2026; BTC + Dầu 06/12): mức kích hoạt dời BE tính theo GIÁ (lãi 3 giá thì dời), lưu khóa "be_price";
         # ô "trigger_r" cũ (đơn vị R) không chuyển sang (khác đơn vị)
         "XAUUSD": {"enabled": False, "trigger_r": "3", "be_plus": "0.2", "sl_usd": "0", "tp_usd": "0", "trig_unit": "price",
-                   "trail_usd": "0", "cover": False, "own_only": True},
+                   "trail_usd": "0", "cover": False, "own_only": True, "ss_dist": "1", "ss_lot": "0.01"},
         "BTCUSD": {"enabled": False, "trigger_r": "100", "be_plus": "5.0", "sl_usd": "0", "tp_usd": "0", "trig_unit": "price",
-                   "trail_usd": "0", "cover": False, "own_only": True},
+                   "trail_usd": "0", "cover": False, "own_only": True, "ss_dist": "50", "ss_lot": "0.01"},
         # Dầu (người dùng yêu cầu 02/12/2026): chỉ quản lý lệnh tay, không có bot AI; mã gõ ở ô "symbol" (không có tab hồ sơ)
         "USOIL": {"enabled": False, "trigger_r": "0.1", "be_plus": "0.02", "sl_usd": "0", "tp_usd": "0", "symbol": "USOILm", "trail_usd": "0", "cover": False, "own_only": True,
+                  "ss_dist": "0.1", "ss_lot": "0.01",
                   "trig_unit": "price"},
     }
     # 30/11: SL tự đặt đổi từ số giá ("auto_sl", v1.3.56) sang số USD ("sl_usd"); khóa cũ không chuyển (khác đơn vị).
@@ -12742,6 +12762,8 @@ class KronosDesktopApp:
                            "sl_usd": str(v["sl_usd"].get()).strip(),
                            "tp_usd": str(v["tp_usd"].get()).strip(),
                            "trail_usd": str(v["trail_usd"].get()).strip(),
+                           "ss_dist": str(v["ss_dist"].get()).strip(),
+                           "ss_lot": str(v["ss_lot"].get()).strip(),
                            "cover": bool(v["cover"].get()),
                            "own_only": bool(v["own_only"].get())}
                 if "symbol" in dflt:
@@ -12779,7 +12801,7 @@ class KronosDesktopApp:
                     v["cover"].set(self._cfg_flag(saved, "cover"))
                 if "own_only" in v and "own_only" in saved:
                     v["own_only"].set(self._cfg_flag(saved, "own_only"))
-                for k in ("sl_usd", "tp_usd", "trail_usd", "symbol"):
+                for k in ("sl_usd", "tp_usd", "trail_usd", "symbol", "ss_dist", "ss_lot"):
                     if k in dflt:
                         v[k].set(str(saved.get(k, dflt[k])).strip() or dflt[k])
             mn = data.get("manual_notify")
@@ -13081,6 +13103,283 @@ class KronosDesktopApp:
                 self.__dict__["_pa_err_ts"] = now_m
                 self._write_file_log(f"[CẢNH BÁO GIÁ] Lỗi kiểm tra cảnh báo: {e}", is_error=True)
 
+    # ===== Lệnh chờ 2 đầu BUY STOP + SELL STOP (người dùng yêu cầu 08/12/2026, không dùng AI) =====
+    # Bấm nút Mục 6 hoặc gõ Telegram 'ss' -> đặt BUY STOP trên giá + SELL STOP dưới giá (cách giá ô ss_dist, lot ô ss_lot,
+    # SL theo ô 'SL tự đặt' USD, không TP), Magic = 0 để bộ quản lý lệnh tay quản lý sau khi khớp (dời BE, trượt SL, chốt lời).
+    # Một bên khớp -> hủy bên còn lại (_ss_tick). Lệnh chờ không tự hết hạn (người dùng chọn).
+    SS_COMMENT = "KR_SS"
+
+    def _ss_lock(self):
+        lk = self.__dict__.get("_ss_lock_obj")
+        if lk is None:
+            lk = self.__dict__.setdefault("_ss_lock_obj", threading.Lock())
+        return lk
+
+    def _ss_pairs(self) -> list:
+        """Cặp lệnh chờ đang theo dõi: dict {sym, buy, sell, filled}; buy/sell = 0 khi bên đó đã không còn theo dõi.
+        Nạp từ file lần đầu (app thật, _ss_path)."""
+        lst = self.__dict__.get("_ss_list")
+        if lst is None:
+            lst = []
+            path = self.__dict__.get("_ss_path")
+            if path and os.path.exists(path):
+                try:
+                    with open(path, "r", encoding="utf-8") as f:
+                        for r in (json.load(f) or []):
+                            lst.append({"sym": str(r["sym"]), "buy": int(r.get("buy", 0) or 0),
+                                        "sell": int(r.get("sell", 0) or 0), "filled": bool(r.get("filled", False))})
+                except Exception:
+                    lst = []
+            self.__dict__["_ss_list"] = lst
+        return lst
+
+    def _ss_save(self):
+        path = self.__dict__.get("_ss_path")
+        if not path:
+            return
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(self._ss_pairs(), f)
+        except Exception as e:
+            self._write_file_log(f"[LỆNH CHỜ 2 ĐẦU] Không lưu được danh sách cặp lệnh: {e}", is_error=True)
+
+    def _ss_wait_set(self) -> set:
+        """Ticket lệnh chờ 2 đầu chưa khớp (để bộ quản lý lệnh tay không xóa bản ghi đăng ký trước)."""
+        out = set()
+        for pr in list(self.__dict__.get("_ss_list") or []):
+            out.update(t for t in (pr.get("buy"), pr.get("sell")) if t)
+        return out
+
+    def _ss_cfg_ui(self, pk: str) -> dict:
+        """Luồng giao diện: đọc ô Mục 6 của mã, ghi bản chụp cho luồng nghe Telegram."""
+        enabled, _trig, _bp, sl_usd, _tp, _err = self._manual_mgr_cfg(pk)
+        v = self.manual_mgr_vars[pk]
+
+        def _f(k):
+            try:
+                return float(str(v[k].get()).strip().replace(",", ".") or "0")
+            except Exception:
+                return 0.0
+        cfg = {"on": bool(enabled), "sl_usd": float(sl_usd or 0.0), "dist": _f("ss_dist"), "lot": _f("ss_lot"),
+               "symbol": self._manual_mgr_symbol(pk)}
+        self.__dict__.setdefault("_ss_cfg_snap", {})[pk] = cfg
+        return cfg
+
+    def _ss_place(self, pk: str, cfg: dict) -> str:
+        """Đặt cặp BUY STOP + SELL STOP (luồng nền / luồng nghe Telegram, không đọc ô Tk). Trả câu báo kết quả."""
+        name = self.MANUAL_MGR_NAMES.get(pk, pk)
+        head = f"Lệnh chờ 2 đầu {name}"
+        if not cfg or not cfg.get("symbol"):
+            return f"{head}: chưa đọc được cài đặt, thử lại sau vài giây."
+        if not cfg["on"]:
+            return f"{head}: quản lý lệnh tay {name} đang TẮT. Hãy bật trước để bot đặt SL, dời BE, trượt SL sau khi khớp."
+        if cfg["sl_usd"] <= 0:
+            return f"{head}: ô 'SL tự đặt' của {name} đang = 0. Hãy đặt số USD > 0 để lệnh chờ có SL."
+        if cfg["dist"] <= 0 or cfg["lot"] <= 0:
+            return f"{head}: ô 'Cách giá' và 'Lot' phải lớn hơn 0."
+        if self.__dict__.get("_ss_busy"):
+            return f"{head}: đang đặt cặp lệnh trước, chờ chút."
+        self.__dict__["_ss_busy"] = True
+        try:
+            sym = cfg["symbol"]
+            with self._mt5_lock:
+                mt5.symbol_select(sym, True)
+                info = mt5.symbol_info(sym)
+                tick = mt5.symbol_info_tick(sym)
+            if info is None or tick is None or not getattr(tick, "ask", 0) or not getattr(tick, "bid", 0):
+                return f"{head}: không đọc được giá {sym} từ MT5, chưa đặt lệnh."
+            digits = int(getattr(info, "digits", 2) or 2)
+            step = float(getattr(info, "volume_step", 0.01) or 0.01)
+            vmin = float(getattr(info, "volume_min", 0.01) or 0.01)
+            vol = round(round(cfg["lot"] / step) * step, 8)
+            if vol < vmin - 1e-9:
+                return f"{head}: lot {cfg['lot']:g} nhỏ hơn mức tối thiểu {vmin:g} của {sym}."
+            try:
+                t_size = float(getattr(info, "trade_tick_size", 0.0) or 0.0)
+                t_val = float(getattr(info, "trade_tick_value_loss", 0.0) or 0.0) or float(getattr(info, "trade_tick_value", 0.0) or 0.0)
+                upl = (t_val / t_size) if t_size > 0 and t_val > 0 else 0.0
+            except (TypeError, ValueError):
+                upl = 0.0
+            if upl <= 0:
+                return f"{head}: không đọc được giá trị lot của {sym} từ MT5, chưa tính được SL."
+            sl_d = cfg["sl_usd"] / (vol * upl)
+            dist = cfg["dist"]
+            stops = float(getattr(info, "trade_stops_level", 0) or 0) * float(getattr(info, "point", 0.0) or 0.0)
+            if stops > 0 and dist < stops:
+                return f"{head}: cách giá {dist:g} nhỏ hơn khoảng tối thiểu sàn cho phép ({stops:g})."
+            buy_px = round(float(tick.ask) + dist, digits)
+            sell_px = round(float(tick.bid) - dist, digits)
+            legs = [(True, buy_px, round(buy_px - sl_d, digits)), (False, sell_px, round(sell_px + sl_d, digits))]
+            tickets, lines = [], []
+            mg = self._mm_managed_map()
+            for is_buy, px, sl in legs:
+                side = "BUY STOP" if is_buy else "SELL STOP"
+                req = {"action": mt5.TRADE_ACTION_PENDING, "symbol": sym, "volume": vol,
+                       "type": mt5.ORDER_TYPE_BUY_STOP if is_buy else mt5.ORDER_TYPE_SELL_STOP, "price": px,
+                       "sl": sl, "tp": 0.0, "magic": 0, "comment": self.SS_COMMENT, "type_time": mt5.ORDER_TIME_GTC}
+                ok, res, err = self._sigcopy_send_pending(req, sym, f"SS_{side.replace(' ', '_')}")
+                t = int(getattr(res, "order", 0) or 0) if ok else 0
+                if not t:
+                    undo = ""
+                    for t0 in tickets:
+                        ok_rm, _r, _e = self._send_mt5_order_with_retry({"action": mt5.TRADE_ACTION_REMOVE, "order": t0}, sym,
+                                                                         context_tag=f"SS_RM_#{t0}", max_retries=2)
+                        mg.pop(str(t0), None)
+                        undo = f"; đã hủy BUY STOP #{t0} vừa đặt" if ok_rm else f"; HỦY BUY STOP #{t0} THẤT BẠI, hãy tự hủy trên MT5"
+                    self._mm_managed_save()
+                    msg = f"{head}: LỖI đặt {side} ({err or 'sàn từ chối'}){undo}."
+                    self.log(f"[Lệnh chờ 2 đầu] {msg}")
+                    return msg
+                tickets.append(t)
+                # Đăng ký trước là lệnh bot quản lý (SL do bot đặt) để khi khớp không bị coi là lệnh bạn tự đặt SL
+                mg[str(t)] = {"sym": sym, "sl": float(sl), "tp": 0.0, "pend": []}
+                lines.append(f"- {side} #{t} ở {px:.{digits}f}, SL {sl:.{digits}f}")
+            self._mm_managed_save()
+            with self._ss_lock():
+                self._ss_pairs().append({"sym": sym, "buy": tickets[0], "sell": tickets[1], "filled": False})
+                self._ss_save()
+            msg = (f"{head} ({sym}): đã đặt {vol:g} lot, cách giá {dist:g}, SL lỗ khoảng {cfg['sl_usd']:g} USD\n"
+                   + "\n".join(lines) + "\nMột bên khớp thì bot hủy bên còn lại.")
+            self.log(f"[Lệnh chờ 2 đầu] {msg}")
+            return msg
+        except Exception as e:
+            self._write_file_log(f"[LỆNH CHỜ 2 ĐẦU] Lỗi đặt lệnh: {e}", is_error=True)
+            return f"{head}: lỗi khi đặt lệnh ({e})."
+        finally:
+            self.__dict__["_ss_busy"] = False
+
+    def _ss_cancel(self, pk: str, cfg: dict) -> str:
+        """Hủy mọi lệnh chờ 2 đầu chưa khớp của mã (luồng nền / luồng nghe Telegram)."""
+        name = self.MANUAL_MGR_NAMES.get(pk, pk)
+        sym = (cfg or {}).get("symbol")
+        if not sym:
+            return f"Lệnh chờ 2 đầu {name}: chưa đọc được cài đặt, thử lại sau vài giây."
+        with self._ss_lock():
+            mine = [pr for pr in self._ss_pairs() if pr["sym"] == sym]
+        n_ok, fails = 0, []
+        for pr in mine:
+            for k in ("buy", "sell"):
+                t = pr.get(k)
+                if not t:
+                    continue
+                ok, _res, err = self._send_mt5_order_with_retry({"action": mt5.TRADE_ACTION_REMOVE, "order": t}, sym,
+                                                                context_tag=f"SS_RM_#{t}", max_retries=2)
+                if ok:
+                    n_ok += 1
+                    pr[k] = 0
+                else:
+                    fails.append(f"#{t} ({err or 'sàn từ chối'})")
+        with self._ss_lock():
+            lst = self._ss_pairs()
+            lst[:] = [pr for pr in lst if pr.get("buy") or pr.get("sell")]
+            self._ss_save()
+        if not mine:
+            return f"Lệnh chờ 2 đầu {name}: không có cặp lệnh chờ nào đang chờ."
+        msg = f"Lệnh chờ 2 đầu {name}: đã hủy {n_ok} lệnh chờ" + (f"; KHÔNG hủy được {', '.join(fails)}" if fails else "") + "."
+        self.log(f"[Lệnh chờ 2 đầu] {msg}")
+        return msg
+
+    def _ss_button(self, pk: str, cancel: bool = False):
+        """Nút Mục 6 (luồng giao diện): đọc ô rồi gửi lệnh ở luồng nền để không đơ giao diện."""
+        cfg = self._ss_cfg_ui(pk)
+        fn = self._ss_cancel if cancel else self._ss_place
+
+        def _w():
+            msg = fn(pk, cfg)
+            if msg and not any(x in msg for x in ("đã đặt", "LỖI đặt", "đã hủy", "KHÔNG hủy")):
+                self.log(f"[Lệnh chờ 2 đầu] {msg}")
+        threading.Thread(target=_w, daemon=True).start()
+
+    def _ss_command(self, norm_txt: str) -> str:
+        """Telegram: 'ss' đặt cặp Vàng, 'ss btc' / 'ss dau' mã khác, 'ss huy' (+ mã) hủy cặp chưa khớp. Luồng nghe."""
+        usage = ("Cú pháp: ss (đặt BUY STOP + SELL STOP Vàng theo ô Mục 6), ss btc, ss dau; "
+                 "ss huy (hủy cặp lệnh chờ Vàng chưa khớp), ss huy btc.")
+        toks = norm_txt.strip().lstrip("/").split()[1:]
+        cancel = bool(toks) and toks[0] in ("huy", "hủy", "off")
+        if cancel:
+            toks = toks[1:]
+        if len(toks) > 1 or (toks and toks[0] not in self.MM_SET_SYMBOLS):
+            return f"Không hiểu lệnh '{norm_txt}'.\n{usage}"
+        pk = self.MM_SET_SYMBOLS[toks[0]] if toks else "XAUUSD"
+        cfg = (self.__dict__.get("_ss_cfg_snap") or {}).get(pk)
+        return self._ss_cancel(pk, cfg) if cancel else self._ss_place(pk, cfg)
+
+    def _ss_order_state(self, sym: str, ticket: int):
+        """Lệnh chờ không còn trong danh sách chờ: 'filled' (đã khớp), 'gone' (bị hủy/hết hạn), None (chưa rõ, thử lại)."""
+        pos = self._positions_get_checked(symbol=sym)
+        if pos is None:
+            return None
+        if any(int(getattr(p, "ticket", 0) or 0) == ticket or int(getattr(p, "identifier", 0) or 0) == ticket for p in pos):
+            return "filled"
+        fn = getattr(mt5, "history_orders_get", None)
+        with self._mt5_lock:
+            hist = fn(ticket=ticket) if fn is not None else None
+        if hist:
+            st = int(getattr(hist[0], "state", -1))
+            return "filled" if st in (getattr(mt5, "ORDER_STATE_FILLED", 4), getattr(mt5, "ORDER_STATE_PARTIAL", 3)) else "gone"
+        miss = self.__dict__.setdefault("_ss_miss", {})
+        miss[ticket] = miss.get(ticket, 0) + 1
+        return "gone" if miss[ticket] >= 30 else None
+
+    def _ss_tick(self):
+        """Mỗi giây từ _realtime_tick_loop: cặp lệnh chờ 2 đầu có 1 bên khớp -> hủy bên còn lại (chạy cả khi bot dừng)."""
+        try:
+            pairs = self.__dict__.get("_ss_list")
+            if pairs is None and self.__dict__.get("_ss_path"):
+                pairs = self._ss_pairs()
+            if not pairs:
+                return
+            with self._ss_lock():
+                items = list(pairs)
+            changed = False
+            for pr in items:
+                sym = pr["sym"]
+                fn = getattr(mt5, "orders_get", None)
+                with self._mt5_lock:
+                    orders = fn(symbol=sym) if fn is not None else []
+                    if orders is None:
+                        err = mt5.last_error() if hasattr(mt5, "last_error") else (0, "")
+                        if not (isinstance(err, tuple) and err and err[0] == 1):
+                            continue  # đọc lỗi: thử lại giây sau
+                        orders = []
+                pend = {int(o.ticket): o for o in orders}
+                for k in ("buy", "sell"):
+                    t = pr.get(k)
+                    if not t or t in pend:
+                        continue
+                    st = self._ss_order_state(sym, t)
+                    if st is None:
+                        continue
+                    pr[k] = 0
+                    changed = True
+                    if st == "filled":
+                        pr["filled"] = True
+                        self.log(f"[Lệnh chờ 2 đầu] {'BUY' if k == 'buy' else 'SELL'} STOP #{t} ({sym}) đã khớp"
+                                 + (" -> hủy lệnh chờ bên còn lại" if (pr.get("buy") or pr.get("sell")) else ""))
+                    elif not pr.get("filled"):  # bên kia đã khớp thì đây là lệnh bot vừa hủy: không báo lại
+                        self.log(f"[Lệnh chờ 2 đầu] {'BUY' if k == 'buy' else 'SELL'} STOP #{t} ({sym}) đã bị hủy trên MT5"
+                                 + (" -> giữ lệnh chờ bên còn lại" if (pr.get("buy") or pr.get("sell")) else ""))
+                if pr.get("filled"):
+                    for k in ("buy", "sell"):
+                        t = pr.get(k)
+                        if t and t in pend and t not in self._cm_protected():
+                            self._dispatch_pos_action_async(
+                                ("SS_RM", t), self._send_mt5_order_with_retry,
+                                {"action": mt5.TRADE_ACTION_REMOVE, "order": t}, sym,
+                                log_msg=f"[Lệnh chờ 2 đầu] Đã hủy lệnh chờ #{t} ({sym}) vì bên kia đã khớp")
+            with self._ss_lock():
+                lst = self._ss_pairs()
+                n0 = len(lst)
+                lst[:] = [pr for pr in lst if pr.get("buy") or pr.get("sell")]
+                if changed or len(lst) != n0:
+                    self._ss_save()
+        except Exception as e:
+            now_m = time.monotonic()
+            if now_m - self.__dict__.get("_ss_err_ts", -1e9) >= 60.0:
+                self.__dict__["_ss_err_ts"] = now_m
+                self._write_file_log(f"[LỆNH CHỜ 2 ĐẦU] Lỗi theo dõi cặp lệnh: {e}", is_error=True)
+
     def _cm_protected(self) -> set:
         """Ticket lệnh / lệnh chờ copy kèo + lệnh tay mà người dùng báo GIỮ (/giu <ticket>, người dùng yêu cầu 02/12/2026):
         bot KHÔNG đóng, không chốt 50%, không hủy, không dời SL/TP. Lưu file khi là app thật (_cm_protect_path)."""
@@ -13330,7 +13629,8 @@ class KronosDesktopApp:
                 if own_only and q.ticket not in hands_log:
                     hands_log.add(q.ticket)
                     self.log(f"[Lệnh tay {symbol}] Lệnh tay #{q.ticket}: bạn tự sửa SL/TP -> bot thôi quản lý lệnh này")
-        for k in [k for k, r in mg.items() if r.get("sym") == symbol and int(k) not in open_t]:
+        ss_wait = self._ss_wait_set()  # lệnh chờ 2 đầu chưa khớp: giữ bản ghi đăng ký trước (08/12/2026)
+        for k in [k for k, r in mg.items() if r.get("sym") == symbol and int(k) not in open_t and int(k) not in ss_wait]:
             mg.pop(k, None)
             mg_changed = True
         if mg_changed:
@@ -13557,6 +13857,7 @@ class KronosDesktopApp:
                 self.__dict__.setdefault("_mm_own_snap", {})[pk] = own_only
                 # Bản chụp cho lệnh Telegram 'set' (luồng nghe không đọc ô Tk)
                 self.__dict__.setdefault("_mm_cfg_snap", {})[pk] = (enabled, trig, be_plus, sl_usd, tp_usd)
+                self._ss_cfg_ui(pk)  # bản chụp cho lệnh Telegram 'ss' (lệnh chờ 2 đầu)
                 name = self.MANUAL_MGR_NAMES.get(pk, pk)
                 symbol = self._manual_mgr_symbol(pk)
                 self.__dict__.setdefault("_pa_sym_snap", {})[pk] = symbol  # cho lệnh Telegram 'cb' (luồng nghe)
@@ -13718,6 +14019,18 @@ class KronosDesktopApp:
             tk.Frame(body, bg="#273244", height=1).pack(fill=tk.X, pady=(4, 2))
             _opt(body, "Lệnh lãi gánh SL lệnh vào sau", v["cover"], "manual_cover", on_m)
             _opt(body, "Chỉ quản lý lệnh chưa có SL/TP", v["own_only"], "manual_own_only", on_m)
+            # Lệnh chờ 2 đầu (người dùng yêu cầu 08/12/2026)
+            tk.Frame(body, bg="#273244", height=1).pack(fill=tk.X, pady=(4, 2))
+            _entry(body, "Lệnh chờ 2 đầu: cách giá (Giá):", v["ss_dist"], "manual_ss_dist", on_m)
+            _entry(body, "Lệnh chờ 2 đầu: lot:", v["ss_lot"], "manual_ss_lot", on_m)
+            ss_row = tk.Frame(body, bg=PANEL_BG)
+            ss_row.pack(fill=tk.X, pady=(3, 1))
+            tk.Button(ss_row, text="Đặt BUY STOP + SELL STOP", bg="#1e3a5f", fg=TEXT_MAIN, relief=tk.FLAT,
+                      activebackground="#27507f", activeforeground=TEXT_MAIN, font=("Segoe UI", 8, "bold"), cursor="hand2",
+                      command=lambda _pk=pk: self._ss_button(_pk)).pack(side=tk.LEFT, fill=tk.X, expand=True)
+            tk.Button(ss_row, text="Hủy cặp chờ", bg="#3b1f24", fg=TEXT_MAIN, relief=tk.FLAT,
+                      activebackground="#5a2a31", activeforeground=TEXT_MAIN, font=("Segoe UI", 8), cursor="hand2",
+                      command=lambda _pk=pk: self._ss_button(_pk, cancel=True)).pack(side=tk.LEFT, padx=(4, 0))
         # Cài đặt chung cho cả 3 mã
         common = tk.Frame(sec6.content, bg=PANEL_BG, highlightthickness=1, highlightbackground="#334155",
                           highlightcolor="#334155")
