@@ -136,6 +136,12 @@ class TestSsAutoStep(unittest.TestCase):
         self.assertEqual((cfg["mode"], cfg["dist"], cfg["lot"], cfg["sl_usd"], cfg["symbol"]), ("Nến M1", 0.3, 0.02, 5.0, "XAUUSDm"))
         self.assertEqual(self.fake.copy_rates_from_pos.call_args.args[1], 1)
 
+    def test_khong_dat_duoc_thi_ghi_nhat_ky(self):
+        app = self._app()
+        app._ss_place = mock.Mock(return_value="Lệnh chờ 2 đầu Vàng [BOT]: ô 'Khoảng cách' phải lớn hơn 0")
+        self._step(app)
+        self.assertIn("Khoảng cách", app.log.call_args.args[0])
+
     def test_doi_thong_so_muc_8_ap_dung_ngay(self):
         app = self._app()
         self._step(app)

@@ -13397,7 +13397,13 @@ class KronosDesktopApp:
             if self._ss_auto_waiting(pk, symbol):
                 ctx["_ss_last_ts"] = None  # chưa hủy hết (vd vừa khớp): không đặt thêm, xét lại vòng sau
                 return
-        self._ss_place(pk, cfg, magic=self._ss_magic(pk), auto=True)
+        msg = self._ss_place(pk, cfg, magic=self._ss_magic(pk), auto=True)
+        # Không đặt được (vd 'Giá hiện tại' mà khoảng cách = 0): trước đây im lặng -> ghi nhật ký, mỗi nến 1 lần (08/12/2026)
+        try:
+            if msg and not any(x in msg for x in ("đã đặt", "LỖI đặt")):
+                self.log(f"⚠️ [Bot 2 đầu] {msg}")
+        except Exception:
+            pass
 
     def _ss_place(self, pk: str, cfg: dict, magic: int = 0, auto: bool = False) -> str:
         """Đặt cặp BUY STOP + SELL STOP (luồng nền / luồng nghe Telegram, không đọc ô Tk). Trả câu báo kết quả.
