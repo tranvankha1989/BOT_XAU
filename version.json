@@ -1,6 +1,6 @@
 {
-  "version": "1.3.90",
+  "version": "1.3.91",
   "name": "Trading AI PRO by Kha Tran Design",
-  "release_date": "2026-12-07",
-  "description": "Phiên bản v1.3.90 (Copy kèo):\n- Tin kèo có cả chữ BUY và SELL (ví dụ câu nói thường 'k đón sell' rồi bắn kèo BUY): bot không bỏ kèo nữa mà xác định chiều theo SL: SL thấp hơn Entry là BUY, cao hơn là SELL.\n- Tin có ghi lot (ví dụ 'lot 0.1', 'lot0.1', '0.1 lot'): mỗi lệnh của kèo đi đúng lot đó thay cho ô 'Lot mỗi lệnh'. Lot trong tin lớn hơn 1.0 (dễ là gõ nhầm) thì bỏ qua, dùng lot cài đặt. Tin báo Telegram ghi rõ 'Lot theo tin'."
+  "release_date": "2026-12-08",
+  "description": "Phiên bản v1.3.91 (Lệnh tay):\n- Bật cả ô 'Chốt lời (USD)' và ô 'Trượt SL mỗi bậc lãi (USD)': lệnh chạm mức Chốt lời KHÔNG đóng nữa mà giữ lại để trượt SL ăn thêm. Ví dụ Chốt lời 50, trượt 10: lãi 60 USD -> SL khóa 50 USD; lãi 70 -> khóa 60; cứ thêm 10 USD lãi thì SL lên thêm 10 USD, không bao giờ lùi.\n- Lãi chưa tới mức Chốt lời thì chỉ có dời BE như cũ.\n- Ô trượt SL = 0 thì chạm Chốt lời đóng ngay như trước."
 }
