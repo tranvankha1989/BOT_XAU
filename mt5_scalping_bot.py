@@ -13368,7 +13368,8 @@ class KronosDesktopApp:
         ctx["_ss_cfg_sig"] = sig
         if old_sig is not None and old_sig != sig and ctx.get("_ss_last_ts") is not None:
             ctx["_ss_last_ts"] = None
-            self.log(f"[Bot 2 đầu] {symbol}: thông số đặt lệnh Mục 8 vừa đổi -> áp dụng ngay (cặp chờ cũ chưa khớp sẽ được đặt lại theo thông số mới).")
+            self.log(f"[Bot 2 đầu] {symbol}: thông số đặt lệnh Mục 8 vừa đổi -> cặp chờ chưa khớp được đặt lại ngay theo thông số mới; "
+                     "nếu đang có lệnh 2 đầu chạy thì lệnh đó giữ thông số cũ, đóng xong mới áp dụng thông số mới.")
         tf_key = self.SS_TF.get(cfg.get("mode", "")) or self.SS_TF.get("Nến " + str(scalp_tf)) or self.SS_TF["Nến M5"]
         with self._mt5_lock:
             rates = mt5.copy_rates_from_pos(symbol, getattr(mt5, tf_key[0], tf_key[1]), 1, 1)
@@ -13547,6 +13548,12 @@ class KronosDesktopApp:
             return "Lệnh chờ 2 đầu: chưa đọc được mã giao dịch của hồ sơ."
         if cancel:
             return self._ss_cancel(pk, cfg, auto_only=True)
+        # Đang có lệnh 2 đầu chạy thì không mở thêm (người dùng yêu cầu 08/12/2026)
+        busy = [p for p in (self._positions_get_checked(symbol=cfg["symbol"]) or [])
+                if getattr(p, "magic", None) in self._ss_magic_set()]
+        if busy:
+            return ("Lệnh chờ 2 đầu: đang có lệnh 2 đầu chạy (" + ", ".join(f"#{p.ticket}" for p in busy)
+                    + "), chờ lệnh đóng mới đặt cặp mới.")
         if self._ss_auto_waiting(pk, cfg["symbol"]):
             self._ss_cancel(pk, cfg, auto_only=True)
             if self._ss_auto_waiting(pk, cfg["symbol"]):
@@ -14166,10 +14173,13 @@ class KronosDesktopApp:
                     known = ((self.__dict__.get("_manual_be_state") or {}).get(st_key) or {}).get("known")
                     if not self._ss_mode_on(pk) and not known:
                         continue
-                    c = self._ss_bot_cfg(pk)
+                    # Người dùng yêu cầu 08/12/2026: đang có lệnh 2 đầu chạy thì sửa Mục 8 KHÔNG áp vào lệnh đó; lệnh giữ
+                    # thông số lúc khớp (bản chụp), hết lệnh mới dùng thông số mới.
+                    c = self._ss_mgr_cfg(pk, st_key)
                     rows = self._manual_be_step(sym_b, c["be_price"] if c["be_price"] > 0 else 1e9, c["be_plus"], act=True,
                                                 sl_usd=c["sl_usd"], tp_usd=c["tp_usd"], trig_price=True,
                                                 trail_usd=c["trail_usd"], magics=self._ss_magic_set(), st_key=st_key, kind="ss")
+                    self._ss_mgr_cfg(pk, st_key, rows=rows, used=c)
                     for r in (rows or []):
                         r["status"] = "Bot 2 đầu: " + str(r.get("status", ""))
                         all_rows.append(r)
@@ -14225,7 +14235,8 @@ class KronosDesktopApp:
         self.ssb_be_price_var = self._add_labeled_entry(c, "Dời BE khi lãi (Giá, 0=Tắt):", "3", help_key="ssb_be_price")
         self.ssb_be_plus_var = self._add_labeled_entry(c, "Giá BE+ (Giá):", "0.2", help_key="ssb_be_plus")
         self.ssb_trail_usd_var = self._add_labeled_entry(c, "Trượt SL mỗi bậc lãi (USD, 0=Tắt):", "0", help_key="ssb_trail_usd")
-        tk.Label(c, text="Một bên khớp thì hủy bên kia. Nến mới đóng mà chưa khớp: đặt lại theo nến mới. Đang có lệnh: chờ lệnh đóng.",
+        tk.Label(c, text="Một bên khớp thì hủy bên kia. Nến mới đóng mà chưa khớp: đặt lại theo nến mới. Đang có lệnh: chờ lệnh đóng, "
+                 "sửa thông số lúc này không áp vào lệnh đang chạy, chỉ áp dụng khi hết lệnh.",
                  bg=PANEL_BG, fg="#64748b", font=("Segoe UI", 7, "italic"), justify=tk.LEFT, anchor="w",
                  wraplength=330).pack(fill=tk.X, pady=(2, 2))
         # Nút đặt / hủy ngay bằng thông số Mục 8 (dời từ Mục 6, người dùng chọn 08/12/2026)
@@ -14261,6 +14272,19 @@ class KronosDesktopApp:
             self.trade_method_var.trace_add("write", _vis)
         except Exception:
             pass
+
+    def _ss_mgr_cfg(self, pk: str, st_key: str, rows=False, used=None):
+        """Thông số quản lý lệnh bot 2 đầu đang chạy (người dùng yêu cầu 08/12/2026): còn lệnh thì giữ bản chụp lúc
+        thấy lệnh lần đầu (sửa Mục 8 không áp vào lệnh đang chạy), hết lệnh thì bỏ bản chụp và dùng thông số mới.
+        Gọi không có rows: trả thông số dùng; gọi với rows (kết quả _manual_be_step): cập nhật bản chụp."""
+        frz = self.__dict__.setdefault("_ss_frozen_cfg", {})
+        if rows is False:
+            return frz.get(st_key) or self._ss_bot_cfg(pk)
+        if rows:
+            frz.setdefault(st_key, used)
+        elif rows is not None:
+            frz.pop(st_key, None)
+        return None
 
     def _ss_bot_cfg(self, pk: str) -> dict:
         """Thông số bot 2 đầu (Mục 8) của hồ sơ pk, đọc được ở luồng nền (_get_profile_cfg)."""
