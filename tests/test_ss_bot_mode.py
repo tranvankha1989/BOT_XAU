@@ -136,6 +136,24 @@ class TestSsAutoStep(unittest.TestCase):
         self.assertEqual((cfg["mode"], cfg["dist"], cfg["lot"], cfg["sl_usd"], cfg["symbol"]), ("Nến M1", 0.3, 0.02, 5.0, "XAUUSDm"))
         self.assertEqual(self.fake.copy_rates_from_pos.call_args.args[1], 1)
 
+    def test_doi_thong_so_muc_8_ap_dung_ngay(self):
+        app = self._app()
+        self._step(app)
+        app._ss_place.assert_called_once()
+        app._ss_list = [{"sym": "XAUUSDm", "buy": 11, "sell": 12, "filled": False, "auto": True, "pk": "XAUUSD"}]
+
+        def _cancel(pk, cfg, auto_only=False):
+            app._ss_list[0]["buy"] = app._ss_list[0]["sell"] = 0
+            return "đã hủy"
+        app._ss_cancel = mock.Mock(side_effect=_cancel)
+        self._step(app)  # cùng nến, thông số chưa đổi -> không làm gì
+        app._ss_cancel.assert_not_called()
+        self.pcfg["ssb_dist"] = "2"
+        self._step(app)  # cùng nến nhưng đổi khoảng cách -> hủy cặp cũ, đặt lại ngay
+        app._ss_cancel.assert_called_once()
+        self.assertEqual(app._ss_place.call_count, 2)
+        self.assertEqual(app._ss_place.call_args.args[1]["dist"], 2.0)
+
 
 class TestSsModeConfig(unittest.TestCase):
     def test_mac_dinh_va_muc_1(self):

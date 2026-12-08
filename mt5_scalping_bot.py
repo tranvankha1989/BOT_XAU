@@ -13360,6 +13360,15 @@ class KronosDesktopApp:
                 ctx["_ss_warn_ts"] = now_m
                 self.log(f"⚠️ [{pk} - {symbol}] Chế độ Buy Sell 2 đầu chưa đặt lệnh: {bad}.")
             return
+        # Người dùng yêu cầu 08/12/2026: lưu thông số đặt lệnh Mục 8 (đặt theo, khoảng cách, lot, SL) hoặc bật/tắt Lệnh ảo
+        # -> áp dụng ngay, không chờ nến sau: cặp chờ cũ chưa khớp bị hủy và đặt lại theo thông số mới.
+        # (Dời BE, BE+, trượt SL, chốt lời đã đọc lại mỗi giây trong _manual_mgr_tick.)
+        sig = (cfg["mode"], cfg["dist"], cfg["lot"], cfg["sl_usd"], self._ss_magic(pk))
+        old_sig = ctx.get("_ss_cfg_sig")
+        ctx["_ss_cfg_sig"] = sig
+        if old_sig is not None and old_sig != sig and ctx.get("_ss_last_ts") is not None:
+            ctx["_ss_last_ts"] = None
+            self.log(f"[Bot 2 đầu] {symbol}: thông số đặt lệnh Mục 8 vừa đổi -> áp dụng ngay (cặp chờ cũ chưa khớp sẽ được đặt lại theo thông số mới).")
         tf_key = self.SS_TF.get(cfg.get("mode", "")) or self.SS_TF.get("Nến " + str(scalp_tf)) or self.SS_TF["Nến M5"]
         with self._mt5_lock:
             rates = mt5.copy_rates_from_pos(symbol, getattr(mt5, tf_key[0], tf_key[1]), 1, 1)
