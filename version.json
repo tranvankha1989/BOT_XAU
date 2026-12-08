@@ -1,6 +1,6 @@
 {
-  "version": "1.3.95",
+  "version": "1.3.96",
   "name": "Trading AI PRO by Kha Tran Design",
   "release_date": "2026-12-08",
-  "description": "Phiên bản v1.3.95 (Buy Sell 2 đầu gom về Mục 8):\n- Nút 'Đặt BUY STOP + SELL STOP ngay' / 'Hủy cặp chờ' dời từ Mục 6 sang Mục 8, dùng thông số Mục 8. Mục 6 chỉ còn cài đặt lệnh tay.\n- Telegram 'ss' / 'ss btc' / 'ss huy' cũng dùng thông số Mục 8 (Dầu không có Mục 8 nên không còn 'ss dau').\n- Lưu thông số đặt lệnh Mục 8 (đặt theo, khoảng cách, lot, SL) hoặc bật/tắt Lệnh ảo: cặp lệnh chờ chưa khớp bị hủy và đặt lại NGAY theo thông số mới, không chờ nến sau.\n- Nhật ký ghi rõ khi bot chưa đặt cặp mới vì còn lệnh 2 đầu đang mở."
+  "description": "Phiên bản v1.3.96 (Buy Sell 2 đầu: theo dõi + an toàn hơn):\n- Bảng lệnh tab Vàng/BTC hiện cả lệnh bot 2 đầu ĐANG CHẠY (ghi 'Bot 2 đầu'), dòng tóm tắt có thêm số lệnh 2 đầu. Chỉ hiển thị, luật bot AI không đụng vào.\n- Đang có lệnh 2 đầu chạy: sửa Mục 8 KHÔNG áp vào lệnh đó (giữ thông số lúc khớp) và KHÔNG mở thêm lệnh (cả nút 'Đặt ngay' và Telegram 'ss'). Hết lệnh thì dùng thông số mới.\n- Không đặt được cặp lệnh chờ vì cài đặt sai (vd 'Giá hiện tại' mà khoảng cách = 0): nhật ký ghi rõ lý do."
 }

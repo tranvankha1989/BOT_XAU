@@ -136,6 +136,12 @@ class TestSsAutoStep(unittest.TestCase):
         self.assertEqual((cfg["mode"], cfg["dist"], cfg["lot"], cfg["sl_usd"], cfg["symbol"]), ("Nến M1", 0.3, 0.02, 5.0, "XAUUSDm"))
         self.assertEqual(self.fake.copy_rates_from_pos.call_args.args[1], 1)
 
+    def test_khong_dat_duoc_thi_ghi_nhat_ky(self):
+        app = self._app()
+        app._ss_place = mock.Mock(return_value="Lệnh chờ 2 đầu Vàng [BOT]: ô 'Khoảng cách' phải lớn hơn 0")
+        self._step(app)
+        self.assertIn("Khoảng cách", app.log.call_args.args[0])
+
     def test_doi_thong_so_muc_8_ap_dung_ngay(self):
         app = self._app()
         self._step(app)
@@ -199,6 +205,26 @@ class TestSsModeConfig(unittest.TestCase):
             # lệnh tay (Magic 0) dùng trạng thái riêng, không lẫn lệnh bot 2 đầu
             rows_m = app._manual_be_step("XAUUSDm", 3.0, 0.2, act=True, trig_price=True)
         self.assertEqual([r["ticket"] for r in rows_m], [9])
+
+    def test_lenh_dang_chay_giu_thong_so_cu(self):
+        app = _app([])
+        live = {"be_price": 3.0, "be_plus": 0.2, "sl_usd": 5.0, "tp_usd": 0.0, "trail_usd": 0.0}
+        app._ss_bot_cfg = mock.Mock(side_effect=lambda pk: dict(live))
+        c1 = app._ss_mgr_cfg("XAUUSD", "XAUUSDm|ss")
+        app._ss_mgr_cfg("XAUUSD", "XAUUSDm|ss", rows=[{"ticket": 7}], used=c1)  # có lệnh -> chụp
+        live["be_price"] = 9.0  # người dùng sửa Mục 8 khi lệnh đang chạy
+        self.assertEqual(app._ss_mgr_cfg("XAUUSD", "XAUUSDm|ss")["be_price"], 3.0)
+        app._ss_mgr_cfg("XAUUSD", "XAUUSDm|ss", rows=None, used=c1)  # đọc lỗi -> giữ bản chụp
+        self.assertEqual(app._ss_mgr_cfg("XAUUSD", "XAUUSDm|ss")["be_price"], 3.0)
+        app._ss_mgr_cfg("XAUUSD", "XAUUSDm|ss", rows=[], used=c1)  # hết lệnh -> dùng thông số mới
+        self.assertEqual(app._ss_mgr_cfg("XAUUSD", "XAUUSDm|ss")["be_price"], 9.0)
+
+    def test_dang_co_lenh_2_dau_thi_nut_khong_mo_them(self):
+        app = _app([_pos(7, magic=VM)])
+        app._ss_bot_cfg = mock.Mock(return_value={"symbol": "XAUUSDm", "lot": 0.01, "sl_usd": 5.0, "dist": 1.0, "mode": "Giá hiện tại"})
+        app._ss_place = mock.Mock(return_value="đã đặt")
+        self.assertIn("đang có lệnh 2 đầu chạy", app._ss_now("XAUUSD"))
+        app._ss_place.assert_not_called()
 
     def test_muc_8_mac_dinh_va_luat_o_so(self):
         from trading_modules import param_rules
