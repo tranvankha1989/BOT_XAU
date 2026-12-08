@@ -49,7 +49,8 @@ class TestStopPairPlace(unittest.TestCase):
                          [(4, 4001.2, 3996.2, 0.0, 0, 0.01), (5, 3999.0, 4004.0, 0.0, 0, 0.01)])
         self.assertEqual(reqs[0]["comment"], "KR_SS")
         self.assertIn("đã đặt", msg)
-        self.assertEqual(self.app._ss_pairs(), [{"sym": "XAUUSDm", "buy": 111, "sell": 222, "filled": False}])
+        self.assertEqual(self.app._ss_pairs(), [{"sym": "XAUUSDm", "buy": 111, "sell": 222, "filled": False,
+                                                "auto": False, "pk": "XAUUSD"}])
         mg = self.app._mm_managed_map()
         self.assertEqual(mg["111"]["sl"], 3996.2)
         self.assertEqual(mg["222"]["sl"], 4004.0)

@@ -6,6 +6,9 @@ PaperBroker bọc module MetaTrader5 thật và được gắn thay biến `mt5`
 - Lệnh MỞ có magic thuộc `paper_magics` -> lệnh ảo. Lệnh đóng / sửa SL-TP có `position` là ticket ảo -> xử lý ảo.
 - MỌI lệnh khác (copy kèo, lệnh tay, bot khi tắt chế độ ảo) chuyển thẳng sang MT5 thật, không đổi gì.
 - positions_get / history_deals_get / history_orders_get: kết quả MT5 thật + lệnh ảo.
+- (08/12/2026) Lệnh CHỜ ảo: TRADE_ACTION_PENDING có magic thuộc `paper_magics` -> lệnh chờ ảo (BUY/SELL STOP, BUY/SELL LIMIT),
+  orders_get = lệnh chờ thật + ảo, TRADE_ACTION_REMOVE với order là ticket ảo -> hủy ảo; process() khớp lệnh chờ theo tick thật,
+  lệnh khớp thành lệnh ảo đang chạy có ticket = ticket lệnh chờ (như MT5).
 - Mọi hàm khác (giá, nến, symbol_info, hằng số...) chuyển thẳng sang MT5 thật.
 Ticket ảo >= TICKET_BASE (rất lớn, không trùng ticket thật). Lệnh ảo lưu ra file JSON để mở lại app vẫn còn.
 Không gọi Tk; mọi trạng thái giữ bằng RLock riêng.
@@ -35,6 +38,7 @@ class PaperBroker:
     POSITION_CLOSED = 10036
     MARKET_CLOSED = 10018
     INVALID_REQUEST = 10013
+    INVALID_PRICE = 10015
 
     def __init__(self, real, store_path: str = None):
         self.__dict__["_real"] = real
@@ -44,6 +48,7 @@ class PaperBroker:
         self.__dict__["positions"] = []
         self.__dict__["deals"] = []
         self.__dict__["orders"] = []
+        self.__dict__["pending"] = []
         self.__dict__["_next"] = TICKET_BASE
         self.__dict__["_last_ms"] = {}
         self.__dict__["_csize"] = {}
@@ -64,6 +69,7 @@ class PaperBroker:
             self.positions[:] = [_ns(x) for x in data.get("positions", [])]
             self.deals[:] = [_ns(x) for x in data.get("deals", [])]
             self.orders[:] = [_ns(x) for x in data.get("orders", [])]
+            self.pending[:] = [_ns(x) for x in data.get("pending", [])]
             self.__dict__["_next"] = max(int(data.get("next", TICKET_BASE)), TICKET_BASE)
         except Exception:
             pass
@@ -74,7 +80,8 @@ class PaperBroker:
             return
         try:
             data = {"next": self._next, "positions": [vars(x) for x in self.positions],
-                    "deals": [vars(x) for x in self.deals[-5000:]], "orders": [vars(x) for x in self.orders[-5000:]]}
+                    "deals": [vars(x) for x in self.deals[-5000:]], "orders": [vars(x) for x in self.orders[-5000:]],
+                    "pending": [vars(x) for x in self.pending]}
             tmp = p + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(data, f, ensure_ascii=False)
@@ -131,13 +138,15 @@ class PaperBroker:
         if pos:
             return is_paper_ticket(pos)
         try:
-            return (req.get("action") == self._c("TRADE_ACTION_DEAL", 1)
+            if req.get("action") == self._c("TRADE_ACTION_REMOVE", 8):
+                return is_paper_ticket(req.get("order"))
+            return (req.get("action") in (self._c("TRADE_ACTION_DEAL", 1), self._c("TRADE_ACTION_PENDING", 5))
                     and int(req.get("magic", 0) or 0) in self.paper_magics)
         except (TypeError, ValueError):
             return False
 
     def has_open(self) -> bool:
-        return bool(self.positions)
+        return bool(self.positions or self.pending)
 
     # ── API MT5 ──
     def order_check(self, request):
@@ -154,6 +163,20 @@ class PaperBroker:
 
     def _virtual_send(self, req: dict):
         act = req.get("action")
+        if act == self._c("TRADE_ACTION_REMOVE", 8):
+            o = next((x for x in self.pending if int(x.ticket) == int(req.get("order", 0) or 0)), None)
+            if o is None:
+                return self._result(self.INVALID_REQUEST, "Order doesn't exist (lệnh ảo)", req)
+            t = self._tick(o.symbol)
+            ms = int(getattr(t, "time_msc", 0) or int(t.time) * 1000) if t is not None else int(o.time_setup_msc)
+            self.pending.remove(o)
+            self.__dict__["_last_ms"].pop(o.ticket, None)
+            o.state, o.time_done, o.time_done_msc = self._c("ORDER_STATE_CANCELED", 2), ms // 1000, ms
+            self.orders.append(o)
+            self._save()
+            return self._result(self.DONE, "Request executed (lệnh ảo)", req, order=o.ticket)
+        if act == self._c("TRADE_ACTION_PENDING", 5):
+            return self._virtual_pending(req)
         pos_t = req.get("position")
         if pos_t:
             pos = next((p for p in self.positions if int(p.ticket) == int(pos_t)), None)
@@ -209,6 +232,79 @@ class PaperBroker:
         self._save()
         return self._result(self.DONE, "Request executed (lệnh ảo)", req, order=oid, deal=did, price=px, volume=vol,
                             bid=bid, ask=ask)
+
+    def _pend_kind(self, otype):
+        """(mua?, lệnh STOP?) theo kiểu lệnh chờ; None nếu không phải BUY/SELL STOP/LIMIT."""
+        kinds = {self._c("ORDER_TYPE_BUY_LIMIT", 2): (True, False), self._c("ORDER_TYPE_SELL_LIMIT", 3): (False, False),
+                 self._c("ORDER_TYPE_BUY_STOP", 4): (True, True), self._c("ORDER_TYPE_SELL_STOP", 5): (False, True)}
+        return kinds.get(otype)
+
+    def _virtual_pending(self, req: dict):
+        symbol = str(req.get("symbol", ""))
+        kind = self._pend_kind(req.get("type"))
+        if kind is None:
+            return self._result(self.INVALID_REQUEST, "Invalid order type (lệnh ảo)", req)
+        tick = self._tick(symbol)
+        if tick is None:
+            return self._result(self.MARKET_CLOSED, "Market closed (lệnh ảo: không có giá)", req)
+        bid, ask = float(tick.bid), float(tick.ask)
+        buy, is_stop = kind
+        price = float(req.get("price", 0.0) or 0.0)
+        ok_side = (price > ask if is_stop else price < ask) if buy else (price < bid if is_stop else price > bid)
+        if price <= 0 or not ok_side:
+            return self._result(self.INVALID_PRICE, "Invalid price (lệnh ảo)", req)
+        sl, tp = float(req.get("sl", 0.0) or 0.0), float(req.get("tp", 0.0) or 0.0)
+        ptype = self._c("POSITION_TYPE_BUY", 0) if buy else self._c("POSITION_TYPE_SELL", 1)
+        if not self._stops_ok(ptype, sl, tp, price, price):
+            return self._result(self.INVALID_STOPS, "Invalid stops (lệnh ảo)", req)
+        ms = int(getattr(tick, "time_msc", 0) or int(tick.time) * 1000)
+        oid = self._new_id()
+        vol = float(req.get("volume", 0.0) or 0.0)
+        o = self._order(oid, ms, req.get("type"), int(req.get("magic", 0) or 0), 0, vol, price, sl, tp, symbol,
+                        str(req.get("comment", "") or ""))
+        o.state, o.time_done, o.time_done_msc, o.volume_current, o.price_current = self._c("ORDER_STATE_PLACED", 1), 0, 0, vol, bid
+        self.pending.append(o)
+        self.__dict__["_last_ms"][oid] = ms
+        self._save()
+        return self._result(self.DONE, "Request executed (lệnh ảo)", req, order=oid, price=price, volume=vol, bid=bid, ask=ask)
+
+    def _fill_pending(self, o, ms: int, bid: float, ask: float) -> float:
+        """Lệnh chờ ảo khớp: thành lệnh ảo đang chạy, ticket = ticket lệnh chờ. Lệnh STOP nhảy giá thì khớp giá xấu hơn."""
+        buy, is_stop = self._pend_kind(o.type)
+        price = float(o.price_open)
+        px = (max(price, ask) if buy else min(price, bid)) if is_stop else price
+        ptype = self._c("POSITION_TYPE_BUY", 0) if buy else self._c("POSITION_TYPE_SELL", 1)
+        pos = types.SimpleNamespace(
+            ticket=o.ticket, identifier=o.ticket, time=ms // 1000, time_msc=ms, time_update=ms // 1000, type=ptype,
+            magic=o.magic, reason=self._c("DEAL_REASON_EXPERT", 3), volume=float(o.volume_initial), price_open=px,
+            sl=float(o.sl or 0.0), tp=float(o.tp or 0.0), price_current=px, swap=0.0, profit=0.0, symbol=o.symbol,
+            comment=o.comment, external_id="paper")
+        self.positions.append(pos)
+        self.deals.append(self._deal(self._new_id(), o.ticket, ms, 0 if buy else 1, self._c("DEAL_ENTRY_IN", 0), o.magic,
+                                     o.ticket, self._c("DEAL_REASON_EXPERT", 3), pos.volume, px, 0.0, o.symbol, o.comment))
+        self.pending.remove(o)
+        o.state, o.time_done, o.time_done_msc = self._c("ORDER_STATE_FILLED", 4), ms // 1000, ms
+        o.position_id, o.volume_current, o.price_current = o.ticket, 0.0, px
+        self.orders.append(o)
+        self.__dict__["_last_ms"][o.ticket] = ms
+        return px
+
+    def orders_get(self, *args, **kw):
+        tk = kw.get("ticket")
+        if tk is not None and is_paper_ticket(tk):
+            with self._lk:
+                return tuple(o for o in self.pending if int(o.ticket) == int(tk))
+        real = self._real.orders_get(*args, **kw)
+        with self._lk:
+            if not self.pending or tk is not None or kw.get("group") is not None:
+                return real
+            if real is None:
+                err = self._real.last_error()
+                if not (isinstance(err, (tuple, list)) and err and err[0] == 1):
+                    return None
+                real = ()
+            sym = kw.get("symbol")
+            return tuple(real) + tuple(o for o in self.pending if sym is None or o.symbol == sym)
 
     def _stops_ok(self, ptype, sl, tp, bid, ask) -> bool:
         if ptype == self._c("POSITION_TYPE_BUY", 0):
@@ -344,6 +440,42 @@ class PaperBroker:
         (BUY xét Bid, SELL xét Ask). Trả danh sách (ticket, 'sl'/'tp', giá, lãi) vừa đóng."""
         closed = []
         with self._lk:
+            # Lệnh chờ ảo (08/12/2026): duyệt tick thật, chạm giá thì khớp -> ('fill', giá khớp)
+            for o in list(self.pending):
+                last = int(self._last_ms.get(o.ticket, o.time_setup_msc))
+                try:
+                    ticks = self._real.copy_ticks_from(o.symbol, max(0, last // 1000), 20000, self._c("COPY_TICKS_ALL", -1))
+                except Exception:
+                    ticks = None
+                seq = []
+                try:
+                    for tk in (ticks if ticks is not None else []):
+                        ms = int(tk["time_msc"])
+                        if ms > last and float(tk["bid"]) > 0 and float(tk["ask"]) > 0:
+                            seq.append((ms, float(tk["bid"]), float(tk["ask"])))
+                except Exception:
+                    seq = []
+                if not seq:
+                    t = self._tick(o.symbol)
+                    if t is not None:
+                        ms = int(getattr(t, "time_msc", 0) or int(t.time) * 1000)
+                        if ms > last:
+                            seq = [(ms, float(t.bid), float(t.ask))]
+                buy, is_stop = self._pend_kind(o.type) or (True, True)
+                price = float(o.price_open)
+                hit = None
+                for ms, bid, ask in seq:
+                    if (buy and ((ask >= price) if is_stop else (ask <= price))) or \
+                            ((not buy) and ((bid <= price) if is_stop else (bid >= price))):
+                        hit = (ms, bid, ask)
+                        break
+                if hit is not None:
+                    px = self._fill_pending(o, *hit)
+                    closed.append((int(o.ticket), "fill", px, 0.0))
+                elif seq:
+                    self.__dict__["_last_ms"][o.ticket] = seq[-1][0]
+            if closed:
+                self._save()
             if not self.positions:
                 return closed
             for pos in list(self.positions):
@@ -389,7 +521,7 @@ class PaperBroker:
                     how, px, ms = hit
                     deal = self._close(pos, px, ms, how, float(pos.volume))
                     closed.append((int(pos.ticket), how, px, float(deal.profit)))
-            if closed:
+            if any(c[1] != "fill" for c in closed):
                 self._save()
         return closed
 
