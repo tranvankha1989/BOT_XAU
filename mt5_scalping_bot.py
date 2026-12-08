@@ -13857,6 +13857,8 @@ class KronosDesktopApp:
         if raw is None:
             return None
         mset = set(magics) if magics else {0}
+        _lbl = "Bot 2 đầu" if kind == "ss" else "Lệnh tay"  # nhãn nhật ký (lệnh bot 2 đầu không ghi là lệnh tay, 09/12/2026)
+        _lbl_l = "lệnh bot 2 đầu" if kind == "ss" else "lệnh tay"
         manual = [p for p in raw if getattr(p, "magic", None) in mset]
         all_open = {p.ticket for p in raw}
         st = self.__dict__.setdefault("_manual_be_state", {}).setdefault(st_key or symbol, {"r": {}, "done": set(), "moved": set()})
@@ -13921,7 +13923,7 @@ class KronosDesktopApp:
                 mg_changed = True
                 if own_only and q.ticket not in hands_log:
                     hands_log.add(q.ticket)
-                    self.log(f"[Lệnh tay {symbol}] Lệnh tay #{q.ticket}: bạn tự sửa SL/TP -> bot thôi quản lý lệnh này")
+                    self.log(f"[{_lbl} {symbol}] {_lbl} #{q.ticket}: bạn tự sửa SL/TP -> bot thôi quản lý lệnh này")
         ss_wait = self._ss_wait_set()  # lệnh chờ 2 đầu chưa khớp: giữ bản ghi đăng ký trước (08/12/2026)
         for k in [k for k, r in mg.items() if r.get("sym") == symbol and int(k) not in all_open and int(k) not in ss_wait]:
             mg.pop(k, None)
@@ -14029,7 +14031,7 @@ class KronosDesktopApp:
                 now_m = time.monotonic()
                 if now_m - tp_try.get(p.ticket, -1e9) >= 10.0:  # đóng lỗi (vd sàn từ chối) thì 10 giây sau mới thử lại
                     tp_try[p.ticket] = now_m
-                    log_pre = f"[Lệnh tay {symbol}] Chốt lời lệnh tay {side} #{p.ticket} (lãi >= {tp_usd:g} USD): "
+                    log_pre = f"[{_lbl} {symbol}] Chốt lời {_lbl_l} {side} #{p.ticket} (lãi >= {tp_usd:g} USD): "
                     if is_ui_thread:
                         self._dispatch_pos_action_async(("MANUAL_TP", p.ticket), self._close_single_pos, p, "MTP",
                                                         log_prefix=log_pre)
@@ -14042,12 +14044,12 @@ class KronosDesktopApp:
                 lock_usd = lock_d * vol * usd_per_price_lot
                 if k_step is None:
                     status = f"Gánh SL lệnh vào sau: SL về {cand:.{digits}f}"
-                    log_m = (f"[Lệnh tay {symbol}] Lệnh tay {side} #{p.ticket} gánh SL lệnh vào sau: SL {cand:.{digits}f} "
+                    log_m = (f"[{_lbl} {symbol}] {_lbl} {side} #{p.ticket} gánh SL lệnh vào sau: SL {cand:.{digits}f} "
                              f"(khóa khoảng {lock_usd:.2f} USD, bù {tr_target[3]:.2f} USD lỗ nếu lệnh vào sau chạm SL)")
                 else:
                     after_tp = tp_d > 0
                     status = f"Trượt SL {'sau Chốt lời ' if after_tp else ''}bậc {k_step}: SL về {cand:.{digits}f}"
-                    log_m = (f"[Lệnh tay {symbol}] Trượt SL lệnh tay {side} #{p.ticket} {'sau Chốt lời ' if after_tp else ''}bậc {k_step} "
+                    log_m = (f"[{_lbl} {symbol}] Trượt SL {_lbl_l} {side} #{p.ticket} {'sau Chốt lời ' if after_tp else ''}bậc {k_step} "
                              f"(lãi >= {tr_need_usd:g} USD) -> SL {cand:.{digits}f}"
                              + (" (Entry + BE+)" if (k_step == 1 and not after_tp) else f" (khóa khoảng {lock_usd:.2f} USD)"))
                 if k_step == 1 and tp_d <= 0:
@@ -14072,15 +14074,15 @@ class KronosDesktopApp:
                     status = f"Không có SL, lệnh đã lỗ quá {sl_usd:g} USD - không đặt được, hãy tự đặt SL"
                     if p.ticket not in warned:
                         warned.add(p.ticket)
-                        self.log(f"[Lệnh tay {symbol}] Lệnh tay {side} #{p.ticket} chưa có SL nhưng đã lỗ quá "
+                        self.log(f"[{_lbl} {symbol}] {_lbl} {side} #{p.ticket} chưa có SL nhưng đã lỗ quá "
                                  f"{sl_usd:g} USD -> bot KHÔNG đặt được SL tự động, hãy tự đặt SL")
                 else:
-                    log_m = (f"[Lệnh tay {symbol}] Lệnh tay {side} #{p.ticket} chưa có SL -> đặt SL lỗ {sl_usd:g} USD "
+                    log_m = (f"[{_lbl} {symbol}] {_lbl} {side} #{p.ticket} chưa có SL -> đặt SL lỗ {sl_usd:g} USD "
                              f"(cách Entry {sl_dist:.{digits}f} giá, SL {sl_target:.{digits}f})")
                     sl_req.add(p.ticket)
                     self._mm_expect(p.ticket, sl_target)
                     status = f"Chưa có SL -> đang đặt SL {sl_target:.{digits}f}"
-                    tg_m = f"Đặt SL lệnh tay {side} #{p.ticket} ({symbol})\n- SL {sl_target:.{digits}f}, chạm là lỗ khoảng {sl_usd:g}$"
+                    tg_m = f"Đặt SL {_lbl_l} {side} #{p.ticket} ({symbol})\n- SL {sl_target:.{digits}f}, chạm là lỗ khoảng {sl_usd:g}$"
                     if is_ui_thread:
                         self._dispatch_pos_action_async(("MANUAL_SL", p.ticket), self._cm_modify_notify, p, sl_target, p.tp, kind, tg_m)
                     else:
@@ -14099,12 +14101,12 @@ class KronosDesktopApp:
                 status = f"Đủ {trig:g} giá, chờ giá cách mức BE+ đủ xa" if trig_price else f"Đủ {trig:g}R, chờ giá cách mức BE+ đủ xa"
             else:
                 gain_txt = f"{move:.{digits}f} giá" if trig_price else f"{cur_r:.2f}R"
-                log_m = (f"[Lệnh tay {symbol} lãi {gain_txt}] Dời SL lệnh tay {side} #{p.ticket} về Entry+{be_plus:g} "
+                log_m = (f"[{_lbl} {symbol} lãi {gain_txt}] Dời SL {_lbl_l} {side} #{p.ticket} về Entry+{be_plus:g} "
                          f"({target:.{digits}f})" + ("" if trig_price else f", 1R = {one_r:g} giá"))
                 moved.add(p.ticket)
                 self._mm_expect(p.ticket, target)
                 status = f"Đang dời SL về {target:.{digits}f}"
-                tg_m = (f"Dời BE lệnh tay {side} #{p.ticket} ({symbol})\n- SL về {target:.{digits}f} (Entry+{be_plus:g}), "
+                tg_m = (f"Dời BE {_lbl_l} {side} #{p.ticket} ({symbol})\n- SL về {target:.{digits}f} (Entry+{be_plus:g}), "
                         f"lãi đạt {gain_txt}")
                 if is_ui_thread:
                     self._dispatch_pos_action_async(("MANUAL_BE", p.ticket), self._cm_modify_notify, p, target, p.tp, kind, tg_m)
