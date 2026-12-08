@@ -2188,6 +2188,13 @@ class KronosDesktopApp:
         if not self._is_initial_loading or not hasattr(self, "loading_overlay") or not self.loading_overlay.winfo_exists():
             return
 
+        # Chốt an toàn (08/12/2026): màn hình chờ không bao giờ khóa app quá 3 phút (vd không có lần AI phân tích đầu tiên)
+        if getattr(self, "_loading_t0", None) is None:
+            self._loading_t0 = time.monotonic()
+        elif time.monotonic() - self._loading_t0 > 180.0:
+            self._finish_startup_loading()
+            return
+
         # 1. Cập nhật hiệu ứng xoay tròn 12 nan hoa kiểu MacBook
         palette = [
             "#ffffff", "#ffe082", "#f0b90b", "#d4a10a",
@@ -8833,7 +8840,7 @@ class KronosDesktopApp:
             self._telegram_api_call(token, "sendMessage", {"chat_id": chat_id, "text": self._mm_set_command(norm_txt)})
 
         elif is_pa:
-            self._telegram_api_call(token, "sendMessage", {"chat_id": chat_id, "text": self._pa_command(norm_txt.lstrip("/"))})
+            self._telegram_api_call(token, "sendMessage", {"chat_id": chat_id, "text": self._pa_command(norm_txt.lstrip("/"), raw=text)})
 
         elif is_ss:
             self._telegram_api_call(token, "sendMessage", {"chat_id": chat_id, "text": self._ss_command(norm_txt)})
@@ -13038,7 +13045,8 @@ class KronosDesktopApp:
                         for a in (json.load(f) or []):
                             if a.get("pk") in self.MANUAL_MGR_NAMES and float(a.get("price", 0)) > 0:
                                 lst.append({"pk": a["pk"], "price": float(a["price"]),
-                                            "dir": a.get("dir") if a.get("dir") in ("up", "down") else None})
+                                            "dir": a.get("dir") if a.get("dir") in ("up", "down") else None,
+                                            **({"note": str(a["note"])[:200]} if a.get("note") else {})})
                 except Exception:
                     lst = []
             self.__dict__["_pa_list"] = lst
@@ -13075,12 +13083,18 @@ class KronosDesktopApp:
         except Exception:
             return sym, None, 2
 
-    def _pa_command(self, norm_txt: str) -> str:
+    def _pa_command(self, norm_txt: str, raw: str = None) -> str:
         """Lệnh Telegram 'cb': 'cb xau 4000' đặt cảnh báo (nhiều giá: 'cb xau 4000 4050'), 'cb xau off' xóa hết cảnh báo
-        của mã đó, 'cb off' xóa tất cả, 'cb' / 'cb xau' xem danh sách. Mã: xau / btc / usoil. Luồng nghe Telegram."""
-        usage = ("Cú pháp: cb xau 4000 (giá Vàng chạm 4000 thì báo), cb xau 4000 4050 (nhiều mức), cb xau off (xóa hết "
-                 "cảnh báo Vàng), cb off (xóa tất cả), cb (xem danh sách). Mã: xau, btc, usoil.")
+        của mã đó, 'cb off' xóa tất cả, 'cb' / 'cb xau' xem danh sách. Mã: xau / btc / usoil. Luồng nghe Telegram.
+        Ghi chú (người dùng yêu cầu 08/12/2026): chữ sau các mức giá, vd 'cb btc 47500 chốt bớt lệnh' -> báo kèm ghi chú
+        (lấy từ tin gốc 'raw' để giữ chữ hoa / dấu)."""
+        usage = ("Cú pháp: cb xau 4000 (giá Vàng chạm 4000 thì báo), cb xau 4000 4050 (nhiều mức), cb btc 47500 chốt bớt lệnh "
+                 "(kèm ghi chú, viết sau giá), cb xau off (xóa hết cảnh báo Vàng), cb off (xóa tất cả), cb (xem danh sách). "
+                 "Mã: xau, btc, usoil.")
         toks = norm_txt.strip().split()[1:]
+        raw_toks = str(raw or "").strip().lstrip("/").split()[1:]
+        if len(raw_toks) != len(toks):
+            raw_toks = toks
         names = self.MANUAL_MGR_NAMES
         alerts = self._pa_alerts()
 
@@ -13094,6 +13108,7 @@ class KronosDesktopApp:
                 if ps:
                     lines.append(f"- {names[k]}: " + ", ".join(
                         f"{a['price']:g} ({'lên' if a['dir'] == 'up' else 'xuống' if a['dir'] == 'down' else 'chạm'})"
+                        + (f" [{a['note']}]" if a.get("note") else "")
                         for a in sorted(ps, key=lambda x: x["price"])))
             return "\n".join(lines)
 
@@ -13120,34 +13135,43 @@ class KronosDesktopApp:
                 self._pa_save()
             self.log(f"[Cảnh báo giá] Xóa {n} cảnh báo {name} (Telegram)")
             return f"Đã xóa {n} cảnh báo giá {name}."
-        prices = []
-        for t in args:
+        prices, note = [], ""
+        for i, t in enumerate(args):
             try:
                 x = float(t.replace(",", "."))
                 if not x > 0:
                     raise ValueError
                 prices.append(x)
             except ValueError:
-                return f"Giá '{t}' không hợp lệ.\n{usage}"
+                if not prices:
+                    return f"Giá '{t}' không hợp lệ.\n{usage}"
+                note = " ".join(raw_toks[1 + i:])[:200]  # phần còn lại = ghi chú
+                break
         sym, bid, dg = self._pa_bid(pk)
         added, lines = 0, []
         with self._pa_lock():
             for x in prices:
-                if any(a["pk"] == pk and abs(a["price"] - x) < 1e-9 for a in alerts):
-                    lines.append(f"- {x:g}: đã có, bỏ qua")
+                old = next((a for a in alerts if a["pk"] == pk and abs(a["price"] - x) < 1e-9), None)
+                if old is not None:
+                    if note:
+                        old["note"] = note
+                        lines.append(f"- {x:g}: đã có, cập nhật ghi chú")
+                    else:
+                        lines.append(f"- {x:g}: đã có, bỏ qua")
                     continue
                 if len(alerts) >= self.PA_MAX:
                     lines.append(f"- {x:g}: đã đủ {self.PA_MAX} cảnh báo, xóa bớt rồi đặt lại")
                     continue
                 d = None if bid is None else ("up" if bid < x else "down")
-                alerts.append({"pk": pk, "price": x, "dir": d})
+                alerts.append({"pk": pk, "price": x, "dir": d, **({"note": note} if note else {})})
                 added += 1
                 lines.append(f"- {x:g}: báo khi giá " + ("LÊN tới" if d == "up" else "XUỐNG tới" if d == "down" else "chạm"))
             self._pa_save()
         if added:
-            self.log(f"[Cảnh báo giá] Đặt {added} cảnh báo {name}: " + ", ".join(f"{x:g}" for x in prices))
+            self.log(f"[Cảnh báo giá] Đặt {added} cảnh báo {name}: " + ", ".join(f"{x:g}" for x in prices)
+                     + (f" (ghi chú: {note})" if note else ""))
         head = f"Cảnh báo giá {name}" + (f" ({sym}, giá hiện {bid:.{dg}f})" if bid is not None else "") + ":"
-        return head + "\n" + "\n".join(lines)
+        return head + "\n" + "\n".join(lines) + (f"\nGhi chú: {note}" if note else "")
 
     def _pa_tick(self):
         """Mỗi giây từ _realtime_tick_loop: giá (bid) chạm mức cảnh báo thì báo Telegram + nhật ký rồi xóa cảnh báo đó."""
@@ -13182,7 +13206,8 @@ class KronosDesktopApp:
                 name = self.MANUAL_MGR_NAMES.get(a["pk"], a["pk"])
                 left = sum(1 for x in alerts if x["pk"] == a["pk"])
                 text = (f"CẢNH BÁO GIÁ {name} ({sym})\n- Giá đã {'lên' if a['dir'] == 'up' else 'xuống'} tới {a['price']:g} "
-                        f"(hiện {bid:.{dg}f})\n- Còn {left} cảnh báo {name}")
+                        f"(hiện {bid:.{dg}f})" + (f"\n- Ghi chú: {a['note']}" if a.get("note") else "")
+                        + f"\n- Còn {left} cảnh báo {name}")
                 self.log("[Cảnh báo giá] " + " | ".join(text.splitlines()))
                 q = getattr(self, "_telegram_queue", None)
                 if q is not None and self.__dict__.get("_cm_tg_on"):
@@ -16843,6 +16868,9 @@ class KronosDesktopApp:
             return False
         # Cách vào lệnh = Buy Sell 2 đầu (08/12/2026): không chạy AI
         if self._ss_mode_on(pk):
+            # Màn hình chờ lúc mở app chỉ đóng khi AI phân tích xong lần đầu -> không có AI thì đóng ngay (lỗi đứng 95%, 08/12/2026)
+            if getattr(self, "_is_initial_loading", False):
+                self._ui_after(0, self._finish_startup_loading)
             now_m = time.monotonic()
             if now_m - self.profile_ctx[pk].get("_ss_ai_skip_ts", -1e9) >= 300.0:
                 self.profile_ctx[pk]["_ss_ai_skip_ts"] = now_m

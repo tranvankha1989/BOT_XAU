@@ -96,6 +96,20 @@ class TestPriceAlerts(unittest.TestCase):
         self.assertIn("Đã xóa tất cả 2", app._pa_command("cb off"))
         self.assertEqual(app._pa_alerts(), [])
 
+    def test_ghi_chu_kem_canh_bao(self):
+        app = _app(self.path)
+        r = app._pa_command("cb btc 59000 chốt bớt lệnh", raw="cb btc 59000 Chốt bớt lệnh")
+        self.assertIn("Ghi chú: Chốt bớt lệnh", r)
+        self.assertIn("[Chốt bớt lệnh]", app._pa_command("cb"))
+        # Cùng mức giá + ghi chú mới -> đổi ghi chú, không thêm cảnh báo
+        app._pa_command("cb btc 59000 vào lệnh", raw="cb btc 59000 Vào lệnh")
+        self.assertEqual(len(app._pa_alerts()), 1)
+        self.mt5.px["BTCUSDm"] = 58990.0
+        app._pa_tick()
+        msgs = self._sent(app)
+        self.assertEqual(len(msgs), 1)
+        self.assertIn("Ghi chú: Vào lệnh", msgs[0])
+
     def test_sai_cu_phap(self):
         app = _app(self.path)
         self.assertIn("Không hiểu mã", app._pa_command("cb eur 1.1"))
