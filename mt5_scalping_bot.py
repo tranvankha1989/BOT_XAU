@@ -374,9 +374,14 @@ PARAM_HELP_GUIDE = {
         "how_to_set": "- 0 = TẮT (Mặc định).\n- Nên đặt khoảng nửa số USD của ô Chốt lời; bậc quá nhỏ so với dao động của mã thì dễ bị quét sớm.\n- Telegram: 'set tr2' (Vàng), 'set btc tr2', 'set dau tr2'; 'tr0' = tắt."
     },
     "manual_ss_dist": {
-        "title": "Lệnh chờ 2 đầu: cách giá",
+        "title": "Lệnh chờ 2 đầu: khoảng cách",
         "what_is_it": "Bấm nút 'Đặt BUY STOP + SELL STOP' (hoặc gõ Telegram 'ss'; 'ss btc', 'ss dau' cho mã khác) thì bot đặt cùng lúc 1 lệnh BUY STOP trên giá và 1 lệnh SELL STOP dưới giá, cách giá hiện tại đúng số GIÁ này. Giá phá lên thì khớp BUY, phá xuống thì khớp SELL; một bên khớp thì bot hủy ngay bên còn lại. Lệnh chờ không tự hết hạn; muốn bỏ thì bấm 'Hủy cặp chờ' hoặc gõ 'ss huy'.\n- Lệnh chờ đặt sẵn SL theo ô 'SL tự đặt (USD)', không có TP. Khớp xong bot quản lý như lệnh tay: dời BE, trượt SL, chốt lời theo các ô của mã này.\n- Cần BẬT quản lý lệnh tay của mã và ô 'SL tự đặt' > 0 thì mới đặt được.\n- Không dùng AI.",
-        "how_to_set": "- Vàng mặc định 1 giá.\n- Quá sát (vd dưới 1 giá với vàng) thì giá giật nhẹ cũng khớp rồi chạm SL."
+        "how_to_set": "- Ô 'Đặt theo' = Giá hiện tại: số giá tính từ giá lúc bấm (Vàng mặc định 1).\n- Ô 'Đặt theo' = Nến M1/M5/...: số giá ĐỆM thêm trên đỉnh / dưới đáy nến trước; 0 = đặt đúng đỉnh/đáy.\n- Quá sát (vd dưới 1 giá với vàng) thì giá giật nhẹ cũng khớp rồi chạm SL."
+    },
+    "manual_ss_mode": {
+        "title": "Lệnh chờ 2 đầu: đặt theo",
+        "what_is_it": "Chọn cách tính chỗ đặt 2 lệnh chờ:\n- Giá hiện tại: BUY STOP = giá lúc bấm + Khoảng cách, SELL STOP = giá lúc bấm - Khoảng cách.\n- Nến M1 / M5 / M15 / M30 / H1 / H4: BUY STOP ở ĐỈNH, SELL STOP ở ĐÁY của cây nến VỪA ĐÓNG của khung đó (cộng thêm ô Khoảng cách làm đệm). Giá phá khỏi cây nến trước thì khớp.\n- Nếu lúc bấm giá đã vượt đỉnh hoặc đáy nến trước thì bot không đặt, báo chờ nến sau.",
+        "how_to_set": "- Mặc định: Giá hiện tại.\n- Đánh nhanh thường dùng Nến M1 hoặc M5."
     },
     "manual_ss_lot": {
         "title": "Lệnh chờ 2 đầu: lot",
@@ -1503,6 +1508,7 @@ class KronosDesktopApp:
                  "tp_usd": tk.StringVar(value=d["tp_usd"]), "trail_usd": tk.StringVar(value=d.get("trail_usd", "0")),
                  "cover": tk.BooleanVar(value=False), "own_only": tk.BooleanVar(value=bool(d.get("own_only", True))),
                  "ss_dist": tk.StringVar(value=d.get("ss_dist", "1")), "ss_lot": tk.StringVar(value=d.get("ss_lot", "0.01")),
+                 "ss_mode": tk.StringVar(value=d.get("ss_mode", "Giá hiện tại")),
                  **({"symbol": tk.StringVar(value=d["symbol"])} if "symbol" in d else {})}
             for pk, d in self.MANUAL_MGR_DEFAULTS.items()
         }
@@ -12610,12 +12616,12 @@ class KronosDesktopApp:
         # Vàng (người dùng yêu cầu 04/12/2026; BTC + Dầu 06/12): mức kích hoạt dời BE tính theo GIÁ (lãi 3 giá thì dời), lưu khóa "be_price";
         # ô "trigger_r" cũ (đơn vị R) không chuyển sang (khác đơn vị)
         "XAUUSD": {"enabled": False, "trigger_r": "3", "be_plus": "0.2", "sl_usd": "0", "tp_usd": "0", "trig_unit": "price",
-                   "trail_usd": "0", "cover": False, "own_only": True, "ss_dist": "1", "ss_lot": "0.01"},
+                   "trail_usd": "0", "cover": False, "own_only": True, "ss_dist": "1", "ss_lot": "0.01", "ss_mode": "Giá hiện tại"},
         "BTCUSD": {"enabled": False, "trigger_r": "100", "be_plus": "5.0", "sl_usd": "0", "tp_usd": "0", "trig_unit": "price",
-                   "trail_usd": "0", "cover": False, "own_only": True, "ss_dist": "50", "ss_lot": "0.01"},
+                   "trail_usd": "0", "cover": False, "own_only": True, "ss_dist": "50", "ss_lot": "0.01", "ss_mode": "Giá hiện tại"},
         # Dầu (người dùng yêu cầu 02/12/2026): chỉ quản lý lệnh tay, không có bot AI; mã gõ ở ô "symbol" (không có tab hồ sơ)
         "USOIL": {"enabled": False, "trigger_r": "0.1", "be_plus": "0.02", "sl_usd": "0", "tp_usd": "0", "symbol": "USOILm", "trail_usd": "0", "cover": False, "own_only": True,
-                  "ss_dist": "0.1", "ss_lot": "0.01",
+                  "ss_dist": "0.1", "ss_lot": "0.01", "ss_mode": "Giá hiện tại",
                   "trig_unit": "price"},
     }
     # 30/11: SL tự đặt đổi từ số giá ("auto_sl", v1.3.56) sang số USD ("sl_usd"); khóa cũ không chuyển (khác đơn vị).
@@ -12764,6 +12770,7 @@ class KronosDesktopApp:
                            "trail_usd": str(v["trail_usd"].get()).strip(),
                            "ss_dist": str(v["ss_dist"].get()).strip(),
                            "ss_lot": str(v["ss_lot"].get()).strip(),
+                           "ss_mode": str(v["ss_mode"].get()).strip(),
                            "cover": bool(v["cover"].get()),
                            "own_only": bool(v["own_only"].get())}
                 if "symbol" in dflt:
@@ -12801,7 +12808,7 @@ class KronosDesktopApp:
                     v["cover"].set(self._cfg_flag(saved, "cover"))
                 if "own_only" in v and "own_only" in saved:
                     v["own_only"].set(self._cfg_flag(saved, "own_only"))
-                for k in ("sl_usd", "tp_usd", "trail_usd", "symbol", "ss_dist", "ss_lot"):
+                for k in ("sl_usd", "tp_usd", "trail_usd", "symbol", "ss_dist", "ss_lot", "ss_mode"):
                     if k in dflt:
                         v[k].set(str(saved.get(k, dflt[k])).strip() or dflt[k])
             mn = data.get("manual_notify")
@@ -13108,6 +13115,10 @@ class KronosDesktopApp:
     # SL theo ô 'SL tự đặt' USD, không TP), Magic = 0 để bộ quản lý lệnh tay quản lý sau khi khớp (dời BE, trượt SL, chốt lời).
     # Một bên khớp -> hủy bên còn lại (_ss_tick). Lệnh chờ không tự hết hạn (người dùng chọn).
     SS_COMMENT = "KR_SS"
+    # Đặt theo giá hiện tại hoặc theo đỉnh/đáy cây nến VỪA ĐÓNG của khung người dùng chọn (người dùng yêu cầu 08/12/2026)
+    SS_MODES = ("Giá hiện tại", "Nến M1", "Nến M5", "Nến M15", "Nến M30", "Nến H1", "Nến H4")
+    SS_TF = {"Nến M1": ("TIMEFRAME_M1", 1), "Nến M5": ("TIMEFRAME_M5", 5), "Nến M15": ("TIMEFRAME_M15", 15),
+             "Nến M30": ("TIMEFRAME_M30", 30), "Nến H1": ("TIMEFRAME_H1", 16385), "Nến H4": ("TIMEFRAME_H4", 16388)}
 
     def _ss_lock(self):
         lk = self.__dict__.get("_ss_lock_obj")
@@ -13161,8 +13172,12 @@ class KronosDesktopApp:
                 return float(str(v[k].get()).strip().replace(",", ".") or "0")
             except Exception:
                 return 0.0
+        try:
+            mode = str(v["ss_mode"].get()).strip()
+        except Exception:
+            mode = ""
         cfg = {"on": bool(enabled), "sl_usd": float(sl_usd or 0.0), "dist": _f("ss_dist"), "lot": _f("ss_lot"),
-               "symbol": self._manual_mgr_symbol(pk)}
+               "symbol": self._manual_mgr_symbol(pk), "mode": mode if mode in self.SS_MODES else self.SS_MODES[0]}
         self.__dict__.setdefault("_ss_cfg_snap", {})[pk] = cfg
         return cfg
 
@@ -13176,8 +13191,9 @@ class KronosDesktopApp:
             return f"{head}: quản lý lệnh tay {name} đang TẮT. Hãy bật trước để bot đặt SL, dời BE, trượt SL sau khi khớp."
         if cfg["sl_usd"] <= 0:
             return f"{head}: ô 'SL tự đặt' của {name} đang = 0. Hãy đặt số USD > 0 để lệnh chờ có SL."
-        if cfg["dist"] <= 0 or cfg["lot"] <= 0:
-            return f"{head}: ô 'Cách giá' và 'Lot' phải lớn hơn 0."
+        tf_key = self.SS_TF.get(cfg.get("mode", ""))
+        if cfg["lot"] <= 0 or cfg["dist"] < 0 or (cfg["dist"] <= 0 and not tf_key):
+            return f"{head}: ô 'Lot' phải lớn hơn 0; ô 'Khoảng cách' phải lớn hơn 0 (đặt theo nến thì được = 0)."
         if self.__dict__.get("_ss_busy"):
             return f"{head}: đang đặt cặp lệnh trước, chờ chút."
         self.__dict__["_ss_busy"] = True
@@ -13206,10 +13222,26 @@ class KronosDesktopApp:
             sl_d = cfg["sl_usd"] / (vol * upl)
             dist = cfg["dist"]
             stops = float(getattr(info, "trade_stops_level", 0) or 0) * float(getattr(info, "point", 0.0) or 0.0)
-            if stops > 0 and dist < stops:
+            if stops > 0 and dist < stops and not tf_key:
                 return f"{head}: cách giá {dist:g} nhỏ hơn khoảng tối thiểu sàn cho phép ({stops:g})."
-            buy_px = round(float(tick.ask) + dist, digits)
-            sell_px = round(float(tick.bid) - dist, digits)
+            base_txt = f"cách giá {dist:g}"
+            if tf_key:
+                # Đỉnh/đáy cây nến vừa đóng (vị trí 1; vị trí 0 là nến đang chạy) + khoảng cách đệm
+                with self._mt5_lock:
+                    rates = mt5.copy_rates_from_pos(sym, getattr(mt5, tf_key[0], tf_key[1]), 1, 1)
+                if rates is None or len(rates) < 1:
+                    return f"{head}: không đọc được nến {cfg['mode'][4:]} của {sym} từ MT5, chưa đặt lệnh."
+                hi, lo = float(rates[0]["high"]), float(rates[0]["low"])
+                buy_px, sell_px = round(hi + dist, digits), round(lo - dist, digits)
+                base_txt = f"theo nến {cfg['mode'][4:]} trước (đỉnh {hi:.{digits}f}, đáy {lo:.{digits}f})" + (f", đệm {dist:g}" if dist > 0 else "")
+                gap = max(stops, float(getattr(info, "point", 0.0) or 0.0))
+                if buy_px <= float(tick.ask) + gap or sell_px >= float(tick.bid) - gap:
+                    where = "trên đỉnh" if buy_px <= float(tick.ask) + gap else "dưới đáy"
+                    return (f"{head}: giá hiện tại đã {where} nến {cfg['mode'][4:]} trước, không đặt được lệnh chờ ở đó. "
+                            f"Chờ nến sau rồi bấm lại.")
+            else:
+                buy_px = round(float(tick.ask) + dist, digits)
+                sell_px = round(float(tick.bid) - dist, digits)
             legs = [(True, buy_px, round(buy_px - sl_d, digits)), (False, sell_px, round(sell_px + sl_d, digits))]
             tickets, lines = [], []
             mg = self._mm_managed_map()
@@ -13239,7 +13271,7 @@ class KronosDesktopApp:
             with self._ss_lock():
                 self._ss_pairs().append({"sym": sym, "buy": tickets[0], "sell": tickets[1], "filled": False})
                 self._ss_save()
-            msg = (f"{head} ({sym}): đã đặt {vol:g} lot, cách giá {dist:g}, SL lỗ khoảng {cfg['sl_usd']:g} USD\n"
+            msg = (f"{head} ({sym}): đã đặt {vol:g} lot, {base_txt}, SL lỗ khoảng {cfg['sl_usd']:g} USD\n"
                    + "\n".join(lines) + "\nMột bên khớp thì bot hủy bên còn lại.")
             self.log(f"[Lệnh chờ 2 đầu] {msg}")
             return msg
@@ -14021,7 +14053,8 @@ class KronosDesktopApp:
             _opt(body, "Chỉ quản lý lệnh chưa có SL/TP", v["own_only"], "manual_own_only", on_m)
             # Lệnh chờ 2 đầu (người dùng yêu cầu 08/12/2026)
             tk.Frame(body, bg="#273244", height=1).pack(fill=tk.X, pady=(4, 2))
-            _entry(body, "Lệnh chờ 2 đầu: cách giá (Giá):", v["ss_dist"], "manual_ss_dist", on_m)
+            _combo(body, "Lệnh chờ 2 đầu: đặt theo:", v["ss_mode"], list(self.SS_MODES), "manual_ss_mode", on_m, 12)
+            _entry(body, "Lệnh chờ 2 đầu: khoảng cách (Giá):", v["ss_dist"], "manual_ss_dist", on_m)
             _entry(body, "Lệnh chờ 2 đầu: lot:", v["ss_lot"], "manual_ss_lot", on_m)
             ss_row = tk.Frame(body, bg=PANEL_BG)
             ss_row.pack(fill=tk.X, pady=(3, 1))

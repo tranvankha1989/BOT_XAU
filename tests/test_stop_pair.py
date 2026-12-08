@@ -23,6 +23,8 @@ def _fake_mt5(orders=None, hist=None):
                                               volume_min=0.01, trade_stops_level=0, point=0.001),
         symbol_info_tick=lambda s: SimpleNamespace(ask=4000.2, bid=4000.0),
         orders_get=lambda symbol: list((orders or {}).get(symbol, [])),
+        TIMEFRAME_M5=5,
+        copy_rates_from_pos=lambda s, tf, pos, n: [{"high": 4003.0, "low": 3998.5}] if (tf, pos, n) == (5, 1, 1) else None,
         history_orders_get=lambda ticket: (hist or {}).get(ticket),
         last_error=lambda: (1, "Success"))
 
@@ -67,6 +69,23 @@ class TestStopPairPlace(unittest.TestCase):
         self.assertEqual(self.app._send_mt5_order_with_retry.call_args.args[0], {"action": 8, "order": 111})
         self.assertEqual(self.app._ss_pairs(), [])
         self.assertNotIn("111", self.app._mm_managed_map())
+
+    def test_theo_nen_truoc(self):
+        msg = self.app._ss_place("XAUUSD", dict(CFG, mode="Nến M5", dist=0.0))
+        reqs = [c.args[0] for c in self.app._sigcopy_send_pending.call_args_list]
+        self.assertEqual([(r["price"], r["sl"]) for r in reqs], [(4003.0, 3998.0), (3998.5, 4003.5)])
+        self.assertIn("theo nến M5 trước", msg)
+
+    def test_theo_nen_co_dem(self):
+        self.app._ss_place("XAUUSD", dict(CFG, mode="Nến M5", dist=0.5))
+        reqs = [c.args[0] for c in self.app._sigcopy_send_pending.call_args_list]
+        self.assertEqual([r["price"] for r in reqs], [4003.5, 3998.0])
+
+    def test_gia_da_vuot_dinh_nen_truoc_thi_khong_dat(self):
+        with mock.patch.object(b.mt5, "symbol_info_tick", lambda s: SimpleNamespace(ask=4003.4, bid=4003.2)):
+            msg = self.app._ss_place("XAUUSD", dict(CFG, mode="Nến M5", dist=0.0))
+        self.assertIn("đã trên đỉnh", msg)
+        self.app._sigcopy_send_pending.assert_not_called()
 
     def test_telegram_cu_phap(self):
         self.app._ss_cfg_snap = {"XAUUSD": CFG, "BTCUSD": dict(CFG, symbol="BTCUSDm")}
