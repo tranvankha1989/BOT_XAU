@@ -15777,6 +15777,35 @@ class KronosDesktopApp:
             )
             target_rows.append((str(pos.ticket), pos_vals, tag))
 
+        # Lệnh bot 'Buy Sell 2 đầu' đang chạy (người dùng yêu cầu 08/12/2026): CHỈ HIỂN THỊ trong bảng để theo dõi.
+        # Không nằm trong positions nên luật bot AI (BE/trailing/giữ lệnh/chốt chùm) không đụng; quản lý bằng Mục 8.
+        ss_open, ss_profit = [], 0.0
+        try:
+            mg_ss = self._ss_magic_set()
+            ss_open = [p for p in (self._positions_get_checked(symbol=symbol) or []) if getattr(p, "magic", None) in mg_ss]
+        except Exception:
+            ss_open = []
+        for pos in ss_open:
+            try:
+                ss_profit += float(pos.profit)
+                is_buy = (pos.type == mt5.POSITION_TYPE_BUY)
+                type_str = "BUY" if is_buy else "SELL"
+                srv_off = self._server_offset_sec(pos.symbol)
+                dur_str = self._format_duration(max(0, int(time.time() + srv_off - pos.time)))
+                locked = pos.sl > 0 and ((is_buy and pos.sl >= pos.price_open) or (not is_buy and pos.sl <= pos.price_open))
+                pos_vals = (
+                    str(pos.ticket), datetime.fromtimestamp(pos.time).strftime("%H:%M:%S"), dur_str, pos.symbol,
+                    (type_str + " ẢO") if is_paper_ticket(pos.ticket) else type_str, f"{pos.volume:.2f}",
+                    f"{pos.price_open:.2f}", f"{pos.price_current:.2f}",
+                    f"{pos.sl:.2f}" if pos.sl > 0 else "---",
+                    f"{pos.tp:.2f}" if pos.tp > 0 else "---",
+                    f"{pos.profit:+.2f} $",
+                    "Bot 2 đầu: " + ("SL đã về Entry / khóa lãi" if locked else "đang chạy (quản lý theo Mục 8)")
+                )
+                target_rows.append((str(pos.ticket), pos_vals, "profit_pos" if pos.profit >= 0 else "profit_neg"))
+            except Exception:
+                pass
+
         # Thêm toàn bộ các lệnh đã chốt hôm nay (hiển thị chung trong cùng bảng, xếp mới nhất lên đầu)
         closed_deals = self._get_today_closed_deals(symbol=symbol, profile_key=pk)
 
@@ -15901,7 +15930,7 @@ class KronosDesktopApp:
         be_detail_str = f" ({at_risk_c} chưa BE, {be_c} đã BE)" if len(positions) > 0 and be_c > 0 else ""
 
         summary_widget.config(
-            text=f"[{pk} - {symbol}] Đang mở: {len(positions)} lệnh{be_detail_str} ({total_profit:+.2f}$)  |  Đã chốt hôm nay: {closed_count} lệnh ({closed_profit_sum:+.2f}$){win_rate_tag}  |  Tổng Lãi/Lỗ Ngày (VN): {daily_pnl_val:+.2f}${daily_lock_tag}",
+            text=f"[{pk} - {symbol}] Đang mở: {len(positions)} lệnh{be_detail_str} ({total_profit:+.2f}$){f' + {len(ss_open)} lệnh 2 đầu ({ss_profit:+.2f}$)' if ss_open else ''}  |  Đã chốt hôm nay: {closed_count} lệnh ({closed_profit_sum:+.2f}$){win_rate_tag}  |  Tổng Lãi/Lỗ Ngày (VN): {daily_pnl_val:+.2f}${daily_lock_tag}",
             fg=GOLD_ACCENT if is_locked else (pnl_color if len(positions) > 0 else CYAN_LIVE)
         )
         self._sync_initial_r_cache(pk, positions)
