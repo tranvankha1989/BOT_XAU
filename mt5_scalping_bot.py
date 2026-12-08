@@ -370,7 +370,7 @@ PARAM_HELP_GUIDE = {
     },
     "manual_trail_usd": {
         "title": "Trượt SL lệnh tay theo lãi (USD)",
-        "what_is_it": "Bảo vệ phần lãi của lệnh tay theo bậc USD. VD đặt 2: lãi 2 USD -> SL về Entry + BE+; lãi 4 USD -> SL khóa 2 USD; lãi 6 USD -> khóa 4 USD... SL luôn đi sau phần lãi khoảng 1 bậc, chỉ nhích theo chiều có lãi, không lùi. Bot tự đổi USD ra khoảng giá theo lot từng lệnh (tính theo giá, không tính phí/swap). Bạn tự kéo SL cao hơn thì bot không kéo xuống. Lệnh GIỮ (/giu) và lệnh bạn đã bỏ SL bot đặt thì bot không đụng.",
+        "what_is_it": "Bảo vệ phần lãi của lệnh tay theo bậc USD. VD đặt 2: lãi 2 USD -> SL về Entry + BE+; lãi 4 USD -> SL khóa 2 USD; lãi 6 USD -> khóa 4 USD... SL luôn đi sau phần lãi khoảng 1 bậc, chỉ nhích theo chiều có lãi, không lùi.\n- Nếu ô Chốt lời (USD) > 0: chạm Chốt lời KHÔNG đóng lệnh, trượt chỉ bắt đầu SAU mốc đó. VD Chốt lời 50, bậc 10: lãi dưới 60 chỉ có dời BE; lãi 60 -> SL khóa 50 USD; lãi 70 -> khóa 60 USD... Ô này = 0 thì chạm Chốt lời đóng ngay như cũ.\n- Bot tự đổi USD ra khoảng giá theo lot từng lệnh (tính theo giá, không tính phí/swap). Bạn tự kéo SL cao hơn thì bot không kéo xuống. Lệnh GIỮ (/giu) và lệnh bạn đã bỏ SL bot đặt thì bot không đụng.",
         "how_to_set": "- 0 = TẮT (Mặc định).\n- Nên đặt khoảng nửa số USD của ô Chốt lời; bậc quá nhỏ so với dao động của mã thì dễ bị quét sớm.\n- Telegram: 'set tr2' (Vàng), 'set btc tr2', 'set dau tr2'; 'tr0' = tắt."
     },
     "manual_notify": {
@@ -400,7 +400,7 @@ PARAM_HELP_GUIDE = {
     },
     "manual_tp_usd": {
         "title": "Chốt lời lệnh tay theo USD",
-        "what_is_it": "Lệnh tay nào đang lãi (cột Lợi nhuận trên MT5) từ số USD này trở lên thì bot đóng lệnh đó ngay. Tính RIÊNG từng lệnh, không cộng dồn các lệnh. VD ô = 10: lệnh lãi 10.05 USD thì bot đóng.\n- Chỉ chạy khi ô BẬT quản lý lệnh tay của mã đó đang tích.\n- Lệnh đóng bằng giá thị trường nên số lãi thật có thể lệch vài cent so với lúc bot thấy.",
+        "what_is_it": "Lệnh tay nào đang lãi (cột Lợi nhuận trên MT5) từ số USD này trở lên thì bot đóng lệnh đó ngay. Tính RIÊNG từng lệnh, không cộng dồn các lệnh. VD ô = 10: lệnh lãi 10.05 USD thì bot đóng.\n- Nếu ô Trượt SL mỗi bậc lãi > 0: chạm Chốt lời KHÔNG đóng mà để SL trượt tiếp (VD Chốt lời 50, bậc 10: lãi 60 -> SL khóa 50, lãi 70 -> khóa 60).\n- Chỉ chạy khi ô BẬT quản lý lệnh tay của mã đó đang tích.\n- Lệnh đóng bằng giá thị trường nên số lãi thật có thể lệch vài cent so với lúc bot thấy.",
         "how_to_set": "- 0 = Tắt (Mặc định).\n- Ví dụ: 10 = lãi 10 USD là chốt. Không được âm."
     },
     "manual_symbol": {
@@ -13402,14 +13402,26 @@ class KronosDesktopApp:
             step_d = (trail_usd / (vol * usd_per_price_lot)) if (trail_usd > 0 and vol > 0 and usd_per_price_lot > 0) else 0.0
             # Lệnh bot tự đặt SL (ô SL tự đặt) vẫn trượt; chỉ bỏ qua lệnh người dùng đã XÓA SL bot đặt (sửa 06/12/2026:
             # trước đây mọi lệnh bot tự đặt SL đều bị loại -> không bao giờ trượt)
-            if act and step_d > 0 and move >= step_d and not (sl <= 0 and p.ticket in sl_done):
-                k_step = int(move / step_d + 1e-9)
-                lock_d = max(be_plus, (k_step - 1) * step_d)
-                cand = round((p.price_open + lock_d) if is_buy else (p.price_open - lock_d), digits)
-                better = (sl <= 0) or (cand > sl + eps_eq * 0.5 if is_buy else cand < sl - eps_eq * 0.5)
-                room = (cand <= p.price_current - min_stop_d) if is_buy else (cand >= p.price_current + min_stop_d)
-                if better and room:
-                    tr_target = (cand, k_step, lock_d)
+            # Có ô Chốt lời + trượt SL (người dùng yêu cầu 08/12/2026): chạm Chốt lời KHÔNG đóng, chỉ trượt SAU mốc đó:
+            # lãi Chốt lời + k bậc -> SL khóa Chốt lời + (k - 1) bậc (VD TP 50, bậc 10: lãi 60 khóa 50, lãi 70 khóa 60)
+            tp_d = (tp_usd / (vol * usd_per_price_lot)) if (tp_usd > 0 and vol > 0 and usd_per_price_lot > 0) else 0.0
+            tr_need_usd = 0.0
+            if act and step_d > 0 and not (sl <= 0 and p.ticket in sl_done):
+                k_step = lock_d = None
+                if tp_d > 0:
+                    if move >= tp_d + step_d:
+                        k_step = int((move - tp_d) / step_d + 1e-9)
+                        lock_d = tp_d + (k_step - 1) * step_d
+                elif move >= step_d:
+                    k_step = int(move / step_d + 1e-9)
+                    lock_d = max(be_plus, (k_step - 1) * step_d)
+                if k_step is not None:
+                    cand = round((p.price_open + lock_d) if is_buy else (p.price_open - lock_d), digits)
+                    better = (sl <= 0) or (cand > sl + eps_eq * 0.5 if is_buy else cand < sl - eps_eq * 0.5)
+                    room = (cand <= p.price_current - min_stop_d) if is_buy else (cand >= p.price_current + min_stop_d)
+                    if better and room:
+                        tr_target = (cand, k_step, lock_d)
+                        tr_need_usd = (tp_usd if tp_d > 0 else 0.0) + k_step * trail_usd
             if p.ticket in cover_cand:
                 c_cand, c_risk, c_lock = cover_cand[p.ticket]
                 if tr_target is None or (c_cand > tr_target[0] if is_buy else c_cand < tr_target[0]):
@@ -13418,7 +13430,7 @@ class KronosDesktopApp:
                 status = "Lệnh GIỮ: bot không đụng (/bo_giu để bỏ)"
             elif p.ticket in hands:
                 status = "Lệnh bạn tự đặt/sửa SL hoặc TP: bot không đụng"
-            elif act and tp_usd > 0 and profit >= tp_usd:
+            elif act and tp_usd > 0 and profit >= tp_usd and step_d <= 0:  # trượt SL bật thì chạm Chốt lời không đóng (08/12)
                 status = f"Lãi {profit:.2f} USD >= {tp_usd:g} USD -> đang chốt lời"
                 tp_try = st.setdefault("tp_try", {})
                 now_m = time.monotonic()
@@ -13440,10 +13452,12 @@ class KronosDesktopApp:
                     log_m = (f"[Lệnh tay {symbol}] Lệnh tay {side} #{p.ticket} gánh SL lệnh vào sau: SL {cand:.{digits}f} "
                              f"(khóa khoảng {lock_usd:.2f} USD, bù {tr_target[3]:.2f} USD lỗ nếu lệnh vào sau chạm SL)")
                 else:
-                    status = f"Trượt SL bậc {k_step}: SL về {cand:.{digits}f}"
-                    log_m = (f"[Lệnh tay {symbol}] Trượt SL lệnh tay {side} #{p.ticket} bậc {k_step} (lãi >= {k_step * trail_usd:g} USD) "
-                             f"-> SL {cand:.{digits}f}" + (" (Entry + BE+)" if k_step == 1 else f" (khóa khoảng {lock_usd:.2f} USD)"))
-                if k_step == 1:
+                    after_tp = tp_d > 0
+                    status = f"Trượt SL {'sau Chốt lời ' if after_tp else ''}bậc {k_step}: SL về {cand:.{digits}f}"
+                    log_m = (f"[Lệnh tay {symbol}] Trượt SL lệnh tay {side} #{p.ticket} {'sau Chốt lời ' if after_tp else ''}bậc {k_step} "
+                             f"(lãi >= {tr_need_usd:g} USD) -> SL {cand:.{digits}f}"
+                             + (" (Entry + BE+)" if (k_step == 1 and not after_tp) else f" (khóa khoảng {lock_usd:.2f} USD)"))
+                if k_step == 1 and tp_d <= 0:
                     moved.add(p.ticket)
                 self._mm_expect(p.ticket, cand)
                 if is_ui_thread:
@@ -13505,6 +13519,9 @@ class KronosDesktopApp:
                     done.add(p.ticket)
             if p.ticket in cover_note and p.ticket not in self._cm_protected():
                 status += cover_note[p.ticket]
+            if (act and tp_d > 0 and step_d > 0 and tr_target is None and move >= tp_d
+                    and p.ticket not in hands and p.ticket not in self._cm_protected()):
+                status += f" | đã đạt Chốt lời {tp_usd:g} USD, giữ lệnh chờ lãi thêm để trượt SL"
             rows.append({"ticket": p.ticket, "symbol": symbol, "time": int(getattr(p, "time", 0) or 0),
                          "type": "BUY" if is_buy else "SELL",
                          "volume": float(getattr(p, "volume", 0.0) or 0.0), "price_open": p.price_open,

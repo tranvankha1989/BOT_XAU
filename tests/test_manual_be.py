@@ -767,6 +767,47 @@ class TestManualTrailUsd(unittest.TestCase):
         self.assertEqual(app._modify_position_sltp.call_args.args[1:], (3804.0, 3810.0))
         self.assertIn("khóa khoảng 4.00 USD", app.log.call_args.args[0])
 
+    def _run_tp(self, pos, tp=5.0, trail=2.0):
+        app = _app([pos])
+        rows = app._manual_be_step("XAUUSDm", 100.0, 0.2, act=True, trig_price=True, tp_usd=tp, trail_usd=trail)
+        closes = [c for c in app._dispatch_pos_action_async.call_args_list if c.args[0][0] == "MANUAL_TP"]
+        return app, rows, closes
+
+    def test_tp_va_truot_cham_tp_khong_dong(self):
+        """08/12: có ô Chốt lời + trượt SL -> chạm Chốt lời không đóng, chưa trượt (lãi 6 < 5 + 2)."""
+        p = _pos(1, price_current=3806.0)
+        p.profit = 6.0
+        app, rows, closes = self._run_tp(p)
+        self.assertEqual(closes, [])
+        self.assertEqual(_sent(app), [])
+        self.assertIn("đã đạt Chốt lời 5 USD", rows[0]["status"])
+
+    def test_tp_va_truot_chi_truot_sau_tp(self):
+        p = _pos(1, price_current=3807.0)  # lãi 7 = TP 5 + 1 bậc -> khóa 5
+        p.profit = 7.0
+        app, rows, closes = self._run_tp(p)
+        self.assertEqual(closes, [])
+        self.assertEqual(_sent(app), [(1, 3805.0, 3810.0)])
+        self.assertIn("sau Chốt lời bậc 1", rows[0]["status"])
+        p = _pos(1, price_current=3809.5, sl=3805.0)  # lãi 9.5 -> bậc 2 -> khóa 7
+        app, _, _ = self._run_tp(p)
+        self.assertEqual(_sent(app), [(1, 3807.0, 3810.0)])
+        p = _pos(1, price_current=3804.0)  # dưới TP: trượt không chạy (cách cũ sẽ khóa 2)
+        app, _, _ = self._run_tp(p)
+        self.assertEqual(_sent(app), [])
+
+    def test_tp_va_truot_sell(self):
+        p = _pos(1, typ=SELL, price_current=3791.0, sl=3805.0, tp=3780.0)  # lãi 9 -> bậc 2 -> khóa 7
+        app, _, _ = self._run_tp(p)
+        self.assertEqual(_sent(app), [(1, 3793.0, 3780.0)])
+
+    def test_tp_khong_truot_thi_dong_ngay(self):
+        p = _pos(1, price_current=3806.0)
+        p.profit = 6.0
+        _, rows, closes = self._run_tp(p, trail=0.0)
+        self.assertEqual(len(closes), 1)
+        self.assertIn("đang chốt lời", rows[0]["status"])
+
     def test_telegram_set_tr_va_xem(self):
         app = _app()
         app._ui_after = mock.Mock(side_effect=lambda ms, fn, *a: fn(*a))
