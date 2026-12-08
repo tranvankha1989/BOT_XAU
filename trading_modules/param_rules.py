@@ -11,6 +11,13 @@ from datetime import datetime
 # Tên ngắn hiển thị trong thông báo
 PARAM_NAMES = {
     "lot": "Khối lượng (Lot)",
+    "ssb_dist": "Mục 8: Khoảng cách Entry",
+    "ssb_lot": "Mục 8: Lot mỗi lệnh",
+    "ssb_sl_usd": "Mục 8: SL (USD)",
+    "ssb_tp_usd": "Mục 8: Chốt lời (USD)",
+    "ssb_be_price": "Mục 8: Dời BE khi lãi",
+    "ssb_be_plus": "Mục 8: Giá BE+",
+    "ssb_trail_usd": "Mục 8: Trượt SL mỗi bậc lãi",
     "max_pos": "Số lệnh tối đa",
     "magic_number": "Magic Number",
     "scenarios": "Số kịch bản AI",
@@ -51,6 +58,13 @@ PARAM_NAMES = {
 # Ô số: khóa -> (kiểu, cận dưới, được bằng cận dưới?, cận trên hoặc None). "int" = số nguyên (code bot đọc bằng int()).
 NUMERIC_RULES = {
     "lot": ("float", 0.0, False, None),
+    "ssb_dist": ("float", 0.0, True, None),
+    "ssb_lot": ("float", 0.0, False, None),
+    "ssb_sl_usd": ("float", 0.0, False, None),
+    "ssb_tp_usd": ("float", 0.0, True, None),
+    "ssb_be_price": ("float", 0.0, True, None),
+    "ssb_be_plus": ("float", 0.0, True, None),
+    "ssb_trail_usd": ("float", 0.0, True, None),
     "max_pos": ("int", 1, True, None),
     "magic_number": ("int", 1, True, None),
     "scenarios": ("int", 1, True, None),

@@ -1,6 +1,6 @@
 {
-  "version": "1.3.92",
+  "version": "1.3.93",
   "name": "Trading AI PRO by Kha Tran Design",
   "release_date": "2026-12-08",
-  "description": "Phiên bản v1.3.92 (Lệnh chờ 2 đầu BUY STOP + SELL STOP):\n- Mục 1 thêm ô 'Cách vào lệnh': Phân tích AI (như cũ, mặc định) hoặc Buy Sell 2 đầu. Chọn Buy Sell 2 đầu rồi bật AUTO: bot KHÔNG chạy AI, mỗi khi 1 cây nến đóng thì đặt BUY STOP ở đỉnh + SELL STOP ở đáy nến đó; một bên khớp thì hủy bên kia. Nến mới đóng mà cặp cũ chưa khớp thì hủy và đặt lại theo nến mới; đang có lệnh 2 đầu chưa đóng thì chờ. Tắt AUTO thì hủy cặp chờ chưa khớp.\n- Cần BẬT quản lý lệnh tay của mã ở Mục 6 và ô 'SL tự đặt' > 0. Lệnh khớp được quản lý như lệnh tay (dời BE, trượt SL, chốt lời theo Mục 6).\n- Mục 6 mỗi mã thêm: 'Lệnh chờ 2 đầu: đặt theo' (Giá hiện tại / Nến M1..H4), khoảng cách, lot, nút 'Đặt BUY STOP + SELL STOP' và 'Hủy cặp chờ'. Telegram: ss, ss btc, ss dau, ss huy.\n- Bật Lệnh ẢO thì lệnh chờ và lệnh khớp của bot 2 đầu chạy ảo theo giá thật, không gửi lên sàn.\n- Lưu ý: chưa chạy thử trên MT5 thật, nên thử bằng Lệnh ẢO hoặc tài khoản DEMO trước. Các giới hạn của bot AI (lỗ tối đa ngày, nghỉ sau chuỗi thua) không áp dụng cho kiểu 2 đầu."
+  "description": "Phiên bản v1.3.93 (Mục 8 Buy Sell 2 đầu):\n- Thêm Mục 8 'Buy Sell 2 đầu (bot tự đánh)': chỉ hiện khi Mục 1 'Cách vào lệnh' = Buy Sell 2 đầu, tự ẩn khi chọn Phân tích AI.\n- Cài riêng cho bot 2 đầu: đặt lệnh chờ theo (Nến M1..H4 / Giá hiện tại), khoảng cách Entry, lot, SL (USD), chốt lời (USD), dời BE khi lãi (giá), giá BE+, trượt SL mỗi bậc lãi (USD) - hoạt động y như lệnh tay.\n- Bot 2 đầu không dùng ô ở Mục 6 nữa (Mục 6 chỉ cho lệnh tay). Cài Mục 8 xong bấm LƯU CÀI ĐẶT.\n- Lệnh bot 2 đầu hiện ở bảng tab LỆNH TAY với chữ 'Bot 2 đầu:'."
 }

@@ -76,7 +76,8 @@ class TestSsAutoStep(unittest.TestCase):
     def _app(self, positions=(), rates_time=1000):
         app = _app(list(positions))
         app.profile_ctx = {"XAUUSD": {}}
-        app._ss_cfg_snap = {"XAUUSD": dict(CFG)}
+        self.pcfg = {"symbol": "XAUUSDm", "ssb_mode": "Nến M5", "ssb_dist": "0", "ssb_lot": "0.01", "ssb_sl_usd": "5"}
+        app._get_profile_cfg = mock.Mock(side_effect=lambda pk=None: self.pcfg)
         app._ss_place = mock.Mock(return_value="đã đặt")
         app._ss_cancel = mock.Mock(return_value="đã hủy")
         app._paper_on = mock.Mock(return_value=True)
@@ -119,12 +120,21 @@ class TestSsAutoStep(unittest.TestCase):
         self._step(app)
         app._ss_place.assert_not_called()
 
-    def test_quan_ly_lenh_tay_tat_thi_bao_khong_dat(self):
+    def test_sl_bang_0_thi_bao_khong_dat(self):
         app = self._app()
-        app._ss_cfg_snap["XAUUSD"]["on"] = False
+        self.pcfg["ssb_sl_usd"] = "0"
         self._step(app)
         app._ss_place.assert_not_called()
-        self.assertIn("đang TẮT", app.log.call_args.args[0])
+        self.assertIn("Mục 8", app.log.call_args.args[0])
+
+    def test_dung_thong_so_muc_8(self):
+        app = self._app()
+        self.pcfg.update(ssb_mode="Nến M1", ssb_dist="0.3", ssb_lot="0.02")
+        self.fake.TIMEFRAME_M1 = 1
+        self._step(app)
+        cfg = app._ss_place.call_args.args[1]
+        self.assertEqual((cfg["mode"], cfg["dist"], cfg["lot"], cfg["sl_usd"], cfg["symbol"]), ("Nến M1", 0.3, 0.02, 5.0, "XAUUSDm"))
+        self.assertEqual(self.fake.copy_rates_from_pos.call_args.args[1], 1)
 
 
 class TestSsModeConfig(unittest.TestCase):
@@ -143,10 +153,26 @@ class TestSsModeConfig(unittest.TestCase):
     def test_lenh_2_dau_duoc_quan_ly_nhu_lenh_tay(self):
         fake = types.SimpleNamespace(POSITION_TYPE_BUY=0, POSITION_TYPE_SELL=1, symbol_info=lambda s: types.SimpleNamespace(
             digits=2, trade_tick_size=0.001, trade_tick_value=0.1))
-        app = _app([_pos(7, magic=VM, price_current=3804.0), _pos(8, magic=20260501, price_current=3804.0)])
+        app = _app([_pos(7, magic=VM, price_current=3804.0), _pos(8, magic=20260501, price_current=3804.0),
+                    _pos(9, magic=0, price_current=3804.0)])
         with mock.patch.object(b, "mt5", fake):
-            rows = app._manual_be_step("XAUUSDm", 3.0, 0.2, act=True, trig_price=True)
-        self.assertEqual([r["ticket"] for r in rows], [7])
+            rows = app._manual_be_step("XAUUSDm", 3.0, 0.2, act=True, trig_price=True, magics=app._ss_magic_set(),
+                                       st_key="XAUUSDm|ss", kind="ss")
+            self.assertEqual([r["ticket"] for r in rows], [7])
+            # lệnh tay (Magic 0) dùng trạng thái riêng, không lẫn lệnh bot 2 đầu
+            rows_m = app._manual_be_step("XAUUSDm", 3.0, 0.2, act=True, trig_price=True)
+        self.assertEqual([r["ticket"] for r in rows_m], [9])
+
+    def test_muc_8_mac_dinh_va_luat_o_so(self):
+        from trading_modules import param_rules
+        for pk, be in (("XAUUSD", "3"), ("BTCUSD", "100")):
+            d = b.DEFAULT_PROFILE_SETTINGS[pk]
+            self.assertEqual((d["ssb_mode"], d["ssb_sl_usd"], d["ssb_be_price"]), ("Nến M5", "5", be))
+        keys = b.KronosDesktopApp.SETTINGS_SECTION_MAP[8][1]
+        for k in keys:
+            self.assertIn(k, b.PARAM_HELP_GUIDE)
+            if k != "ssb_mode":
+                self.assertIn(k, param_rules.NUMERIC_RULES)
 
 
 if __name__ == "__main__":
