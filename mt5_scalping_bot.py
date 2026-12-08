@@ -16843,6 +16843,9 @@ class KronosDesktopApp:
             return False
         # Cách vào lệnh = Buy Sell 2 đầu (08/12/2026): không chạy AI
         if self._ss_mode_on(pk):
+            # Màn hình chờ lúc mở app chỉ đóng khi AI phân tích xong lần đầu -> không có AI thì đóng ngay (lỗi đứng 95%, 08/12/2026)
+            if getattr(self, "_is_initial_loading", False):
+                self._ui_after(0, self._finish_startup_loading)
             now_m = time.monotonic()
             if now_m - self.profile_ctx[pk].get("_ss_ai_skip_ts", -1e9) >= 300.0:
                 self.profile_ctx[pk]["_ss_ai_skip_ts"] = now_m

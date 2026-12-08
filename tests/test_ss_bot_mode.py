@@ -150,6 +150,16 @@ class TestSsModeConfig(unittest.TestCase):
         app._get_profile_cfg = mock.Mock(return_value={"trade_method": "Buy Sell 2 đầu"})
         self.assertFalse(app.enqueue_ai_scan(profile_key="XAUUSD", reason="AUTO_CANDLE"))
 
+    def test_mo_app_che_do_2_dau_khong_dung_o_95(self):
+        """Lỗi v1.3.93: màn hình chờ chỉ đóng khi AI phân tích xong lần đầu -> chế độ 2 đầu (không AI) đứng 95%."""
+        app = _app([])
+        app.profile_ctx = {"XAUUSD": {}}
+        app._get_profile_cfg = mock.Mock(return_value={"trade_method": "Buy Sell 2 đầu"})
+        app._is_initial_loading = True
+        app._ui_after = mock.Mock()
+        self.assertFalse(app.enqueue_ai_scan(profile_key="XAUUSD", reason="AUTO_CANDLE"))
+        self.assertEqual(app._ui_after.call_args.args, (0, app._finish_startup_loading))
+
     def test_lenh_2_dau_duoc_quan_ly_nhu_lenh_tay(self):
         fake = types.SimpleNamespace(POSITION_TYPE_BUY=0, POSITION_TYPE_SELL=1, symbol_info=lambda s: types.SimpleNamespace(
             digits=2, trade_tick_size=0.001, trade_tick_value=0.1))
