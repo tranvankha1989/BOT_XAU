@@ -10926,7 +10926,8 @@ class KronosDesktopApp:
                     pos_magic = self._resolve_position_magic(d.position_id, entry_by_pos)
                     if pos_magic is None:
                         continue
-                    if pos_magic not in (magic_xau, magic_btc):
+                    # Gồm cả lệnh bot 2 đầu cùng loại thật/ảo (lịch sử mã 'Tất cả' bị sót, 08/12/2026)
+                    if pos_magic not in (magic_xau, magic_btc, self._ss_magic_like(magic_xau), self._ss_magic_like(magic_btc)):
                         continue
                 # else "ALL": không lọc magic, bao gồm cả lệnh tay
                 d_vn_dt = datetime.fromtimestamp(int(d.time), tz=VN_TZ)
