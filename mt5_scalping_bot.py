@@ -13532,20 +13532,32 @@ class KronosDesktopApp:
         self.log(f"[Lệnh chờ 2 đầu] {msg}")
         return msg
 
-    def _ss_button(self, pk: str, cancel: bool = False):
-        """Nút Mục 6 (luồng giao diện): đọc ô rồi gửi lệnh ở luồng nền để không đơ giao diện."""
-        cfg = self._ss_cfg_ui(pk)
-        fn = self._ss_cancel if cancel else self._ss_place
+    def _ss_now(self, pk: str, cancel: bool = False) -> str:
+        """Đặt / hủy cặp lệnh chờ bot 2 đầu NGAY bằng thông số Mục 8 (nút Mục 8, Telegram 'ss'; người dùng chọn 08/12/2026:
+        chỉ còn 1 bộ thông số). Lệnh là lệnh bot 2 đầu (magic SS thật/ảo, quản lý bằng Mục 8); đặt mới thì hủy cặp cũ chưa khớp.
+        Luồng nền / luồng nghe (chỉ đọc _get_profile_cfg)."""
+        cfg = self._ss_bot_cfg(pk)
+        if not cfg.get("symbol"):
+            return "Lệnh chờ 2 đầu: chưa đọc được mã giao dịch của hồ sơ."
+        if cancel:
+            return self._ss_cancel(pk, cfg, auto_only=True)
+        if self._ss_auto_waiting(pk, cfg["symbol"]):
+            self._ss_cancel(pk, cfg, auto_only=True)
+            if self._ss_auto_waiting(pk, cfg["symbol"]):
+                return "Lệnh chờ 2 đầu: chưa hủy được cặp cũ (có thể vừa khớp), không đặt thêm. Thử lại sau vài giây."
+        return self._ss_place(pk, cfg, magic=self._ss_magic(pk), auto=True)
 
+    def _ss_button(self, pk: str, cancel: bool = False):
+        """Nút Mục 8 (luồng giao diện): gửi lệnh ở luồng nền để không đơ giao diện."""
         def _w():
-            msg = fn(pk, cfg)
+            msg = self._ss_now(pk, cancel)
             if msg and not any(x in msg for x in ("đã đặt", "LỖI đặt", "đã hủy", "KHÔNG hủy")):
                 self.log(f"[Lệnh chờ 2 đầu] {msg}")
         threading.Thread(target=_w, daemon=True).start()
 
     def _ss_command(self, norm_txt: str) -> str:
         """Telegram: 'ss' đặt cặp Vàng, 'ss btc' / 'ss dau' mã khác, 'ss huy' (+ mã) hủy cặp chưa khớp. Luồng nghe."""
-        usage = ("Cú pháp: ss (đặt BUY STOP + SELL STOP Vàng theo ô Mục 6), ss btc, ss dau; "
+        usage = ("Cú pháp: ss (đặt BUY STOP + SELL STOP Vàng theo thông số Mục 8), ss btc; "
                  "ss huy (hủy cặp lệnh chờ Vàng chưa khớp), ss huy btc.")
         toks = norm_txt.strip().lstrip("/").split()[1:]
         cancel = bool(toks) and toks[0] in ("huy", "hủy", "off")
@@ -13554,8 +13566,9 @@ class KronosDesktopApp:
         if len(toks) > 1 or (toks and toks[0] not in self.MM_SET_SYMBOLS):
             return f"Không hiểu lệnh '{norm_txt}'.\n{usage}"
         pk = self.MM_SET_SYMBOLS[toks[0]] if toks else "XAUUSD"
-        cfg = (self.__dict__.get("_ss_cfg_snap") or {}).get(pk)
-        return self._ss_cancel(pk, cfg) if cancel else self._ss_place(pk, cfg)
+        if pk not in DEFAULT_PROFILE_SETTINGS:
+            return f"{self.MANUAL_MGR_NAMES.get(pk, pk)} không có Mục 8 (bot 2 đầu chỉ có Vàng / BTC).\n{usage}"
+        return self._ss_now(pk, cancel)
 
     def _ss_order_state(self, sym: str, ticket: int):
         """Lệnh chờ không còn trong danh sách chờ: 'filled' (đã khớp), 'gone' (bị hủy/hết hạn), None (chưa rõ, thử lại)."""
@@ -14209,6 +14222,18 @@ class KronosDesktopApp:
         tk.Label(c, text="Một bên khớp thì hủy bên kia. Nến mới đóng mà chưa khớp: đặt lại theo nến mới. Đang có lệnh: chờ lệnh đóng.",
                  bg=PANEL_BG, fg="#64748b", font=("Segoe UI", 7, "italic"), justify=tk.LEFT, anchor="w",
                  wraplength=330).pack(fill=tk.X, pady=(2, 2))
+        # Nút đặt / hủy ngay bằng thông số Mục 8 (dời từ Mục 6, người dùng chọn 08/12/2026)
+        ss_row = tk.Frame(c, bg=PANEL_BG)
+        ss_row.pack(fill=tk.X, pady=(3, 1))
+        tk.Button(ss_row, text="Đặt BUY STOP + SELL STOP ngay", bg="#1e3a5f", fg=TEXT_MAIN, relief=tk.FLAT,
+                  activebackground="#27507f", activeforeground=TEXT_MAIN, font=("Segoe UI", 8, "bold"), cursor="hand2",
+                  command=lambda: self._ss_button(self.active_profile_key)).pack(side=tk.LEFT, fill=tk.X, expand=True)
+        tk.Button(ss_row, text="Hủy cặp chờ", bg="#3b1f24", fg=TEXT_MAIN, relief=tk.FLAT,
+                  activebackground="#5a2a31", activeforeground=TEXT_MAIN, font=("Segoe UI", 8), cursor="hand2",
+                  command=lambda: self._ss_button(self.active_profile_key, cancel=True)).pack(side=tk.LEFT, padx=(4, 0))
+        tk.Label(c, text="Nút dùng thông số Mục 8 đã LƯU (sửa ô thì bấm LƯU CÀI ĐẶT trước).",
+                 bg=PANEL_BG, fg="#64748b", font=("Segoe UI", 7, "italic"), justify=tk.LEFT, anchor="w",
+                 wraplength=330).pack(fill=tk.X, pady=(0, 2))
         tk.Button(
             c, text="↺ Khôi phục mặc định Mục 8 (Buy Sell 2 đầu)", bg="#161e2e", fg="#94a3b8",
             font=("Segoe UI", 7, "bold"), relief=tk.FLAT, pady=2, cursor="hand2",
@@ -14353,19 +14378,7 @@ class KronosDesktopApp:
             tk.Frame(body, bg="#273244", height=1).pack(fill=tk.X, pady=(4, 2))
             _opt(body, "Lệnh lãi gánh SL lệnh vào sau", v["cover"], "manual_cover", on_m)
             _opt(body, "Chỉ quản lý lệnh chưa có SL/TP", v["own_only"], "manual_own_only", on_m)
-            # Lệnh chờ 2 đầu (người dùng yêu cầu 08/12/2026)
-            tk.Frame(body, bg="#273244", height=1).pack(fill=tk.X, pady=(4, 2))
-            _combo(body, "Lệnh chờ 2 đầu: đặt theo:", v["ss_mode"], list(self.SS_MODES), "manual_ss_mode", on_m, 12)
-            _entry(body, "Lệnh chờ 2 đầu: khoảng cách (Giá):", v["ss_dist"], "manual_ss_dist", on_m)
-            _entry(body, "Lệnh chờ 2 đầu: lot:", v["ss_lot"], "manual_ss_lot", on_m)
-            ss_row = tk.Frame(body, bg=PANEL_BG)
-            ss_row.pack(fill=tk.X, pady=(3, 1))
-            tk.Button(ss_row, text="Đặt BUY STOP + SELL STOP", bg="#1e3a5f", fg=TEXT_MAIN, relief=tk.FLAT,
-                      activebackground="#27507f", activeforeground=TEXT_MAIN, font=("Segoe UI", 8, "bold"), cursor="hand2",
-                      command=lambda _pk=pk: self._ss_button(_pk)).pack(side=tk.LEFT, fill=tk.X, expand=True)
-            tk.Button(ss_row, text="Hủy cặp chờ", bg="#3b1f24", fg=TEXT_MAIN, relief=tk.FLAT,
-                      activebackground="#5a2a31", activeforeground=TEXT_MAIN, font=("Segoe UI", 8), cursor="hand2",
-                      command=lambda _pk=pk: self._ss_button(_pk, cancel=True)).pack(side=tk.LEFT, padx=(4, 0))
+            # Lệnh chờ 2 đầu: nút + ô đã dời sang Mục 8 (người dùng chọn 08/12/2026), Mục 6 chỉ còn lệnh tay
         # Cài đặt chung cho cả 3 mã
         common = tk.Frame(sec6.content, bg=PANEL_BG, highlightthickness=1, highlightbackground="#334155",
                           highlightcolor="#334155")

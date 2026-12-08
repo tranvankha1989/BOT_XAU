@@ -89,12 +89,31 @@ class TestStopPairPlace(unittest.TestCase):
         self.app._sigcopy_send_pending.assert_not_called()
 
     def test_telegram_cu_phap(self):
-        self.app._ss_cfg_snap = {"XAUUSD": CFG, "BTCUSD": dict(CFG, symbol="BTCUSDm")}
-        self.app._ss_cancel = mock.Mock(return_value="ok huy")
-        self.assertEqual(self.app._ss_command("ss huy btc"), "ok huy")
-        self.assertEqual(self.app._ss_cancel.call_args.args[0], "BTCUSD")
+        # Từ 08/12 tối: 'ss' dùng thông số Mục 8 (lệnh bot 2 đầu), Dầu không có Mục 8
+        self.app._ss_now = mock.Mock(return_value="ok")
+        self.assertEqual(self.app._ss_command("ss huy btc"), "ok")
+        self.assertEqual(self.app._ss_now.call_args.args, ("BTCUSD", True))
         self.assertIn("Cú pháp", self.app._ss_command("ss abc"))
-        self.assertIn("đã đặt", self.app._ss_command("ss"))
+        self.app._ss_command("ss")
+        self.assertEqual(self.app._ss_now.call_args.args, ("XAUUSD", False))
+        self.assertIn("không có Mục 8", self.app._ss_command("ss dau"))
+        self.assertEqual(self.app._ss_now.call_count, 2)
+
+    def test_nut_muc_8_dung_thong_so_muc_8_va_huy_cap_cu(self):
+        app = self.app
+        app._ss_bot_cfg = mock.Mock(return_value=dict(CFG, mode="Giá hiện tại"))
+        app._ss_magic = mock.Mock(return_value=b.KronosDesktopApp.SS_MAGIC)
+        app._ss_list = [{"sym": "XAUUSDm", "buy": 11, "sell": 12, "filled": False, "auto": True, "pk": "XAUUSD"}]
+
+        def _cancel(pk, cfg, auto_only=False):
+            app._ss_list[0]["buy"] = app._ss_list[0]["sell"] = 0
+            return "đã hủy"
+        app._ss_cancel = mock.Mock(side_effect=_cancel)
+        app._ss_place = mock.Mock(return_value="đã đặt")
+        self.assertEqual(app._ss_now("XAUUSD"), "đã đặt")
+        app._ss_cancel.assert_called_once()
+        self.assertEqual(app._ss_place.call_args.kwargs, {"magic": b.KronosDesktopApp.SS_MAGIC, "auto": True})
+        self.assertEqual(app._ss_place.call_args.args[1]["dist"], 1.0)
 
 
 class TestStopPairTick(unittest.TestCase):
