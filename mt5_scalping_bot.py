@@ -2188,6 +2188,13 @@ class KronosDesktopApp:
         if not self._is_initial_loading or not hasattr(self, "loading_overlay") or not self.loading_overlay.winfo_exists():
             return
 
+        # Chốt an toàn (08/12/2026): màn hình chờ không bao giờ khóa app quá 3 phút (vd không có lần AI phân tích đầu tiên)
+        if getattr(self, "_loading_t0", None) is None:
+            self._loading_t0 = time.monotonic()
+        elif time.monotonic() - self._loading_t0 > 180.0:
+            self._finish_startup_loading()
+            return
+
         # 1. Cập nhật hiệu ứng xoay tròn 12 nan hoa kiểu MacBook
         palette = [
             "#ffffff", "#ffe082", "#f0b90b", "#d4a10a",

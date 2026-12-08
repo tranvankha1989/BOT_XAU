@@ -160,6 +160,15 @@ class TestSsModeConfig(unittest.TestCase):
         self.assertFalse(app.enqueue_ai_scan(profile_key="XAUUSD", reason="AUTO_CANDLE"))
         self.assertEqual(app._ui_after.call_args.args, (0, app._finish_startup_loading))
 
+    def test_man_hinh_cho_tu_dong_sau_3_phut(self):
+        app = _app([])
+        app._is_initial_loading = True
+        app.loading_overlay = mock.Mock()
+        app._finish_startup_loading = mock.Mock()
+        app._loading_t0 = b.time.monotonic() - 181.0
+        app._animate_startup_loader()
+        app._finish_startup_loading.assert_called_once()
+
     def test_lenh_2_dau_duoc_quan_ly_nhu_lenh_tay(self):
         fake = types.SimpleNamespace(POSITION_TYPE_BUY=0, POSITION_TYPE_SELL=1, symbol_info=lambda s: types.SimpleNamespace(
             digits=2, trade_tick_size=0.001, trade_tick_value=0.1))
