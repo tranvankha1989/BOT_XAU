@@ -10926,7 +10926,8 @@ class KronosDesktopApp:
                     pos_magic = self._resolve_position_magic(d.position_id, entry_by_pos)
                     if pos_magic is None:
                         continue
-                    if pos_magic not in (magic_xau, magic_btc):
+                    # Gồm cả lệnh bot 2 đầu cùng loại thật/ảo (lịch sử mã 'Tất cả' bị sót, 08/12/2026)
+                    if pos_magic not in (magic_xau, magic_btc, self._ss_magic_like(magic_xau), self._ss_magic_like(magic_btc)):
                         continue
                 # else "ALL": không lọc magic, bao gồm cả lệnh tay
                 d_vn_dt = datetime.fromtimestamp(int(d.time), tz=VN_TZ)
@@ -13365,10 +13366,20 @@ class KronosDesktopApp:
         # (Dời BE, BE+, trượt SL, chốt lời đã đọc lại mỗi giây trong _manual_mgr_tick.)
         sig = (cfg["mode"], cfg["dist"], cfg["lot"], cfg["sl_usd"], self._ss_magic(pk))
         old_sig = ctx.get("_ss_cfg_sig")
-        ctx["_ss_cfg_sig"] = sig
-        if old_sig is not None and old_sig != sig and ctx.get("_ss_last_ts") is not None:
-            ctx["_ss_last_ts"] = None
-            self.log(f"[Bot 2 đầu] {symbol}: thông số đặt lệnh Mục 8 vừa đổi -> cặp chờ chưa khớp được đặt lại ngay theo thông số mới; "
+        now_m = time.monotonic()
+        if old_sig != sig:
+            ctx["_ss_cfg_sig"] = sig
+            if old_sig is not None:
+                # Ô Mục 8 được đọc ngay khi gõ (chưa cần LƯU): chờ thông số đứng yên 3 giây mới dùng, tránh đặt lệnh
+                # theo số đang gõ dở (vd SL 66 USD khi gõ 6 -> 66 -> 5, 08/12/2026)
+                ctx["_ss_sig_since"] = now_m
+                if ctx.get("_ss_last_ts") is not None:
+                    ctx["_ss_last_ts"] = None
+                    ctx["_ss_sig_log"] = True
+        if now_m - ctx.get("_ss_sig_since", -1e9) < 3.0:
+            return
+        if ctx.pop("_ss_sig_log", False):
+            self.log(f"[Bot 2 đầu] {symbol}: thông số đặt lệnh Mục 8 vừa đổi -> cặp chờ chưa khớp được đặt lại theo thông số mới; "
                      "nếu đang có lệnh 2 đầu chạy thì lệnh đó giữ thông số cũ, đóng xong mới áp dụng thông số mới.")
         tf_key = self.SS_TF.get(cfg.get("mode", "")) or self.SS_TF.get("Nến " + str(scalp_tf)) or self.SS_TF["Nến M5"]
         with self._mt5_lock:
@@ -18051,7 +18062,10 @@ class KronosDesktopApp:
             return out
         try:
             raw = self._positions_get_checked(symbol=symbol) or []
-            out["pos"] = [p for p in raw if self._chart_src_of_magic(getattr(p, "magic", -1)) in ("TAY", "SIGNAL")]
+            # Lệnh bot 2 đầu đang chạy cũng vẽ ở đây (phần vẽ BOT cũ chỉ có Magic hồ sơ; lỗi không thấy lệnh 08/12/2026)
+            ss_m = self._ss_magic_set()
+            out["pos"] = [p for p in raw if self._chart_src_of_magic(getattr(p, "magic", -1)) in ("TAY", "SIGNAL")
+                          or getattr(p, "magic", -1) in ss_m]
         except Exception:
             pass
         try:
@@ -18153,6 +18167,9 @@ class KronosDesktopApp:
                     elif src == "SIGNAL" and snap.get("be_mode") == "1r":
                         one_r = sig_r.get(p.ticket) or (abs(p.price_open - sl) if sl > 0 else 0.0)
                         trig = (p.price_open + one_r) if (one_r and is_buy) else ((p.price_open - one_r) if one_r else 0.0)
+                    elif getattr(p, "magic", -1) in self._ss_magic_set():
+                        d = float(self._ss_mgr_cfg(self.active_profile_key, symbol + "|ss").get("be_price", 0.0) or 0.0)
+                        trig = (p.price_open + d) if (d > 0 and is_buy) else ((p.price_open - d) if d > 0 else 0.0)
                     elif src == "TAY" and man_on:
                         one_r = man_r.get(p.ticket) or (abs(p.price_open - sl) if sl > 0 else 0.0)
                         d = float(man_trig) if self._mm_trig_price(self.active_profile_key) else one_r * float(man_trig)

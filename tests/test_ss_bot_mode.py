@@ -155,7 +155,10 @@ class TestSsAutoStep(unittest.TestCase):
         self._step(app)  # cùng nến, thông số chưa đổi -> không làm gì
         app._ss_cancel.assert_not_called()
         self.pcfg["ssb_dist"] = "2"
-        self._step(app)  # cùng nến nhưng đổi khoảng cách -> hủy cặp cũ, đặt lại ngay
+        self._step(app)  # vừa đổi: chờ thông số đứng yên 3 giây (đang gõ dở) -> chưa làm gì
+        app._ss_cancel.assert_not_called()
+        app.profile_ctx["XAUUSD"]["_ss_sig_since"] -= 3.5
+        self._step(app)  # đứng yên đủ 3 giây -> hủy cặp cũ, đặt lại theo thông số mới
         app._ss_cancel.assert_called_once()
         self.assertEqual(app._ss_place.call_count, 2)
         self.assertEqual(app._ss_place.call_args.args[1]["dist"], 2.0)
