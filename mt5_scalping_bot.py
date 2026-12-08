@@ -18051,7 +18051,10 @@ class KronosDesktopApp:
             return out
         try:
             raw = self._positions_get_checked(symbol=symbol) or []
-            out["pos"] = [p for p in raw if self._chart_src_of_magic(getattr(p, "magic", -1)) in ("TAY", "SIGNAL")]
+            # Lệnh bot 2 đầu đang chạy cũng vẽ ở đây (phần vẽ BOT cũ chỉ có Magic hồ sơ; lỗi không thấy lệnh 08/12/2026)
+            ss_m = self._ss_magic_set()
+            out["pos"] = [p for p in raw if self._chart_src_of_magic(getattr(p, "magic", -1)) in ("TAY", "SIGNAL")
+                          or getattr(p, "magic", -1) in ss_m]
         except Exception:
             pass
         try:
@@ -18153,6 +18156,9 @@ class KronosDesktopApp:
                     elif src == "SIGNAL" and snap.get("be_mode") == "1r":
                         one_r = sig_r.get(p.ticket) or (abs(p.price_open - sl) if sl > 0 else 0.0)
                         trig = (p.price_open + one_r) if (one_r and is_buy) else ((p.price_open - one_r) if one_r else 0.0)
+                    elif getattr(p, "magic", -1) in self._ss_magic_set():
+                        d = float(self._ss_mgr_cfg(self.active_profile_key, symbol + "|ss").get("be_price", 0.0) or 0.0)
+                        trig = (p.price_open + d) if (d > 0 and is_buy) else ((p.price_open - d) if d > 0 else 0.0)
                     elif src == "TAY" and man_on:
                         one_r = man_r.get(p.ticket) or (abs(p.price_open - sl) if sl > 0 else 0.0)
                         d = float(man_trig) if self._mm_trig_price(self.active_profile_key) else one_r * float(man_trig)
