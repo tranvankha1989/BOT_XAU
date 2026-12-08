@@ -82,11 +82,22 @@ class TestStopPairPlace(unittest.TestCase):
         reqs = [c.args[0] for c in self.app._sigcopy_send_pending.call_args_list]
         self.assertEqual([r["price"] for r in reqs], [4003.5, 3998.0])
 
-    def test_gia_da_vuot_dinh_nen_truoc_thi_khong_dat(self):
+    def test_gia_da_vuot_dinh_thi_buy_theo_gia_mo_nen_hien_tai(self):
+        # Người dùng chọn 09/12: bên bị vượt đặt theo giá mở cửa nến hiện tại +/- khoảng cách, bên kia giữ đáy nến trước
+        def _rates(s, tf, pos, n):
+            return [{"high": 4003.0, "low": 3998.5, "open": 4003.3}] if pos == 0 else [{"high": 4003.0, "low": 3998.5}]
+        with mock.patch.object(b.mt5, "symbol_info_tick", lambda s: SimpleNamespace(ask=4003.6, bid=4003.4)), \
+                mock.patch.object(b.mt5, "copy_rates_from_pos", _rates):
+            msg = self.app._ss_place("XAUUSD", dict(CFG, mode="Nến M5", dist=0.5))
+        self.assertIn("giá mở nến hiện tại", msg)
+        reqs = [c.args[0] for c in self.app._sigcopy_send_pending.call_args_list]
+        self.assertEqual([r["price"] for r in reqs], [4003.8, 3998.0])
+
+    def test_gia_vuot_ca_muc_gia_mo_thi_cach_gia_hien_tai(self):
         with mock.patch.object(b.mt5, "symbol_info_tick", lambda s: SimpleNamespace(ask=4003.4, bid=4003.2)):
-            msg = self.app._ss_place("XAUUSD", dict(CFG, mode="Nến M5", dist=0.0))
-        self.assertIn("đã trên đỉnh", msg)
-        self.app._sigcopy_send_pending.assert_not_called()
+            self.app._ss_place("XAUUSD", dict(CFG, mode="Nến M5", dist=0.0))  # không đọc được nến hiện tại
+        reqs = [c.args[0] for c in self.app._sigcopy_send_pending.call_args_list]
+        self.assertEqual([r["price"] for r in reqs], [4003.6, 3998.5])  # ask + spread 0.2; đáy nến trước
 
     def test_telegram_cu_phap(self):
         # Từ 08/12 tối: 'ss' dùng thông số Mục 8 (lệnh bot 2 đầu), Dầu không có Mục 8

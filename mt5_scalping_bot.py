@@ -13472,10 +13472,27 @@ class KronosDesktopApp:
                 buy_px, sell_px = round(hi + dist, digits), round(lo - dist, digits)
                 base_txt = f"theo nến {cfg['mode'][4:]} trước (đỉnh {hi:.{digits}f}, đáy {lo:.{digits}f})" + (f", đệm {dist:g}" if dist > 0 else "")
                 gap = max(stops, float(getattr(info, "point", 0.0) or 0.0))
-                if buy_px <= float(tick.ask) + gap or sell_px >= float(tick.bid) - gap:
-                    where = "trên đỉnh" if buy_px <= float(tick.ask) + gap else "dưới đáy"
-                    return (f"{head}: giá hiện tại đã {where} nến {cfg['mode'][4:]} trước, không đặt được lệnh chờ ở đó. "
-                            f"Chờ nến sau rồi bấm lại.")
+                ask_, bid_ = float(tick.ask), float(tick.bid)
+                if buy_px <= ask_ + gap or sell_px >= bid_ - gap:
+                    # Giá đã vượt đỉnh/đáy nến trước (người dùng chọn 09/12/2026): bên bị vượt đặt theo GIÁ MỞ CỬA nến hiện tại
+                    # +/- khoảng cách; mức đó cũng bị vượt thì cách giá hiện tại max(khoảng cách, spread, mức sàn). Bên kia giữ nguyên.
+                    op = 0.0
+                    try:
+                        with self._mt5_lock:
+                            cur = mt5.copy_rates_from_pos(sym, getattr(mt5, tf_key[0], tf_key[1]), 0, 1)
+                        if cur is not None and len(cur) > 0:
+                            op = float(cur[0]["open"])
+                    except Exception:
+                        op = 0.0
+                    min_d = max(dist, ask_ - bid_, gap)
+                    if buy_px <= ask_ + gap:
+                        nb = round(op + dist, digits) if op > 0 else 0.0
+                        buy_px = nb if nb > ask_ + gap else round(ask_ + min_d, digits)
+                        base_txt += f"; giá đã trên đỉnh -> BUY STOP theo giá mở nến hiện tại" + (f" {op:.{digits}f}" if op > 0 else "")
+                    if sell_px >= bid_ - gap:
+                        ns = round(op - dist, digits) if op > 0 else 0.0
+                        sell_px = ns if 0 < ns < bid_ - gap else round(bid_ - min_d, digits)
+                        base_txt += f"; giá đã dưới đáy -> SELL STOP theo giá mở nến hiện tại" + (f" {op:.{digits}f}" if op > 0 else "")
             else:
                 buy_px = round(float(tick.ask) + dist, digits)
                 sell_px = round(float(tick.bid) - dist, digits)
