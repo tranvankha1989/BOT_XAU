@@ -1,6 +1,6 @@
 {
-  "version": "1.3.91",
+  "version": "1.3.92",
   "name": "Trading AI PRO by Kha Tran Design",
   "release_date": "2026-12-08",
-  "description": "Phiên bản v1.3.91 (Lệnh tay):\n- Bật cả ô 'Chốt lời (USD)' và ô 'Trượt SL mỗi bậc lãi (USD)': lệnh chạm mức Chốt lời KHÔNG đóng nữa mà giữ lại để trượt SL ăn thêm. Ví dụ Chốt lời 50, trượt 10: lãi 60 USD -> SL khóa 50 USD; lãi 70 -> khóa 60; cứ thêm 10 USD lãi thì SL lên thêm 10 USD, không bao giờ lùi.\n- Lãi chưa tới mức Chốt lời thì chỉ có dời BE như cũ.\n- Ô trượt SL = 0 thì chạm Chốt lời đóng ngay như trước."
+  "description": "Phiên bản v1.3.92 (Lệnh chờ 2 đầu BUY STOP + SELL STOP):\n- Mục 1 thêm ô 'Cách vào lệnh': Phân tích AI (như cũ, mặc định) hoặc Buy Sell 2 đầu. Chọn Buy Sell 2 đầu rồi bật AUTO: bot KHÔNG chạy AI, mỗi khi 1 cây nến đóng thì đặt BUY STOP ở đỉnh + SELL STOP ở đáy nến đó; một bên khớp thì hủy bên kia. Nến mới đóng mà cặp cũ chưa khớp thì hủy và đặt lại theo nến mới; đang có lệnh 2 đầu chưa đóng thì chờ. Tắt AUTO thì hủy cặp chờ chưa khớp.\n- Cần BẬT quản lý lệnh tay của mã ở Mục 6 và ô 'SL tự đặt' > 0. Lệnh khớp được quản lý như lệnh tay (dời BE, trượt SL, chốt lời theo Mục 6).\n- Mục 6 mỗi mã thêm: 'Lệnh chờ 2 đầu: đặt theo' (Giá hiện tại / Nến M1..H4), khoảng cách, lot, nút 'Đặt BUY STOP + SELL STOP' và 'Hủy cặp chờ'. Telegram: ss, ss btc, ss dau, ss huy.\n- Bật Lệnh ẢO thì lệnh chờ và lệnh khớp của bot 2 đầu chạy ảo theo giá thật, không gửi lên sàn.\n- Lưu ý: chưa chạy thử trên MT5 thật, nên thử bằng Lệnh ẢO hoặc tài khoản DEMO trước. Các giới hạn của bot AI (lỗ tối đa ngày, nghỉ sau chuỗi thua) không áp dụng cho kiểu 2 đầu."
 }
