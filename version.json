@@ -1,6 +1,6 @@
 {
-  "version": "1.3.99",
+  "version": "1.4.0",
   "name": "Trading AI PRO by Kha Tran Design",
-  "release_date": "2026-12-09",
-  "description": "Phiên bản v1.3.99 (Copy kèo: trượt SL sau TP):\n- Mục 7 Copy kèo thêm ô 'Trượt SL sau TP mỗi bước giá' (0 = Tắt, mặc định Tắt).\n- Bật (vd 2): lệnh copy không đặt TP trên sàn; bot nhớ TP riêng từng lệnh (lệnh 1 TP1, lệnh 2 TP2...). Giá đi quá TP 1 bước thì SL khóa ở TP, mỗi bước tiếp theo SL khóa thêm 1 bước (vd TP1 cách 10, bước 2: đi 12 khóa 10, đi 14 khóa 12). SL chỉ nhích lên.\n- Lệnh copy đang mở có TP khi bật ô: bot bỏ TP trên sàn và lấy TP đó làm mốc.\n- Lưu ý: khi bật, tắt app / mất mạng thì lệnh không tự chốt lời, chỉ còn SL trên sàn."
+  "release_date": "2026-12-10",
+  "description": "Phiên bản v1.4.0 (Biểu đồ dễ nhìn hơn):\n- Mục 1 thêm ô 'Số nến hiển thị trên biểu đồ' (mặc định 110, trước đây cố định 170): ít nến thì nến cao, to hơn. Chỉ đổi hiển thị, không ảnh hưởng vào lệnh.\n- Sửa lỗi: chọn xem khung M1 (hoặc khung khác) thì đóng Menu Cài Đặt không còn tự nhảy về khung Scalp; chỉ đổi khi bạn đổi khung trong cài đặt."
 }
