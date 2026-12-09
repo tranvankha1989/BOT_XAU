@@ -7130,9 +7130,15 @@ class KronosDesktopApp:
         # Đồng bộ khung xem biểu đồ nếu người dùng đổi Khung phân tích hoặc Khung vào lệnh
         scalp_tf = str(cfg.get("tf", "M5")).strip() or "M5"
         ana_tf = str(cfg.get("analysis_tf", scalp_tf)).strip() or scalp_tf
+        # Chỉ đưa khung xem về khung Scalp khi khung cài đặt THẬT SỰ đổi (09/12/2026: trước đây mỗi lần đóng Menu
+        # là khung xem M1 người dùng tự chọn bị nhảy về khung Scalp)
+        tf_sig_map = self.__dict__.setdefault("_chart_view_tf_sig", {})
+        prev_tf_sig = tf_sig_map.get(pk)
+        tf_sig_map[pk] = (scalp_tf, ana_tf)
         if hasattr(self, "chart_view_tf_by_profile"):
             cur_view = self.chart_view_tf_by_profile.get(pk)
-            if cur_view not in (scalp_tf, ana_tf):
+            if not cur_view or (prev_tf_sig is not None and prev_tf_sig != (scalp_tf, ana_tf)
+                                and cur_view not in (scalp_tf, ana_tf)):
                 self.chart_view_tf_by_profile[pk] = scalp_tf
         self._update_forecast_tab_header()
         self._update_bt_tf_display()
