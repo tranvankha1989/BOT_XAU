@@ -1,6 +1,6 @@
 {
-  "version": "1.4.0",
+  "version": "1.4.1",
   "name": "Trading AI PRO by Kha Tran Design",
   "release_date": "2026-12-10",
-  "description": "Phiên bản v1.4.0 (Biểu đồ dễ nhìn hơn):\n- Mục 1 thêm ô 'Số nến hiển thị trên biểu đồ' (mặc định 110, trước đây cố định 170): ít nến thì nến cao, to hơn. Chỉ đổi hiển thị, không ảnh hưởng vào lệnh.\n- Sửa lỗi: chọn xem khung M1 (hoặc khung khác) thì đóng Menu Cài Đặt không còn tự nhảy về khung Scalp; chỉ đổi khi bạn đổi khung trong cài đặt."
+  "description": "Phiên bản v1.4.1 (Nghỉ 1 chiều sau 2 lệnh SL liên tiếp):\n- Mục 3 thêm ô '2 SL liền cùng chiều -> nghỉ chiều đó (phút, 0=Tắt)', mặc định 60 phút (BẬT).\n- 2 lần liên tiếp lệnh bot AI cùng chiều (vd BUY) chạm đúng SL trong ngày -> bot ngưng vào chiều đó 60 phút; chiều ngược vẫn vào.\n- Chỉ lệnh bị sàn đóng tại SL mới tính; nhiều lệnh nhồi dính SL cùng 1 phút tính 1 lần; lệnh đóng khác xen giữa thì đếm lại.\n- Không áp dụng cho lệnh tay, copy kèo, bot 2 đầu.\n- Kèm bản v1.4.0: ô số nến hiển thị trên biểu đồ (mặc định 110), giữ khung xem khi đóng Menu."
 }
