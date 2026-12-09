@@ -670,6 +670,11 @@ PARAM_HELP_GUIDE = {
         "what_is_it": "Nếu một lệnh vừa mở chưa đầy 1 cây nến AI đã bị quét cắn SL, chứng tỏ thị trường vừa có biến động giật mạnh bất thường. Bot sẽ tự ngắt tạm thời số cây nến AI tiếp theo để tránh bị quét liên hoàn.",
         "how_to_set": "- Cài theo số cây nến của khung AI phân tích (Ví dụ AI chạy M5 thì 1 = 1 nến 5p, 2 = 2 nến 10p; AI chạy M15 thì 1 = 15p, 2 = 30p).\n- Đặt 0 để tắt."
     },
+    "sl_dir_pause_mins": {
+        "title": "Nghỉ 1 chiều sau 2 lệnh SL liên tiếp cùng chiều",
+        "what_is_it": "2 lệnh bot AI cùng chiều (vd BUY) chạm đúng SL liên tiếp trong ngày thì bot ngưng vào chiều đó số phút này; chiều ngược lại vẫn vào bình thường.\n- Chỉ lệnh bị sàn đóng tại SL mới tính (bot tự cắt lỗ, hết giờ, BE không tính).\n- Nhiều lệnh cùng chiều dính SL trong cùng 1 phút (lệnh nhồi) tính là 1 lần.\n- Lệnh đóng khác xen giữa (chiều ngược, chốt lời, BE...) thì đếm lại từ đầu.\n- Đủ 2 lần thì nghỉ, sau đó đếm lại từ 0.",
+        "how_to_set": "- 60 phút (Mặc định).\n- 0 = Tắt.\n- Thời gian tính từ lúc lệnh SL thứ 2 đóng."
+    },
     "fast_sl_same_dir": {
         "title": "SL nhanh: chỉ nghỉ chiều vừa thua",
         "what_is_it": "Áp dụng cho 'Nghỉ nếu SL nhanh'. Khi BẬT: lệnh dính SL nhanh là BUY thì chỉ tạm ngừng vào BUY trong thời gian nghỉ; lệnh SELL nếu có tín hiệu vẫn vào bình thường (và ngược lại). Khi TẮT: nghỉ cả hai chiều như cũ.",
@@ -840,6 +845,7 @@ DEFAULT_PROFILE_SETTINGS = {
         "cooldown_mins": "30",
         "fast_sl_cooldown_candles": "1",
         "fast_sl_same_dir": False,
+        "sl_dir_pause_mins": "60",
         "ai_selfcheck_n": "0",
         "ai_selfcheck_candles": "3",
         "ai_selfcheck_min_pct": "50",
@@ -927,6 +933,7 @@ DEFAULT_PROFILE_SETTINGS = {
         "cooldown_mins": "30",
         "fast_sl_cooldown_candles": "1",
         "fast_sl_same_dir": False,
+        "sl_dir_pause_mins": "60",
         "ai_selfcheck_n": "0",
         "ai_selfcheck_candles": "3",
         "ai_selfcheck_min_pct": "50",
@@ -3234,6 +3241,8 @@ class KronosDesktopApp:
         self.fast_sl_cooldown_mins_var = self.fast_sl_cooldown_candles_var
         self.fast_sl_same_dir_var = tk.BooleanVar(value=False)
         self._add_checkbutton(sec3.content, "   Chỉ nghỉ chiều vừa SL nhanh (chiều ngược vẫn vào)", self.fast_sl_same_dir_var, help_key="fast_sl_same_dir")
+        # Nghỉ 1 chiều sau 2 lệnh SL liên tiếp cùng chiều (người dùng yêu cầu 10/12/2026, mặc định 60 phút theo người dùng chọn)
+        self.sl_dir_pause_mins_var = self._add_labeled_entry(sec3.content, "2 SL liền cùng chiều -> nghỉ chiều đó (phút, 0=Tắt):", "60", help_key="sl_dir_pause_mins")
         self.ai_selfcheck_n_var = self._add_labeled_entry(sec3.content, "Tự chấm điểm AI: số tín hiệu xét (0=Tắt):", "0", help_key="ai_selfcheck_n")
         self.ai_selfcheck_candles_var = self._add_labeled_entry(sec3.content, "   Chấm sau số nến AI:", "3", help_key="ai_selfcheck_candles")
         self.ai_selfcheck_min_pct_var = self._add_labeled_entry(sec3.content, "   Mức đúng tối thiểu (%):", "50", help_key="ai_selfcheck_min_pct")
@@ -7007,6 +7016,7 @@ class KronosDesktopApp:
             "fast_sl_cooldown_candles": self.fast_sl_cooldown_candles_var,
             "fast_sl_cooldown_mins": self.fast_sl_cooldown_candles_var,
             "fast_sl_same_dir": self.fast_sl_same_dir_var,
+            "sl_dir_pause_mins": self.sl_dir_pause_mins_var,
             "ai_selfcheck_n": self.ai_selfcheck_n_var,
             "ai_selfcheck_candles": self.ai_selfcheck_candles_var,
             "ai_selfcheck_min_pct": self.ai_selfcheck_min_pct_var,
@@ -7609,7 +7619,7 @@ class KronosDesktopApp:
     SETTINGS_SECTION_MAP = {
         1: ("Mục 1: Cài đặt cơ bản", ["symbol", "analysis_tf", "tf", "lot", "max_pos", "magic_number", "mt5_path", "ai_threads", "paper_trade", "trade_method", "chart_view_bars"]),
         2: ("Mục 2: Bộ lọc Entry & Nhồi lệnh", ["scenarios", "consensus", "max_dispersion", "min_move", "expected_move_k", "max_spread", "sl_atr", "sl_buffer", "max_sl_price", "rr", "min_real_rr", "min_entry_spacing", "halve_spacing_with_sl", "entry_mode", "allow_opposite_entry", "one_order_per_candle", "trend_filter", "confirm_entry_pa", "pa_fail_open", "pa_min_confirmations", "structure_conflict_mode", "use_confidence_gate", "blocked_trading_windows", "structure_direction"]),
-        3: ("Mục 3: Quản lý lệnh & Chốt lời", ["auto_be", "be_trigger_r", "auto_trail", "trail_dist_r", "auto_rev_close", "rev_consensus", "rev_be_consensus", "rev_min_move", "be_plus_price", "rev_loss_mode", "basket_tp_usd", "basket_cooldown_mins", "max_hold_mins", "max_hold_action", "daily_tp_usd", "daily_sl_usd", "max_consec_loss", "cooldown_mins", "fast_sl_cooldown_candles", "fast_sl_same_dir", "recovery_close", "stack_half_be", "recovery_mode", "ai_selfcheck_n", "ai_selfcheck_candles", "ai_selfcheck_min_pct"]),
+        3: ("Mục 3: Quản lý lệnh & Chốt lời", ["auto_be", "be_trigger_r", "auto_trail", "trail_dist_r", "auto_rev_close", "rev_consensus", "rev_be_consensus", "rev_min_move", "be_plus_price", "rev_loss_mode", "basket_tp_usd", "basket_cooldown_mins", "max_hold_mins", "max_hold_action", "daily_tp_usd", "daily_sl_usd", "max_consec_loss", "cooldown_mins", "fast_sl_cooldown_candles", "fast_sl_same_dir", "sl_dir_pause_mins", "recovery_close", "stack_half_be", "recovery_mode", "ai_selfcheck_n", "ai_selfcheck_candles", "ai_selfcheck_min_pct"]),
         4: ("Mục 4: Phân tích AI & Mô hình", ["engine", "model", "hf_space", "hf_token", "lookback", "pred_len", "ai_temperature", "debug_trace"]),
         5: ("Mục 5: Thông báo & Điều khiển Telegram", ["telegram_enabled", "telegram_bot_token", "telegram_chat_id", "telegram_admin_ids", "telegram_notify_open", "telegram_notify_close"]),
         8: ("Mục 8: Buy Sell 2 đầu", ["ssb_mode", "ssb_dist", "ssb_lot", "ssb_sl_usd", "ssb_tp_usd", "ssb_be_price", "ssb_be_plus", "ssb_trail_usd"]),
@@ -11292,6 +11302,12 @@ class KronosDesktopApp:
                             )
                     break
 
+        # 1.6. Nghỉ 1 chiều sau 2 lệnh SL liên tiếp cùng chiều (sl_dir_pause_mins, 0 = tắt)
+        try:
+            self._sl_dir_pause_step(pk, cfg, ctx, symbol, is_auto_active)
+        except Exception as e:
+            self.log_error(f"SL_DIR_PAUSE_{pk}", e, show_in_ui=False)
+
         # 1.7. Xử lý Tạm nghỉ sau khi chốt lời chùm lệnh (Basket Cooldown)
         if ctx.get("basket_cooldown_until") is not None and datetime.now() >= ctx["basket_cooldown_until"]:
             ctx["basket_cooldown_until"] = None
@@ -11512,6 +11528,73 @@ class KronosDesktopApp:
             self.log_error(f"AI_SELFCHECK_{pk}", e, show_in_ui=False)
             return None
 
+    def _sl_dir_pause_step(self, pk: str, cfg: dict, ctx: dict, symbol: str, is_auto_active: bool):
+        """Nghỉ 1 chiều (người dùng yêu cầu 10/12/2026): 2 lần liên tiếp lệnh bot cùng chiều chạm đúng SL trong ngày
+        -> ngưng vào chiều đó sl_dir_pause_mins phút (0 = tắt), chiều ngược vẫn vào. Chỉ lệnh sàn đóng tại SL và lỗ thật
+        (is_sl_loss + LOSS) mới tính; lệnh cùng chiều đóng trong cùng 60 giây (lệnh nhồi) = 1 lần; lệnh đóng khác xen giữa
+        (chiều ngược, chốt lời, BE, bot tự đóng) cắt chuỗi; đủ 2 lần thì nghỉ và đếm lại từ 0. Trạng thái chỉ ở ctx."""
+        try:
+            mins = max(float(cfg.get("sl_dir_pause_mins", 0) or 0), 0.0)
+        except (TypeError, ValueError):
+            mins = 0.0
+        if mins <= 0:
+            if ctx.get("sl_dir_pause_until") is not None:
+                ctx["sl_dir_pause_until"] = None
+                ctx["sl_dir_pause_dir"] = None
+                self.log(f"[{pk}] Đã tắt nghỉ 1 chiều sau 2 lệnh SL liên tiếp (thông số = 0).")
+            return
+        until = ctx.get("sl_dir_pause_until")
+        if until is not None and datetime.now() >= until:
+            d0 = ctx.get("sl_dir_pause_dir")
+            ctx["sl_dir_pause_until"] = None
+            ctx["sl_dir_pause_dir"] = None
+            self.log(f"[{pk}] Hết nghỉ chiều {d0} (2 lệnh SL liên tiếp) -> Vào lệnh chiều {d0} trở lại.")
+            if is_auto_active and not ctx.get("is_analyzing", False):
+                self.enqueue_ai_scan(profile_key=pk, reason="COOLDOWN_EXPIRED")
+        deals = self._get_today_closed_deals(symbol=symbol, profile_key=pk) or []
+        items = sorted((d for d in deals if d.get("type") in ("BUY", "SELL")),
+                       key=lambda d: (int(d.get("close_ts", 0) or 0), int(d.get("ticket", 0) or 0)))
+        # Gộp lệnh cùng chiều đóng trong 60 giây thành 1 lần: [chiều, toàn SL?, giờ đóng đầu, deal cuối]
+        events = []
+        for d in items:
+            ts = int(d.get("close_ts", 0) or 0)
+            is_sl = bool(d.get("is_sl_loss")) and d.get("category") == "LOSS"
+            if events and events[-1][0] == d["type"] and ts - events[-1][2] <= 60:
+                events[-1][1] = events[-1][1] and is_sl
+                events[-1][3] = d
+            else:
+                events.append([d["type"], is_sl, ts, d])
+        trig, run_dir, run_n = None, None, 0
+        for ev_dir, ev_sl, _ts, last_d in events:
+            if not ev_sl:
+                run_dir, run_n = None, 0
+                continue
+            run_n = run_n + 1 if ev_dir == run_dir else 1
+            run_dir = ev_dir
+            if run_n >= 2:
+                trig, run_dir, run_n = (ev_dir, last_d), None, 0
+        if trig is None:
+            return
+        t_dir, t_deal = trig
+        key = (t_deal.get("ticket"), int(t_deal.get("close_ts", 0) or 0))
+        if ctx.get("last_sl_dir_pause_key") == key:
+            return
+        ctx["last_sl_dir_pause_key"] = key
+        srv_off = int(self._server_offset_sec(symbol))  # close_ts là giờ SERVER
+        elapsed = max(0, int(time.time()) - (int(t_deal.get("close_ts", 0) or 0) - srv_off))
+        if elapsed >= mins * 60.0:
+            return
+        ctx["sl_dir_pause_until"] = datetime.now() + timedelta(seconds=mins * 60.0 - elapsed)
+        ctx["sl_dir_pause_dir"] = t_dir
+        _pp = ctx.get("pending_pullback_order")
+        if isinstance(_pp, dict) and _pp.get("action") == t_dir:
+            ctx["pending_pullback_order"] = None
+            if pk == self.active_profile_key:
+                self.pending_pullback_order = None
+        self.log(f"[{pk} - Nghỉ 1 chiều] 2 lệnh {t_dir} chạm SL liên tiếp (lệnh cuối #{t_deal.get('ticket')}) -> "
+                 f"Ngưng vào {t_dir} {mins:g}p (đến {ctx['sl_dir_pause_until'].strftime('%H:%M:%S')}), chiều ngược vẫn vào.")
+        self.show_toast(f"[{pk}] 2 lệnh {t_dir} SL liên tiếp -> Ngưng {t_dir} {mins:g} phút", is_error=True, duration_ms=3000)
+
     def _is_cooldown_active(self, profile_key: str = None, action: str = None) -> bool:
         """action ('BUY'/'SELL'): khi bật fast_sl_same_dir, tạm nghỉ SL nhanh chỉ chặn chiều vừa SL. action=None: mọi chiều (hiển thị)."""
         pk = profile_key or self.active_profile_key
@@ -11527,7 +11610,10 @@ class KronosDesktopApp:
             fs_dir = ctx.get("fast_sl_cooldown_dir")
             if fs_dir in ("BUY", "SELL") and fs_dir != action:
                 is_fast_sl_cd = False
-        return is_loss_cd or is_basket_cd or is_fast_sl_cd
+        # Nghỉ 1 chiều sau 2 SL liên tiếp: chặn đúng chiều đó; action=None (hiển thị) thì tính là đang nghỉ
+        sdu = ctx.get("sl_dir_pause_until")
+        is_dir_cd = (sdu is not None and now < sdu and (action not in ("BUY", "SELL") or ctx.get("sl_dir_pause_dir") == action))
+        return is_loss_cd or is_basket_cd or is_fast_sl_cd or is_dir_cd
 
     def _get_cooldown_remaining_str(self, profile_key: str = None) -> str:
         pk = profile_key or self.active_profile_key
@@ -11554,6 +11640,10 @@ class KronosDesktopApp:
             fs_dir = ctx.get("fast_sl_cooldown_dir")
             dir_note = f" chiều {fs_dir}" if fs_dir in ("BUY", "SELL") else ""
             parts.append(f"Tạm ngưng{dir_note} do SL nhanh (< 1 nến {ana_tf_str}) [{m:02d}p:{s:02d}s]")
+        sdu = ctx.get("sl_dir_pause_until")
+        if sdu is not None and now < sdu:
+            m, s = divmod(max(0, int((sdu - now).total_seconds())), 60)
+            parts.append(f"Tạm ngưng chiều {ctx.get('sl_dir_pause_dir')} do 2 lệnh SL liên tiếp [{m:02d}p:{s:02d}s]")
         return " | ".join(parts)
 
     def _get_tf_minutes(self, tf_str: str) -> int:
