@@ -692,6 +692,61 @@ class TestBeStep(unittest.TestCase):
         self.assertAlmostEqual(app._modify_position_sltp.call_args[0][1], 3600.2)
         self.assertEqual(app._sigcopy_be_watch, set())
 
+    def run_trail(self, positions, trail=2.0, be_mode="off"):
+        app = make_app()
+        app._positions_get_checked = mock.Mock(return_value=positions)
+        app._modify_position_sltp = mock.Mock(return_value=True)
+        app._dispatch_pos_action_async = mock.Mock(side_effect=lambda key, fn, *a, **k: fn(*a))
+        with mock.patch.multiple(b.mt5, create=True, symbol_info=mock.Mock(return_value=types.SimpleNamespace(digits=2)),
+                                 POSITION_TYPE_BUY=0):
+            rows = app._sigcopy_be_step(dict(app._sigcopy_snap, be_mode=be_mode, trail_price=trail), act=True)
+        return app, rows
+
+    def test_truot_sl_sau_tp(self):
+        # BUY vào 3600, mốc TP 3610 (cách 10), bước 2: đi 12 -> SL 3610; đi 14 -> SL 3612; đi 11.5 -> chưa
+        cm = "KRCP 3610.00 3610.00"
+        app, _ = self.run_trail([self.pos(1, 0, 3600.0, 3612.0, 3590.0, 0.0, comment=cm)])
+        self.assertEqual(app._modify_position_sltp.call_args[0][1:], (3610.0, 0.0))
+        app, _ = self.run_trail([self.pos(1, 0, 3600.0, 3614.1, 3610.0, 0.0, comment=cm)])
+        self.assertEqual(app._modify_position_sltp.call_args[0][1:], (3612.0, 0.0))
+        app, rows = self.run_trail([self.pos(1, 0, 3600.0, 3611.5, 3590.0, 0.0, comment=cm)])
+        app._modify_position_sltp.assert_not_called()
+        self.assertIn("Trượt SL mỗi 2 giá sau TP 3610", rows[0]["status"])
+        # Tắt (0) thì không trượt
+        app, _ = self.run_trail([self.pos(1, 0, 3600.0, 3620.0, 3590.0, 0.0, comment=cm)], trail=0.0)
+        app._modify_position_sltp.assert_not_called()
+
+    def test_truot_moc_tp_rieng_tung_lenh(self):
+        # Lệnh 2 SELL mốc TP2 3566: giá đã qua TP1 3610 nhưng chưa qua TP2 -> chưa trượt
+        p = self.pos(2, 1, 3622.0, 3605.0, 3633.0, 0.0, comment="KRCP 3610.00 3566.00")
+        app, _ = self.run_trail([p])
+        app._modify_position_sltp.assert_not_called()
+        p = self.pos(2, 1, 3622.0, 3563.9, 3633.0, 0.0, comment="KRCP 3610.00 3566.00")
+        app, _ = self.run_trail([p])
+        self.assertEqual(app._modify_position_sltp.call_args[0][1:], (3566.0, 0.0))
+
+    def test_lenh_cu_bo_tp_tren_san(self):
+        # Lệnh mở trước khi bật trượt, TP 3610 trên sàn -> bỏ TP, nhớ làm mốc
+        p = self.pos(1, 0, 3600.0, 3605.0, 3590.0, 3610.0, comment="KRCP 3610.00")
+        app, _ = self.run_trail([p])
+        self.assertEqual(app._modify_position_sltp.call_args[0][1:], (3590.0, 0.0))
+        self.assertEqual(app._sigcopy_anchor, {1: 3610.0})
+        # TP về Entry + BE+ (lệnh lỗ, nút Dời BE) gần hơn TP1 -> giữ nguyên
+        p = self.pos(1, 0, 3600.0, 3597.0, 3590.0, 3600.2, comment="KRCP 3610.00")
+        app, _ = self.run_trail([p])
+        app._modify_position_sltp.assert_not_called()
+
+    def test_khong_co_tp_truot_tu_entry(self):
+        app, _ = self.run_trail([self.pos(1, 0, 3600.0, 3602.5, 3590.0, 0.0, comment="")])
+        self.assertEqual(app._modify_position_sltp.call_args[0][1:], (3600.2, 0.0))
+
+    def test_dat_lenh_khong_tp_khi_truot(self):
+        app = TestHandle().run_handle(SAMPLE, 3622.0, 3622.2, snap={"trail_price": 2.0})
+        reqs = [c[0][0] for c in app._send_mt5_order_with_retry.call_args_list]
+        self.assertEqual([r["tp"] for r in reqs], [0.0, 0.0])
+        self.assertEqual([r["comment"] for r in reqs], ["KRCP 3610.00 3610.00", "KRCP 3610.00 3566.00"])
+        self.assertEqual(b.KronosDesktopApp.SIGCOPY_DEFAULTS["trail_price"], "0")  # mặc định tắt
+
     def test_o_so_gia_doc_va_luu(self):
         self.assertEqual(b.KronosDesktopApp.SIGCOPY_BE_MODES["Khi lãi đạt số giá"], "price")
         self.assertEqual(b.KronosDesktopApp.SIGCOPY_DEFAULTS["be_price"], "5")

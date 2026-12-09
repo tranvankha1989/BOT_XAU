@@ -553,6 +553,11 @@ PARAM_HELP_GUIDE = {
         "what_is_it": "Khi dời SL về Entry, đặt SL cách Entry thêm số giá này về phía có lãi (che phí spread).",
         "how_to_set": "- 0.2 (Mặc định cho Vàng)."
     },
+    "sigcopy_trail_price": {
+        "title": "Trượt SL sau TP (lệnh copy)",
+        "what_is_it": "Lớn hơn 0: lệnh copy KHÔNG đặt TP trên sàn; bot nhớ TP của từng lệnh (lệnh 1 TP1, lệnh 2 TP2... theo ô TP) và chỉ kéo SL khi giá chạy QUÁ TP đó. Mỗi lần giá đi thêm 1 bước thì SL khóa thêm 1 bước.\nVí dụ: TP1 cách Entry 10 giá, bước 2: giá đi 12 -> SL khóa 10; giá đi 14 -> SL khóa 12; SL chỉ nhích lên, không lùi.\n- Lệnh không có TP (ô TP = Không đặt TP) thì lấy TP1 của kèo làm mốc; kèo không có TP thì trượt từ Entry (bước 1 SL về Entry + BE+).\n- Lệnh copy đang mở có TP trên sàn khi bạn bật ô này: bot bỏ TP trên sàn và lấy TP đó làm mốc.\n- Lưu ý: tắt app / mất mạng thì lệnh không tự chốt lời, chỉ còn SL trên sàn. Tắt ô này thì lệnh đang mở vẫn không có TP.",
+        "how_to_set": "- 0 = Tắt (Mặc định).\n- Vàng: 2 = mỗi bước 2 USD giá."
+    },
     "structure_direction": {
         "title": "Hướng vào lệnh theo cấu trúc đỉnh/đáy (Thử nghiệm)",
         "what_is_it": "Khi bật, hướng vào lệnh do cấu trúc đỉnh/đáy xoay M5 quyết định: sóng giảm thì BÁN khi giá hồi về kháng cự và bị từ chối, chỉ MUA khi giá phá đỉnh hồi (đổi cấu trúc); sóng tăng làm ngược lại; đi ngang thì không vào. AI Kronos vẫn phải xác nhận biên độ dự báo.",
@@ -14495,6 +14500,7 @@ class KronosDesktopApp:
         sv["be_mode"].trace_add("write", _sync_bep)
         _sync_bep()
         _entry(sec7.content, "Giá BE+:", sv["be_plus"], "sigcopy_be_plus", on_s)
+        _entry(sec7.content, "Trượt SL sau TP mỗi bước giá (0=Tắt):", sv["trail_price"], "sigcopy_trail_price", on_s)
         _note(sec7.content, "Chép hoặc chuyển tiếp tin kèo của admin vào chat riêng với bot là bot vào lệnh. Đổi ô là lưu ngay. "
                             "Bảng lệnh, kèo gần đây xem ở tab COPY KÈO phía dưới.")
 
@@ -14581,7 +14587,9 @@ class KronosDesktopApp:
                         # Cho admin nhóm Telegram bấm 3 nút Dời BE / Chốt 50% / Đóng hết (người dùng yêu cầu ô bật/tắt 01/12/2026)
                         "admin_buttons": False,
                         # Cho MỌI thành viên nhóm Mục 5 bấm 3 nút đó (người dùng yêu cầu 01/12/2026)
-                        "all_buttons": False}
+                        "all_buttons": False,
+                        # Trượt SL theo bước giá sau TP của từng lệnh (người dùng yêu cầu 09/12/2026; 0 = tắt)
+                        "trail_price": "0"}
     SIGCOPY_TIN_LOT_MAX = 1.0  # lot ghi trong tin kèo lớn hơn mức này (admin gõ nhầm) -> bỏ, dùng ô Lot mỗi lệnh
     SIGCOPY_MAX_AGE_S = 180.0  # tin kèo cũ hơn 3 phút (app vừa mở lại, mạng chậm) -> không vào
     # Lệnh Telegram bật/tắt từ xa (chỉ người điều khiển; gõ đúng nguyên lệnh)
@@ -14628,7 +14636,7 @@ class KronosDesktopApp:
                 if (k == "tp_mode" and val not in self.SIGCOPY_TP_MODES) or (k == "be_mode" and val not in self.SIGCOPY_BE_MODES) \
                         or (k == "entry_mode" and val not in self.SIGCOPY_ENTRY_MODES):
                     val = d
-                if k in ("num_orders", "lot", "max_dev", "be_plus", "be_price", "entry_step", "pending_hours") and not val:
+                if k in ("num_orders", "lot", "max_dev", "be_plus", "be_price", "entry_step", "pending_hours", "trail_price") and not val:
                     val = d
                 self.sigcopy_vars[k].set(val)
             self.__dict__["_sigcopy_last_on"] = bool(self.sigcopy_vars["enabled"].get())
@@ -14661,7 +14669,8 @@ class KronosDesktopApp:
         be_price = _num("be_price", "Số giá lãi để dời BE (> 0)", 0.01, 100000.0)
         entry_step = _num("entry_step", "Bước giá giữa các lệnh (>= 0)", 0.0, 100000.0)
         pending_hours = _num("pending_hours", "Thời gian chờ (0-72 giờ)", 0.0, 72.0)
-        gid = str(v["group_id"].get()).strip()
+        trail_price = _num("trail_price", "Trượt SL mỗi bước giá (>= 0)", 0.0, 100000.0)
+        gid =str(v["group_id"].get()).strip()
         if gid and not re.fullmatch(r"-\d+", gid):
             errs.append("ID nhóm bắn kèo phải là số âm (vd -100...)")
             gid = ""
@@ -14679,7 +14688,7 @@ class KronosDesktopApp:
                 "cancel_on_tp1": bool(v["cancel_on_tp1"].get()), "follow_be_msg": bool(v["follow_be_msg"].get()),
                 "admin_buttons": bool(v["admin_buttons"].get()), "all_buttons": bool(v["all_buttons"].get()),
                 "entry_mode": self.SIGCOPY_ENTRY_MODES.get(str(v["entry_mode"].get()).strip(), "levels"),
-                "entry_step": entry_step, "pending_hours": pending_hours,
+                "entry_step": entry_step, "pending_hours": pending_hours, "trail_price": trail_price,
                 "symbol": self._manual_mgr_symbol("XAUUSD"), "errs": "; ".join(errs)}
 
     def _sigcopy_event(self, text: str, notify: bool = True):
@@ -14913,17 +14922,22 @@ class KronosDesktopApp:
             tp_r = round(tp, digits) if tp > 0 else 0.0
             if tp_r > 0 and not use_market and ((tp_r <= lvl) if is_buy else (tp_r >= lvl)):
                 tp_r = 0.0
+            # Trượt SL sau TP (09/12/2026): không đặt TP trên sàn (sàn sẽ đóng ngay ở TP), ghi mốc TP vào comment
+            # 'KRCP <TP1> <TP lệnh>' để _sigcopy_be_step kéo SL khi giá chạy quá mốc đó
+            trailing = float(snap.get("trail_price", 0.0) or 0.0) > 0
+            tp_send = 0.0 if trailing else tp_r
+            cmt = (f"KRCP {tp1:.2f} {tp_r:.2f}" if (trailing and tp_r > 0) else f"KRCP {tp1:.2f}")[:31]
             if use_market:
                 req = {"action": mt5.TRADE_ACTION_DEAL, "symbol": symbol, "volume": vol,
                        "type": mt5.ORDER_TYPE_BUY if is_buy else mt5.ORDER_TYPE_SELL, "price": round(px, digits),
-                       "sl": round(sl, digits), "tp": tp_r, "deviation": dev_pts, "magic": self.SIGCOPY_MAGIC,
-                       "comment": f"KRCP {tp1:.2f}"[:31], "type_time": mt5.ORDER_TIME_GTC, "type_filling": mt5.ORDER_FILLING_IOC}
+                       "sl": round(sl, digits), "tp": tp_send, "deviation": dev_pts, "magic": self.SIGCOPY_MAGIC,
+                       "comment": cmt, "type_time": mt5.ORDER_TIME_GTC, "type_filling": mt5.ORDER_FILLING_IOC}
                 ok, res, err = self._send_mt5_order_with_retry(req, symbol, context_tag=f"SIGCOPY_{mid}_{i + 1}", max_retries=2)
             else:
                 req = {"action": mt5.TRADE_ACTION_PENDING, "symbol": symbol, "volume": vol,
                        "type": mt5.ORDER_TYPE_BUY_LIMIT if is_buy else mt5.ORDER_TYPE_SELL_LIMIT, "price": lvl,
-                       "sl": round(sl, digits), "tp": tp_r, "magic": self.SIGCOPY_MAGIC,
-                       "comment": f"KRCP {tp1:.2f}"[:31], "type_time": mt5.ORDER_TIME_GTC}
+                       "sl": round(sl, digits), "tp": tp_send, "magic": self.SIGCOPY_MAGIC,
+                       "comment": cmt, "type_time": mt5.ORDER_TIME_GTC}
                 ok, res, err = self._sigcopy_send_pending(req, symbol, f"SIGCOPY_{mid}_{i + 1}")
             if not ok:
                 done_txt.append(f"lệnh {i + 1} LỖI ({err or 'sàn từ chối'}), dừng kèo này")
@@ -14932,6 +14946,8 @@ class KronosDesktopApp:
             if ticket:
                 tp1_map[ticket] = tp1
             tp_txt = f" SL {round(sl, digits):g}" + (f" TP {tp_r:g}" if tp_r > 0 else " không TP")
+            if trailing:
+                tp_txt += " (trượt SL sau TP, không đặt TP trên sàn)" if tp_r > 0 else " (trượt SL bật)"
             if use_market:
                 fill = float(getattr(res, "price", 0.0) or 0.0) or px
                 done_txt.append(f"#{ticket} vào ngay {vol:g} lot giá {fill:.{digits}f}{tp_txt}")
@@ -15359,6 +15375,10 @@ class KronosDesktopApp:
         tp_set = self.__dict__.setdefault("_sigcopy_be_tp", set())
         watch.intersection_update(open_t)
         tp_set.intersection_update(open_t)
+        # Mốc TP (để trượt SL) của lệnh mở trước khi bật trượt: ticket -> TP trên sàn lúc bot bỏ TP
+        anc_map = self.__dict__.setdefault("_sigcopy_anchor", {})
+        for t in [t for t in anc_map if t not in open_t]:
+            anc_map.pop(t, None)
         # Báo Telegram khi lệnh copy đóng (người dùng yêu cầu 02/12/2026; chỉ khi Copy kèo BẬT)
         self._cm_track_closed("copy", self.__dict__.setdefault("_sigcopy_open_known", {}), mine, act)
         if not mine:
@@ -15372,6 +15392,7 @@ class KronosDesktopApp:
         be_mode, be_plus = cfg.get("be_mode", "tp1"), float(cfg.get("be_plus", 0.2))
         be_price = float(cfg.get("be_price", 5.0))
         tp1_map = self.__dict__.get("_sigcopy_tp1", {})
+        trail = float(cfg.get("trail_price", 0.0) or 0.0)
         is_ui_thread = (threading.current_thread() is threading.main_thread())
         rows = []
         for p in mine:
@@ -15390,8 +15411,63 @@ class KronosDesktopApp:
             except ValueError:
                 tp1 = 0.0
             target = round((p.price_open + be_plus) if is_buy else (p.price_open - be_plus), digits)
+            # Trượt SL sau TP (người dùng yêu cầu 09/12/2026): mốc = TP riêng của lệnh (comment 'KRCP <TP1> <TP lệnh>');
+            # giá đi quá mốc k bước -> SL khóa mốc + (k - 1) bước (VD mốc 10, bước 2: đi 12 khóa 10, đi 14 khóa 12).
+            # Không có mốc -> TP1 của kèo; không có TP1 -> trượt từ Entry (bước 1 về Entry + BE+). Chỉ nhích lên, không lùi.
+            cur_tp = float(getattr(p, "tp", 0.0) or 0.0)
+            tr_cand, tp_rm, anchor = None, False, 0.0
+            if trail > 0:
+                m2 = re.match(r"KRCP\s+[\d.]+\s+([\d.]+)", str(getattr(p, "comment", "") or ""))
+                try:
+                    anchor = float(m2.group(1)) if m2 else float(anc_map.get(p.ticket, 0.0) or 0.0)
+                except ValueError:
+                    anchor = 0.0
+                if anchor <= 0 and cur_tp > 0 and tp1 > 0 and p.ticket not in tp_set:
+                    # Lệnh mở trước khi bật trượt: TP trên sàn xa ít nhất bằng TP1 = TP của admin -> lấy làm mốc, bỏ TP trên sàn
+                    # (TP về Entry+BE+ của lệnh lỗ do nút Dời BE thì gần hơn TP1 -> giữ nguyên)
+                    if ((cur_tp - p.price_open) if is_buy else (p.price_open - cur_tp)) >= abs(tp1 - p.price_open) - eps_eq:
+                        anchor = anc_map[p.ticket] = cur_tp
+                if anchor <= 0:
+                    anchor = tp1
+                tp_rm = act and anchor > 0 and cur_tp > 0 and round(cur_tp, digits) == round(anchor, digits)
+                anc_d = ((anchor - p.price_open) if is_buy else (p.price_open - anchor)) if anchor > 0 else 0.0
+                k_step = lock_d = None
+                if anc_d > 0:
+                    if move >= anc_d + trail - 1e-9:
+                        k_step = int((move - anc_d) / trail + 1e-9)
+                        lock_d = anc_d + (k_step - 1) * trail
+                elif move >= trail - 1e-9:
+                    k_step = int(move / trail + 1e-9)
+                    lock_d = max(be_plus, (k_step - 1) * trail)
+                if act and k_step:
+                    cand = round((p.price_open + lock_d) if is_buy else (p.price_open - lock_d), digits)
+                    better = (sl <= 0) or (cand > sl + eps_eq * 0.5 if is_buy else cand < sl - eps_eq * 0.5)
+                    room = (cand <= p.price_current - min_stop_d) if is_buy else (cand >= p.price_current + min_stop_d)
+                    if better and room:
+                        tr_cand = (cand, k_step)
             if p.ticket in self._cm_protected():
                 status = "Lệnh GIỮ: bot không đụng (/bo_giu để bỏ)"
+            elif tr_cand is not None:
+                cand, k_step = tr_cand
+                new_tp = 0.0 if tp_rm else cur_tp
+                mk = f"sau TP {anchor:g}" if anchor > 0 else "từ Entry"
+                status = f"Trượt SL {mk} bước {k_step}: SL về {cand:.{digits}f}"
+                log_m = (f"[Copy kèo {symbol}] Trượt SL lệnh copy {side} #{p.ticket} {mk} bước {k_step} "
+                         f"(mỗi bước {trail:g} giá) -> SL {cand:.{digits}f}")
+                if is_ui_thread:
+                    self._dispatch_pos_action_async(("SIGCOPY_TRAIL", p.ticket), self._modify_position_sltp, p, cand, new_tp,
+                                                    log_msg=log_m)
+                elif self._modify_position_sltp(p, cand, new_tp):
+                    self.log(log_m)
+            elif tp_rm:
+                status = f"Trượt SL bật: bỏ TP {cur_tp:g} trên sàn, giữ làm mốc trượt"
+                log_m = (f"[Copy kèo {symbol}] Bỏ TP {cur_tp:g} trên sàn của lệnh copy {side} #{p.ticket} "
+                         f"(trượt SL bật: giá quá TP này mới kéo SL)")
+                if is_ui_thread:
+                    self._dispatch_pos_action_async(("SIGCOPY_TPRM", p.ticket), self._modify_position_sltp, p, sl, 0.0,
+                                                    log_msg=log_m)
+                elif self._modify_position_sltp(p, sl, 0.0):
+                    self.log(log_m)
             elif p.ticket in st["done"] or at_be:
                 st["done"].add(p.ticket)
                 watch.discard(p.ticket)
@@ -15440,6 +15516,9 @@ class KronosDesktopApp:
                             self._dispatch_pos_action_async(("SIGCOPY_BE", p.ticket), self._cm_modify_notify, p, target, p.tp, "copy", tg_m)
                         elif self._cm_modify_notify(p, target, p.tp, "copy", tg_m):
                             st["done"].add(p.ticket)
+            if trail > 0 and tr_cand is None and not tp_rm and p.ticket not in self._cm_protected():
+                status += (f" | Trượt SL mỗi {trail:g} giá sau TP {anchor:g}" if anchor > 0
+                           else f" | Trượt SL mỗi {trail:g} giá từ Entry")
             rows.append({"ticket": p.ticket, "symbol": symbol, "time": int(getattr(p, "time", 0) or 0), "type": side,
                          "volume": float(getattr(p, "volume", 0.0) or 0.0), "price_open": p.price_open,
                          "price_current": p.price_current, "sl": sl, "tp": float(getattr(p, "tp", 0.0) or 0.0),
