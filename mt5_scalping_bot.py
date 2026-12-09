@@ -717,6 +717,11 @@ PARAM_HELP_GUIDE = {
         "what_is_it": "Mã token xác thực API cá nhân trên Hugging Face (huggingface.co/settings/tokens) trong trường hợp Space được cài đặt ở chế độ Riêng tư (Private).",
         "how_to_set": "- Để trống nếu Space của bạn ở chế độ Công khai (Public)."
     },
+    "chart_view_bars": {
+        "title": "Số nến hiển thị trên biểu đồ",
+        "what_is_it": "Số cây nến biểu đồ hiện ra lúc mở app, đổi tab, đổi khung hoặc nháy đúp để Reset. Ít nến thì mỗi nến rộng và cao hơn, dễ nhìn; nhiều nến thì thấy được quãng dài hơn. Chỉ đổi cách hiển thị, không ảnh hưởng bot vào lệnh.",
+        "how_to_set": "- 110 (Mặc định).\n- Muốn nến cao, to hơn: 60 - 90.\n- Muốn xem quãng dài: 150 - 250.\n- Cho phép từ 20 đến 400. Lăn chuột trên biểu đồ vẫn phóng to / thu nhỏ tạm thời như cũ."
+    },
     "lookback": {
         "title": "Số nến lịch sử đưa vào AI (Lookback Window)",
         "what_is_it": "Số lượng cây nến quá khứ được trích xuất và đưa vào chuỗi thời gian để AI học quy luật và dự báo tương lai.",
@@ -846,6 +851,7 @@ DEFAULT_PROFILE_SETTINGS = {
         "pred_len": "6",
         "ai_temperature": "0",
         "realtime_chart": True,
+        "chart_view_bars": "110",
         "telegram_enabled": False,
         "telegram_bot_token": "",
         "telegram_chat_id": "",
@@ -932,6 +938,7 @@ DEFAULT_PROFILE_SETTINGS = {
         "pred_len": "6",
         "ai_temperature": "0",
         "realtime_chart": True,
+        "chart_view_bars": "110",
         "telegram_enabled": False,
         "telegram_bot_token": "",
         "telegram_chat_id": "",
@@ -1442,7 +1449,7 @@ class KronosDesktopApp:
         self._drag_start_xlim = None
         self._drag_start_ylim = None
         self._drag_mode = None  # "PAN", "Y_SCALE", hoặc "X_SCALE"
-        self._chart_visible_bars = 170
+        self._chart_visible_bars = 110
         self._chart_hist_df = None
         self._chart_mean_df = None
         self._chart_all_times = []
@@ -3052,6 +3059,9 @@ class KronosDesktopApp:
         # Chế độ LỆNH ẢO (người dùng yêu cầu 01/12/2026): bot AI vào lệnh trong phần mềm, không gửi lên MT5
         self.paper_trade_var = tk.BooleanVar(value=False)
         self._add_checkbutton(sec1.content, "Lệnh ẢO (không gửi lệnh lên MT5):", self.paper_trade_var, help_key="paper_trade")
+        # Số nến hiển thị trên biểu đồ (người dùng yêu cầu 09/12/2026): chỉ đổi cách hiển thị, không đổi luật giao dịch
+        self.chart_view_bars_var = self._add_labeled_entry(sec1.content, "Số nến hiển thị trên biểu đồ:", "110", help_key="chart_view_bars")
+        self.chart_view_bars_var.trace_add("write", lambda *_: self._on_chart_view_bars_changed())
         tk.Button(
             sec1.content, text="↺ Khôi phục mặc định Mục 1 (Cài đặt cơ bản)", bg="#161e2e", fg="#94a3b8",
             activebackground="#25334c", activeforeground=GOLD_ACCENT,
@@ -7008,6 +7018,7 @@ class KronosDesktopApp:
             "pred_len": self.pred_len_var,
             "ai_temperature": self.ai_temperature_var,
             "realtime_chart": self.realtime_chart_var,
+            "chart_view_bars": self.chart_view_bars_var,
             "telegram_enabled": self.telegram_enabled_var,
             "telegram_bot_token": self.telegram_bot_token_var,
             "telegram_chat_id": self.telegram_chat_id_var,
@@ -7119,9 +7130,15 @@ class KronosDesktopApp:
         # Đồng bộ khung xem biểu đồ nếu người dùng đổi Khung phân tích hoặc Khung vào lệnh
         scalp_tf = str(cfg.get("tf", "M5")).strip() or "M5"
         ana_tf = str(cfg.get("analysis_tf", scalp_tf)).strip() or scalp_tf
+        # Chỉ đưa khung xem về khung Scalp khi khung cài đặt THẬT SỰ đổi (09/12/2026: trước đây mỗi lần đóng Menu
+        # là khung xem M1 người dùng tự chọn bị nhảy về khung Scalp)
+        tf_sig_map = self.__dict__.setdefault("_chart_view_tf_sig", {})
+        prev_tf_sig = tf_sig_map.get(pk)
+        tf_sig_map[pk] = (scalp_tf, ana_tf)
         if hasattr(self, "chart_view_tf_by_profile"):
             cur_view = self.chart_view_tf_by_profile.get(pk)
-            if cur_view not in (scalp_tf, ana_tf):
+            if not cur_view or (prev_tf_sig is not None and prev_tf_sig != (scalp_tf, ana_tf)
+                                and cur_view not in (scalp_tf, ana_tf)):
                 self.chart_view_tf_by_profile[pk] = scalp_tf
         self._update_forecast_tab_header()
         self._update_bt_tf_display()
@@ -7590,7 +7607,7 @@ class KronosDesktopApp:
 
     # Danh sách khóa cấu hình theo từng Mục của menu (nút Khôi phục mặc định + bảng thông số Backtest dùng chung)
     SETTINGS_SECTION_MAP = {
-        1: ("Mục 1: Cài đặt cơ bản", ["symbol", "analysis_tf", "tf", "lot", "max_pos", "magic_number", "mt5_path", "ai_threads", "paper_trade", "trade_method"]),
+        1: ("Mục 1: Cài đặt cơ bản", ["symbol", "analysis_tf", "tf", "lot", "max_pos", "magic_number", "mt5_path", "ai_threads", "paper_trade", "trade_method", "chart_view_bars"]),
         2: ("Mục 2: Bộ lọc Entry & Nhồi lệnh", ["scenarios", "consensus", "max_dispersion", "min_move", "expected_move_k", "max_spread", "sl_atr", "sl_buffer", "max_sl_price", "rr", "min_real_rr", "min_entry_spacing", "halve_spacing_with_sl", "entry_mode", "allow_opposite_entry", "one_order_per_candle", "trend_filter", "confirm_entry_pa", "pa_fail_open", "pa_min_confirmations", "structure_conflict_mode", "use_confidence_gate", "blocked_trading_windows", "structure_direction"]),
         3: ("Mục 3: Quản lý lệnh & Chốt lời", ["auto_be", "be_trigger_r", "auto_trail", "trail_dist_r", "auto_rev_close", "rev_consensus", "rev_be_consensus", "rev_min_move", "be_plus_price", "rev_loss_mode", "basket_tp_usd", "basket_cooldown_mins", "max_hold_mins", "max_hold_action", "daily_tp_usd", "daily_sl_usd", "max_consec_loss", "cooldown_mins", "fast_sl_cooldown_candles", "fast_sl_same_dir", "recovery_close", "stack_half_be", "recovery_mode", "ai_selfcheck_n", "ai_selfcheck_candles", "ai_selfcheck_min_pct"]),
         4: ("Mục 4: Phân tích AI & Mô hình", ["engine", "model", "hf_space", "hf_token", "lookback", "pred_len", "ai_temperature", "debug_trace"]),
@@ -9535,7 +9552,7 @@ class KronosDesktopApp:
         self.saved_ylim = None
         self._selected_deal_ticket_focus = None
         self._active_viewing_closed_deal = None
-        self._chart_visible_bars = 170
+        self._chart_visible_bars = 110
         pk = self.active_profile_key
         ana_tf = self.analysis_tf_var.get().strip()
         scalp_tf = self.tf_var.get().strip()
@@ -9561,6 +9578,33 @@ class KronosDesktopApp:
                 self.cached_action, self.cached_sl, self.cached_tp,
                 self.symbol_var.get().strip(), active_tf, has_forming_candle=True
             )
+
+    def _on_chart_view_bars_changed(self):
+        """Ô 'Số nến hiển thị trên biểu đồ' (Mục 1) đổi: lưu bản chụp cho luồng vẽ, vẽ lại sau khi ngừng gõ (luồng giao diện)."""
+        try:
+            v = int(float(str(self.chart_view_bars_var.get()).strip()))
+        except (ValueError, TypeError, AttributeError):
+            return
+        if not 20 <= v <= 400 or v == getattr(self, "_chart_default_vis", 110):
+            return
+        self._chart_default_vis = v
+        if getattr(self, "_loading_settings", False):
+            return
+        try:
+            job = getattr(self, "_chart_vis_job", None)
+            if job is not None:
+                self.root.after_cancel(job)
+            self._chart_vis_job = self.root.after(600, self._chart_view_bars_redraw)
+        except Exception:
+            pass
+
+    def _chart_view_bars_redraw(self):
+        self._chart_vis_job = None
+        try:
+            if not self.user_zoomed:
+                self.reset_chart_view()
+        except Exception:
+            pass
 
     def adjust_chart_horizontal_scale(self, factor: float):
         """Thu hẹp (factor > 1) hoặc giãn rộng (factor < 1) số nến hiển thị trên biểu đồ theo chiều ngang."""
@@ -18331,7 +18375,7 @@ class KronosDesktopApp:
         self._chart_pred_gap = pred_gap
         self._chart_total_x = total_x
 
-        default_vis = 170
+        default_vis = int(getattr(self, "_chart_default_vis", 110) or 110)  # ô Mục 1 (09/12/2026), trước cố định 170
         if self.user_zoomed and self.saved_xlim is not None:
             view_xlim = self.saved_xlim
         else:
