@@ -486,7 +486,7 @@ PARAM_HELP_GUIDE = {
     "sigcopy_num_orders": {
         "title": "Số lệnh mỗi kèo",
         "what_is_it": "Mỗi tin kèo bot vào bao nhiêu lệnh (1-10). Dùng cùng ô TP 'Theo tin': lệnh 1 lấy TP1, lệnh 2 lấy TP2...",
-        "how_to_set": "- 1 (Mặc định). Ví dụ kèo có 2 TP: đặt 2 lệnh để mỗi TP 1 lệnh."
+        "how_to_set": "- 1 (Mặc định). Ví dụ kèo có 2 TP: đặt 2 lệnh để mỗi TP 1 lệnh.\n- Tin kèo có ghi '3 lệnh' / 'x3 lệnh' thì kèo đó vào đúng 3 lệnh (tối đa 10, nhiều hơn thì bỏ qua và dùng ô này)."
     },
     "sigcopy_lot": {
         "title": "Lot mỗi lệnh copy",
@@ -9236,8 +9236,49 @@ class KronosDesktopApp:
             var.trace_add("write", self.save_user_settings)
         self.tf_var.trace_add("write", self._on_scalp_timeframe_changed)
         self.analysis_tf_var.trace_add("write", self._on_analysis_timeframe_changed)
+        self.root.bind_all("<Button-1>", self._on_global_click_commit_entry, add="+")
         self.root.bind_all("<Button-1>", self._on_global_click_outside_menu, add="+")
         self.root.bind_all("<Button-3>", self._on_global_click_outside_menu, add="+")
+
+    def _bind_buffered_entry(self, ent, var):
+        """Ô nhập cài đặt chỉ ghi vào biến thật khi rời ô (bấm chuột ra ngoài) hoặc bấm Enter (người dùng yêu cầu 10/12/2026):
+        đang xóa/gõ dở thì bot vẫn dùng giá trị cũ. Biến thật đổi từ code (nạp cấu hình, khôi phục, Telegram) mà ô không
+        đang được gõ -> hiện giá trị mới lên ô. Trả hàm ghi (commit)."""
+        buf = tk.StringVar(value=str(var.get()))
+        ent.configure(textvariable=buf)
+
+        def _commit(*_a):
+            try:
+                if str(var.get()) != buf.get():
+                    var.set(buf.get())
+            except Exception:
+                pass
+
+        def _pull(*_a):
+            try:
+                if buf.get() != str(var.get()) and ent.focus_get() is not ent:
+                    buf.set(str(var.get()))
+            except Exception:
+                pass
+        var.trace_add("write", _pull)
+        ent._kr_commit = _commit
+        ent._kr_buf = buf
+        return _commit
+
+    def _on_global_click_commit_entry(self, event):
+        """Bấm chuột ra chỗ khác (kể cả biểu đồ, nền trống không nhận focus) khi đang gõ ô cài đặt -> ghi ô đó rồi rời ô."""
+        try:
+            f = self.root.focus_get()
+            w = getattr(event, "widget", None)
+            if f is None or w is f or not callable(getattr(f, "_kr_commit", None)):
+                return
+            f._kr_commit()
+            if hasattr(w, "focus_set"):
+                w.focus_set()
+            else:
+                self.root.focus_set()
+        except Exception:
+            pass
 
     def _on_global_click_outside_menu(self, event):
         """Khi Menu đang sổ ra, nếu click chuột ở bất kỳ chỗ nào bên ngoài Menu thì tự động thu Menu vào."""
@@ -10481,8 +10522,9 @@ class KronosDesktopApp:
             justify="center" if entry_width <= 12 else "left"
         )
         entry.pack(side=tk.RIGHT)
-        entry.bind("<FocusOut>", lambda e: self.save_user_settings())
-        entry.bind("<Return>", lambda e: self.save_user_settings())
+        _commit = self._bind_buffered_entry(entry, var)
+        entry.bind("<FocusOut>", lambda e: (_commit(), self.save_user_settings()))
+        entry.bind("<Return>", lambda e: (_commit(), self.save_user_settings()))
         self.__dict__.setdefault("_param_rows", {})[str(var)] = (row, entry)
         self.__dict__.setdefault("_param_meta", {})[str(var)] = {"type": "entry", "label": label_text, "help_key": help_key}
         return var
@@ -14488,8 +14530,9 @@ class KronosDesktopApp:
             ent = tk.Entry(_row(parent, label, hkey), textvariable=var, bg="#10141d", fg=TEXT_MAIN, insertbackground=TEXT_MAIN,
                            relief=tk.FLAT, font=("Consolas", 8), width=width, justify="center")
             ent.pack(side=tk.RIGHT)
-            ent.bind("<FocusOut>", on_change)
-            ent.bind("<Return>", on_change)
+            _commit = self._bind_buffered_entry(ent, var)
+            ent.bind("<FocusOut>", lambda e: (_commit(), on_change(e)))
+            ent.bind("<Return>", lambda e: (_commit(), on_change(e)))
             return ent
 
         def _combo(parent, label, var, values, hkey, on_change, width):
@@ -14724,6 +14767,7 @@ class KronosDesktopApp:
                         "all_buttons": False,
                         # Trượt SL theo bước giá sau TP của từng lệnh (người dùng yêu cầu 09/12/2026; 0 = tắt)
                         "trail_price": "0"}
+    SIGCOPY_TIN_COUNT_MAX = 10  # số lệnh ghi trong tin kèo lớn hơn mức này -> bỏ, dùng ô Số lệnh mỗi kèo (10/12/2026)
     SIGCOPY_TIN_LOT_MAX = 1.0  # lot ghi trong tin kèo lớn hơn mức này (admin gõ nhầm) -> bỏ, dùng ô Lot mỗi lệnh
     SIGCOPY_MAX_AGE_S = 180.0  # tin kèo cũ hơn 3 phút (app vừa mở lại, mạng chậm) -> không vào
     # Lệnh Telegram bật/tắt từ xa (chỉ người điều khiển; gõ đúng nguyên lệnh)
@@ -15035,6 +15079,15 @@ class KronosDesktopApp:
                             f"dùng lot cài đặt {lot_use:g}")
         vol = round(max(vmin, min(vmax, round(lot_use / step) * step)), 8)
         n = max(1, min(10, int(snap.get("n", 1))))
+        # Tin có "3 lệnh" (người dùng yêu cầu 10/12/2026): kèo này vào đúng số lệnh đó; quá SIGCOPY_TIN_COUNT_MAX thì bỏ, dùng ô
+        tin_n = sig.get("count")
+        if tin_n:
+            if tin_n <= self.SIGCOPY_TIN_COUNT_MAX:
+                n = int(tin_n)
+                lot_note += f"\n- Số lệnh theo tin: {n}"
+            else:
+                lot_note += (f"\n- Tin ghi {tin_n} lệnh, nhiều hơn {self.SIGCOPY_TIN_COUNT_MAX} nên bỏ qua, "
+                             f"dùng ô Số lệnh mỗi kèo {n}")
         levels = entry_levels(side, lo, hi, n, float(snap.get("entry_step", 0.0) or 0.0))
         point = float(getattr(info, "point", 0.01) or 0.01)
         dev_pts = max(25, int(math.ceil(max(float(tick.ask - tick.bid), 0.0) * 2.0 / point)))

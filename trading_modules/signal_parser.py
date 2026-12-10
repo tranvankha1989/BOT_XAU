@@ -10,6 +10,7 @@ Ví dụ tin:
 Chỉ nhận chữ BUY / SELL (không nhận "mua"/"bán": dễ nhầm với câu nói thường). Tin có cả BUY và SELL (vd câu nói thường
 "k đón sell" + kèo BUY, người dùng yêu cầu 07/12/2026) -> chiều lệnh theo SL: SL dưới vùng Entry = BUY, trên = SELL
 (cần dòng Entry). Tin có "lot 0.1" / "lot0.1" / "0.1 lot" -> trả "lot" (None nếu không có).
+Tin có "3 lệnh" / "3lenh" / "x3 lệnh" -> trả "count" (số lệnh cho kèo này; None nếu không có; người dùng yêu cầu 10/12/2026).
 """
 import re
 
@@ -21,6 +22,8 @@ _SL_RE = re.compile(r"\b(?:sl|stop\s*loss|stoploss|cắt lỗ)\b")
 _TP_RE = re.compile(r"\b(?:tp|take\s*profit|chốt lời)\s*\d?(?!\d)")
 _LOT_RES = (re.compile(r"\blots?\s*[:=]?\s*(\d+(?:[.,]\d+)?)"),          # 'lot 0.1', 'lot0.1', 'lot: 0,05'
             re.compile(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*lots?\b"))         # '0.1 lot'
+# '3 lệnh', '3lenh', 'x3 lệnh': số đứng TRƯỚC chữ lệnh (không nhận 'lệnh 1 TP1' vì số đứng sau)
+_COUNT_RE = re.compile(r"(?<![\d.,])x?\s*(\d{1,3})\s*(?:lệnh|lenh)\b")
 
 
 def parse_lot(text: str):
@@ -35,6 +38,15 @@ def parse_lot(text: str):
             if 0 < v < 100:  # 'BUY 3725 lot 0.1': bỏ số giá đứng trước chữ lot
                 return v
     return None
+
+
+def parse_count(text: str):
+    """Số lệnh ghi trong tin ('3 lệnh', '3lenh', 'x3 lệnh'); None nếu không có hoặc = 0."""
+    m = _COUNT_RE.search(str(text or "").lower())
+    if not m:
+        return None
+    v = int(m.group(1))
+    return v if v > 0 else None
 
 
 def _nums(s: str) -> list:
@@ -145,7 +157,8 @@ def parse_signal(text: str, max_rel: float = 0.1):
         ok = (x > hi) if side == "BUY" else (x < lo)
         (tps if ok else bad).append(x)
     tps = sorted(dict.fromkeys(tps), key=lambda x: abs(x - mid))
-    return {"side": side, "entry_lo": lo, "entry_hi": hi, "sl": sl, "tps": tps, "bad_tps": bad, "lot": parse_lot(t)}, ""
+    return {"side": side, "entry_lo": lo, "entry_hi": hi, "sl": sl, "tps": tps, "bad_tps": bad, "lot": parse_lot(t),
+            "count": parse_count(t)}, ""
 
 
 def pick_tp(tps: list, idx: int, mode: str) -> float:

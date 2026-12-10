@@ -50,6 +50,12 @@ class TestParser(unittest.TestCase):
                          ("BUY 3725\nSL 3715", None)):
             self.assertEqual(parse_signal(tin)[0]["lot"], lot, tin)
 
+    def test_doc_so_lenh_trong_tin(self):
+        for tin, n in (("BUY 3725\nSL 3715\n3 lệnh", 3), ("BUY 3725\nSL 3715 vào 3lenh", 3), ("BUY 3725\nSL 3715\nx4 lệnh", 4),
+                       ("BUY 3725\nSL 3715\nlệnh 1 TP1, lệnh 2 TP2", None), ("BUY 3725 lệnh\nSL 3715", None),
+                       ("BUY 3725\nSL 3715", None)):
+            self.assertEqual(parse_signal(tin)[0]["count"], n, tin)
+
     def test_khong_vao(self):
         self.assertEqual(parse_signal("chào ae, hôm nay sell nhé")[1], "not_signal")
         self.assertEqual(parse_signal("TP1 đã chạm, ae dời SL về entry")[1], "not_signal")
@@ -140,6 +146,16 @@ class TestHandle(unittest.TestCase):
         app = self.run_handle(SAMPLE + "\nlot 5", 3622.0, 3622.2)
         reqs = [c[0][0] for c in app._send_mt5_order_with_retry.call_args_list]
         self.assertEqual([r["volume"] for r in reqs], [0.01, 0.01])
+        self.assertIn("nên bỏ qua", app._telegram_queue.put.call_args[0][0][0])
+
+    def test_so_lenh_theo_tin(self):
+        app = self.run_handle(SAMPLE + "\n3 lệnh", 3622.0, 3622.2)
+        self.assertEqual(app._send_mt5_order_with_retry.call_count, 3)
+        self.assertIn("Số lệnh theo tin: 3", app._telegram_queue.put.call_args[0][0][0])
+
+    def test_so_lenh_tin_qua_nhieu_bo_qua(self):
+        app = self.run_handle(SAMPLE + "\n50 lệnh", 3622.0, 3622.2)
+        self.assertEqual(app._send_mt5_order_with_retry.call_count, 2)  # ô Số lệnh mỗi kèo
         self.assertIn("nên bỏ qua", app._telegram_queue.put.call_args[0][0][0])
 
     def test_gia_lech_xa_khong_vao(self):

@@ -1,6 +1,6 @@
 {
-  "version": "1.4.1",
+  "version": "1.4.2",
   "name": "Trading AI PRO by Kha Tran Design",
   "release_date": "2026-12-10",
-  "description": "Phiên bản v1.4.1 (Nghỉ 1 chiều sau 2 lệnh SL liên tiếp):\n- Mục 3 thêm ô '2 SL liền cùng chiều -> nghỉ chiều đó (phút, 0=Tắt)', mặc định 60 phút (BẬT).\n- 2 lần liên tiếp lệnh bot AI cùng chiều (vd BUY) chạm đúng SL trong ngày -> bot ngưng vào chiều đó 60 phút; chiều ngược vẫn vào.\n- Chỉ lệnh bị sàn đóng tại SL mới tính; nhiều lệnh nhồi dính SL cùng 1 phút tính 1 lần; lệnh đóng khác xen giữa thì đếm lại.\n- Không áp dụng cho lệnh tay, copy kèo, bot 2 đầu.\n- Kèm bản v1.4.0: ô số nến hiển thị trên biểu đồ (mặc định 110), giữ khung xem khi đóng Menu."
+  "description": "Phiên bản v1.4.2:\n- Menu cài đặt: ô nhập số chỉ áp dụng khi bấm chuột ra ngoài ô, bấm Enter hoặc chuyển ô; đang xóa/gõ dở thì bot vẫn dùng số cũ.\n- Copy kèo: tin kèo ghi '2 lệnh' / '3 lenh' / 'x3 lệnh' thì kèo đó vào đúng số lệnh ghi trong tin (tối đa 10, nhiều hơn thì dùng ô Số lệnh mỗi kèo)."
 }
