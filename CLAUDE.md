@@ -54,6 +54,7 @@ Magic riêng lấy bằng `self._get_profile_magic_number(pk)`.
   Xuất / Nhập cấu hình THEO TỪNG TAB (21/11): file `XAU_settings_*.json` / `BTC_settings_*.json` chỉ chứa tab đang mở
   (`{"profile", "profiles": {tab: ...}}`, vẫn dùng được cho `--config`); nhập file của tab khác báo "Sai cấu hình", không đổi gì;
   nhập chỉ đổi tab đang mở; `PROFILE_IO_EXCLUDED` (khóa riêng máy + hf_token/hf_space) không xuất và giữ của máy này.
+- Ô nhập (`_add_labeled_entry`, `_entry` Mục 6/7) dùng `_bind_buffered_entry` (10/12/2026, người dùng yêu cầu): đang gõ chỉ đổi biến đệm, biến thật (bot đọc) chỉ đổi khi rời ô / Enter / bấm chuột ra ngoài (`_on_global_click_commit_entry`). Ô tự làm riêng phải gọi hàm này.
 - Luật mới cần replay được: `tools/live_replay.py --set <khóa>=<giá trị>` (chạy chính code live, không cần sửa tool).
 
 **Cây thông số hiện tại** (cha → con):
@@ -101,7 +102,7 @@ thêm nơi đóng lệnh mới thì truyền `reason` cho `_close_single_pos` v�
 - Sau mỗi thay đổi: `python -m py_compile mt5_scalping_bot.py` rồi chạy toàn bộ test.
 
 ## Cách chạy
-- Test: `python -m unittest discover -s tests` (hiện **748 test**, toàn bộ mock).
+- Test: `python -m unittest discover -s tests` (hiện **751 test**, toàn bộ mock).
 - Backtest (chỉ đọc dữ liệu MT5, mọi lệnh gửi bị chặn): `python tools/run_backtest.py --profile XAUUSD --symbol XAUUSDm --start 2026-11-03 --end 2026-11-07 --threads 6`
   (cờ: `--precision S1`, `--no-ai`, `--seed`, `--trend-filter on|off`, `--structure-conflict-mode neutral|analysis|scalp`; `--threads` tối đa = số lõi vật lý).
   Mặc định chế độ nến. Đừng tối ưu tham số theo số backtest.
