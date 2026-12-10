@@ -486,7 +486,7 @@ PARAM_HELP_GUIDE = {
     "sigcopy_num_orders": {
         "title": "Số lệnh mỗi kèo",
         "what_is_it": "Mỗi tin kèo bot vào bao nhiêu lệnh (1-10). Dùng cùng ô TP 'Theo tin': lệnh 1 lấy TP1, lệnh 2 lấy TP2...",
-        "how_to_set": "- 1 (Mặc định). Ví dụ kèo có 2 TP: đặt 2 lệnh để mỗi TP 1 lệnh."
+        "how_to_set": "- 1 (Mặc định). Ví dụ kèo có 2 TP: đặt 2 lệnh để mỗi TP 1 lệnh.\n- Tin kèo có ghi '3 lệnh' / 'x3 lệnh' thì kèo đó vào đúng 3 lệnh (tối đa 10, nhiều hơn thì bỏ qua và dùng ô này)."
     },
     "sigcopy_lot": {
         "title": "Lot mỗi lệnh copy",
@@ -14724,6 +14724,7 @@ class KronosDesktopApp:
                         "all_buttons": False,
                         # Trượt SL theo bước giá sau TP của từng lệnh (người dùng yêu cầu 09/12/2026; 0 = tắt)
                         "trail_price": "0"}
+    SIGCOPY_TIN_COUNT_MAX = 10  # số lệnh ghi trong tin kèo lớn hơn mức này -> bỏ, dùng ô Số lệnh mỗi kèo (10/12/2026)
     SIGCOPY_TIN_LOT_MAX = 1.0  # lot ghi trong tin kèo lớn hơn mức này (admin gõ nhầm) -> bỏ, dùng ô Lot mỗi lệnh
     SIGCOPY_MAX_AGE_S = 180.0  # tin kèo cũ hơn 3 phút (app vừa mở lại, mạng chậm) -> không vào
     # Lệnh Telegram bật/tắt từ xa (chỉ người điều khiển; gõ đúng nguyên lệnh)
@@ -15035,6 +15036,15 @@ class KronosDesktopApp:
                             f"dùng lot cài đặt {lot_use:g}")
         vol = round(max(vmin, min(vmax, round(lot_use / step) * step)), 8)
         n = max(1, min(10, int(snap.get("n", 1))))
+        # Tin có "3 lệnh" (người dùng yêu cầu 10/12/2026): kèo này vào đúng số lệnh đó; quá SIGCOPY_TIN_COUNT_MAX thì bỏ, dùng ô
+        tin_n = sig.get("count")
+        if tin_n:
+            if tin_n <= self.SIGCOPY_TIN_COUNT_MAX:
+                n = int(tin_n)
+                lot_note += f"\n- Số lệnh theo tin: {n}"
+            else:
+                lot_note += (f"\n- Tin ghi {tin_n} lệnh, nhiều hơn {self.SIGCOPY_TIN_COUNT_MAX} nên bỏ qua, "
+                             f"dùng ô Số lệnh mỗi kèo {n}")
         levels = entry_levels(side, lo, hi, n, float(snap.get("entry_step", 0.0) or 0.0))
         point = float(getattr(info, "point", 0.01) or 0.01)
         dev_pts = max(25, int(math.ceil(max(float(tick.ask - tick.bid), 0.0) * 2.0 / point)))
