@@ -55,6 +55,7 @@ Magic riêng lấy bằng `self._get_profile_magic_number(pk)`.
   (`{"profile", "profiles": {tab: ...}}`, vẫn dùng được cho `--config`); nhập file của tab khác báo "Sai cấu hình", không đổi gì;
   nhập chỉ đổi tab đang mở; `PROFILE_IO_EXCLUDED` (khóa riêng máy + hf_token/hf_space) không xuất và giữ của máy này.
 - Ô nhập (`_add_labeled_entry`, `_entry` Mục 6/7) dùng `_bind_buffered_entry` (10/12/2026, người dùng yêu cầu): đang gõ chỉ đổi biến đệm, biến thật (bot đọc) chỉ đổi khi rời ô / Enter / bấm chuột ra ngoài (`_on_global_click_commit_entry`). Ô tự làm riêng phải gọi hàm này.
+- ĐƠN VỊ PIP (11/12/2026, người dùng yêu cầu, đợt 1 = Mục 6/7/8 + Telegram `set be`): ô theo giá ở Mục 6/7/8 HIỆN và NHẬN số pip, biến thật / file lưu / bot vẫn là GIÁ (`_bind_buffered_entry(..., scale=)`, `_add_labeled_entry(..., pip_pk=, pip_label=)`, `_entry(..., pip_pk=)` Mục 6/7; chữ '=x giá' cạnh ô `_pip_hint`). Cỡ pip mỗi mã: ô `pip` trong `manual_mgr` (Vàng 0.1, BTC 1, Dầu 0.01), `_pip_size(pk)` (luồng nền đọc bản chụp `_pip_snap`), đổi ô -> `_pip_refresh_all`. Copy kèo dùng pip Vàng; Mục 8 dùng mã tab đang mở. `set be30` = 30 pip. Bảng Thông số Backtest và Mục 1-4 VẪN theo giá (đợt 2 chưa làm).
 - Luật mới cần replay được: `tools/live_replay.py --set <khóa>=<giá trị>` (chạy chính code live, không cần sửa tool).
 
 **Cây thông số hiện tại** (cha → con):
@@ -102,7 +103,7 @@ thêm nơi đóng lệnh mới thì truyền `reason` cho `_close_single_pos` v�
 - Sau mỗi thay đổi: `python -m py_compile mt5_scalping_bot.py` rồi chạy toàn bộ test.
 
 ## Cách chạy
-- Test: `python -m unittest discover -s tests` (hiện **755 test**, toàn bộ mock).
+- Test: `python -m unittest discover -s tests` (hiện **758 test**, toàn bộ mock).
 - Backtest (chỉ đọc dữ liệu MT5, mọi lệnh gửi bị chặn): `python tools/run_backtest.py --profile XAUUSD --symbol XAUUSDm --start 2026-11-03 --end 2026-11-07 --threads 6`
   (cờ: `--precision S1`, `--no-ai`, `--seed`, `--trend-filter on|off`, `--structure-conflict-mode neutral|analysis|scalp`; `--threads` tối đa = số lõi vật lý).
   Mặc định chế độ nến. Đừng tối ưu tham số theo số backtest.
