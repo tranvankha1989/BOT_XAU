@@ -249,15 +249,31 @@ class TestLevels(unittest.TestCase):
         self.assertEqual(shift_round_levels("BUY", [3646.5, 3646], 0.3), [3646.5, 3646])
         self.assertEqual(shift_round_levels("SELL", [3648.0], 0.3), [3647.7])
         self.assertEqual(shift_round_levels("BUY", [3648.0], 0.0), [3648.0])
+        # Ngẫu nhiên kiểu 0.123 / 0.212 (0.300 nhìn vẫn tròn, người dùng yêu cầu 11/12/2026)
+        from trading_modules.signal_parser import odd_offset
+        self.assertEqual(odd_offset(0.5, lambda: 0.0), 0.111)
+        seq = iter([(0.2 - 0.111) / 0.389, (0.212 - 0.111) / 0.389])   # 0.200 có số 0 -> chọn lại 0.212
+        self.assertEqual(odd_offset(0.5, lambda: next(seq)), 0.212)
+        self.assertEqual(odd_offset(0.05, lambda: 0.7), 0.05)
+        self.assertEqual(shift_round_levels("SELL", [3648.0, 3647.0], 0.5, rnd=lambda: (0.434 - 0.111) / 0.389), [3647.566, 3647.0])
+        for _ in range(200):
+            x = odd_offset(0.3, b.random.random)
+            self.assertTrue(0.111 <= x <= 0.3 and "0" not in f"{x:.3f}"[2:], x)
         self.assertEqual(b.KronosDesktopApp.SIGCOPY_DEFAULTS["round_offset"], "0.3")   # người dùng chọn 0.3
         tin = ("BUY gold Scalp lại nhịp nha ae.\n#Vàng #Gold #Xauusd\nEntry 3646 3648\nSL 3636\n"
                "TP 3660 - 3665\nNhớ quản lý vốn nha.")
         app = self.run_handle(tin, 3654.0, 3654.2, snap={"round_offset": 0.3})     # giá còn trên vùng -> 2 BUY LIMIT
         r = self.reqs(app)
-        self.assertEqual([(x["type"], x["price"]) for x in r], [(2, 3648.3), (2, 3646.0)])
+        # Entry 1 dời ngẫu nhiên 0.111..0.3, 3 chữ số lẻ không có số 0 (vd 3648.212); Entry 2 giữ 3646
+        self.assertEqual([x["type"] for x in r], [2, 2])
+        self.assertTrue(3648.111 <= r[0]["price"] <= 3648.3, r[0]["price"])
+        self.assertNotIn("0", f"{r[0]['price']:.3f}".split(".")[1])
+        self.assertEqual(r[1]["price"], 3646.0)
         self.assertEqual([x["sl"] for x in r], [3636.0, 3636.0])                     # SL không đổi
-        app = self.run_handle(SAMPLE, 3615.0, 3615.2, snap={"round_offset": 0.3})  # SELL 3621 3623 -> 3620.7 3623
-        self.assertEqual([x["price"] for x in self.reqs(app)], [3620.7, 3623.0])
+        app = self.run_handle(SAMPLE, 3615.0, 3615.2, snap={"round_offset": 0.3})  # SELL 3621 3623 -> 3620.7xx 3623
+        px = [x["price"] for x in self.reqs(app)]
+        self.assertTrue(3620.7 <= px[0] <= 3620.889, px)
+        self.assertEqual(px[1], 3623.0)
         self.assertIn("Entry 1 #", app._telegram_queue.put.call_args[0][0][0])
 
     def test_sell_gia_chua_toi_dat_2_lenh_cho(self):

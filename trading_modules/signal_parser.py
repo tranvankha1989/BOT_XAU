@@ -213,14 +213,29 @@ def entry_levels(side: str, lo: float, hi: float, n: int, step: float = 0.0) -> 
     return [first + (deep - first) * i / (n - 1) for i in range(n)]
 
 
-def shift_round_levels(side: str, levels: list, offset: float) -> list:
+def odd_offset(max_off: float, rnd) -> float:
+    """Khoảng dời ngẫu nhiên 3 chữ số lẻ KHÔNG có số 0 (vd 0.123, 0.212; người dùng yêu cầu 11/12/2026: 0.300 nhìn vẫn
+    tròn), trong khoảng 0.111..max_off. max_off < 0.111 -> dùng đúng max_off. rnd() trả số trong [0, 1)."""
+    lo = 0.111
+    if max_off < lo:
+        return max_off
+    for _ in range(50):
+        x = round(lo + (max_off - lo) * rnd(), 3)
+        if "0" not in f"{x:.3f}".split(".")[1]:
+            return x
+    return lo
+
+
+def shift_round_levels(side: str, levels: list, offset: float, rnd=None) -> list:
     """Dời mức Entry 1 SỐ CHẴN (giá tròn, vd 3648) ra số lẻ để khớp SỚM hơn (người dùng yêu cầu 11/12/2026: entry số chẵn
-    hay bị quét rồi quay đầu, lệnh chờ không khớp). BUY cộng offset (3648 -> 3648.3), SELL trừ (3648 -> 3647.7).
+    hay bị quét rồi quay đầu, lệnh chờ không khớp). BUY cộng (3648 -> 3648.212), SELL trừ (3648 -> 3647.788).
+    rnd có: khoảng dời ngẫu nhiên tối đa offset (odd_offset); không có: dời đúng offset.
     CHỈ Entry 1; Entry 2, 3... giữ theo bước giá cài đặt. Entry 1 đã lẻ (vd 3646.5) giữ nguyên. offset <= 0 = tắt."""
     out = list(levels)
     if not offset or offset <= 0 or not out:
         return out
     sgn = 1.0 if side == "BUY" else -1.0
     if abs(out[0] - round(out[0])) < 1e-6:
-        out[0] = out[0] + sgn * offset
+        off = odd_offset(offset, rnd) if rnd is not None else offset
+        out[0] = round(out[0] + sgn * off, 3)
     return out

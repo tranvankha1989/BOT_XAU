@@ -1,6 +1,6 @@
 {
-  "version": "1.4.3",
+  "version": "1.4.4",
   "name": "Trading AI PRO by Kha Tran Design",
   "release_date": "2026-12-11",
-  "description": "Phiên bản v1.4.3:\n- Copy kèo: Entry 1 rơi vào số chẵn (vd BUY 3648) thì đặt lệnh chờ ra số lẻ để khớp sớm hơn (BUY 3648.3, SELL 3647.7); Entry 2, 3... vẫn theo bước giá cài đặt. Ô mới ở Mục 7, mặc định 0.3, 0 = tắt.\n- Copy kèo: tin Telegram ghi 'Entry 1', 'Entry 2'... cạnh số lệnh để dễ phân biệt.\n- Copy kèo: hủy / khớp nhiều lệnh chờ cùng lúc chỉ báo 1 tin."
+  "description": "Phiên bản v1.4.4:\n- Lệnh tay: lệnh bot đang quản lý (lúc đầu chưa có SL/TP) mà bạn kéo SL hoặc TP thì bot VẪN quản lý tiếp theo mức mới (dời BE, trượt SL, chốt lời). Lệnh có SL/TP ngay từ đầu thì bot vẫn không đụng. Muốn bot thôi đụng 1 lệnh: gõ /giu <số lệnh> trên Telegram.\n- Copy kèo: Entry 1 số chẵn dời ra số lẻ ngẫu nhiên kiểu 3648.123, 3648.212 (không có số 0), từ 0.111 tới số trong ô Mục 7."
 }
