@@ -214,10 +214,13 @@ def entry_levels(side: str, lo: float, hi: float, n: int, step: float = 0.0) -> 
 
 
 def shift_round_levels(side: str, levels: list, offset: float) -> list:
-    """Dời mức Entry SỐ CHẴN (giá tròn, vd 3648) ra số lẻ để khớp SỚM hơn (người dùng yêu cầu 11/12/2026: entry số chẵn
+    """Dời mức Entry 1 SỐ CHẴN (giá tròn, vd 3648) ra số lẻ để khớp SỚM hơn (người dùng yêu cầu 11/12/2026: entry số chẵn
     hay bị quét rồi quay đầu, lệnh chờ không khớp). BUY cộng offset (3648 -> 3648.3), SELL trừ (3648 -> 3647.7).
-    Mức đã lẻ (vd 3646.5) giữ nguyên. offset <= 0 = tắt."""
-    if not offset or offset <= 0:
-        return list(levels)
+    CHỈ Entry 1; Entry 2, 3... giữ theo bước giá cài đặt. Entry 1 đã lẻ (vd 3646.5) giữ nguyên. offset <= 0 = tắt."""
+    out = list(levels)
+    if not offset or offset <= 0 or not out:
+        return out
     sgn = 1.0 if side == "BUY" else -1.0
-    return [(x + sgn * offset) if abs(x - round(x)) < 1e-6 else x for x in levels]
+    if abs(out[0] - round(out[0])) < 1e-6:
+        out[0] = out[0] + sgn * offset
+    return out

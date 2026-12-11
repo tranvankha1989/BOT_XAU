@@ -515,7 +515,7 @@ PARAM_HELP_GUIDE = {
     },
     "sigcopy_round_offset": {
         "title": "Dời Entry số chẵn ra số lẻ",
-        "what_is_it": "Admin hay ghi Entry số chẵn (vd 3648). Giá hay quét sát số chẵn rồi quay đầu nên lệnh chờ đúng 3648 không khớp. Ô này dời mức Entry số chẵn đi một chút để khớp SỚM hơn: BUY cộng thêm (3648 thành 3648.3), SELL trừ bớt (3648 thành 3647.7). Mức Entry đã lẻ (vd 3646.5) giữ nguyên. SL, TP không đổi.",
+        "what_is_it": "Admin hay ghi Entry số chẵn (vd 3648). Giá hay quét sát số chẵn rồi quay đầu nên lệnh chờ đúng 3648 không khớp. Ô này dời Entry 1 (lệnh đầu tiên) đi một chút để khớp SỚM hơn: BUY cộng thêm (3648 thành 3648.3), SELL trừ bớt (3648 thành 3647.7). Entry 2, 3... vẫn theo bước giá cài đặt. Entry 1 đã lẻ (vd 3646.5) giữ nguyên. SL, TP không đổi.",
         "how_to_set": "- 0.3 (Mặc định). 0 = tắt, đặt đúng mức admin ghi. Tối đa 5."
     },
     "sigcopy_pending_hours": {
@@ -13999,7 +13999,7 @@ class KronosDesktopApp:
         try:
             outs = [d for d in (deals or []) if int(getattr(d, "entry", 0) or 0) in (1, 3)]
             if not outs:
-                self._cm_notify(kind, f"Lệnh {who} {side} #{ticket} đã đóng\n- Chưa đọc được lịch sử MT5 để tính lãi/lỗ",
+                self._cm_notify(kind, f"Lệnh {who} {side} {self._sigcopy_tk(ticket)} đã đóng\n- Chưa đọc được lịch sử MT5 để tính lãi/lỗ",
                                 event="close")
                 return
             last = max(outs, key=lambda d: int(getattr(d, "time_msc", 0) or getattr(d, "time", 0) or 0))
@@ -14037,7 +14037,7 @@ class KronosDesktopApp:
                 self._cm_notify(kind, f"{sym or 'Lệnh tay'} {side} {vol:g} #{ticket}: {res} {pnl:+.2f}$ | "
                                       f"{open_p:.{dg}f} -> {close_p:.{dg}f} | {why}", event="close")
                 return
-            self._cm_notify(kind, f"Đóng lệnh {who} {side} #{ticket}{sym_s} ({vol:g} lot): {res} {pnl:+.2f}$\n"
+            self._cm_notify(kind, f"Đóng lệnh {who} {side} {self._sigcopy_tk(ticket)}{sym_s} ({vol:g} lot): {res} {pnl:+.2f}$\n"
                                   f"- Vào {open_p:.{dg}f} -> ra {close_p:.{dg}f}\n- Lý do: {why}", event="close")
         except Exception as e:
             self._write_file_log(f"[COPY/TAY] Lỗi báo đóng lệnh #{ticket}: {e}", is_error=True)
@@ -14648,7 +14648,7 @@ class KronosDesktopApp:
         _entry(sec7.content, "Lot mỗi lệnh:", sv["lot"], "sigcopy_lot", on_s)
         _combo(sec7.content, "Cách vào:", sv["entry_mode"], list(self.SIGCOPY_ENTRY_MODES), "sigcopy_entry_mode", on_s, 22)
         _entry(sec7.content, "Bước giá giữa các lệnh (0 = theo Entry admin):", sv["entry_step"], "sigcopy_entry_step", on_s)
-        _entry(sec7.content, "Dời Entry số chẵn ra số lẻ (giá, 0 = tắt):", sv["round_offset"], "sigcopy_round_offset", on_s)
+        _entry(sec7.content, "Dời Entry 1 số chẵn ra số lẻ (giá, 0 = tắt):", sv["round_offset"], "sigcopy_round_offset", on_s)
         _entry(sec7.content, "Thời gian chờ khớp (giờ, 0 = không hủy):", sv["pending_hours"], "sigcopy_pending_hours", on_s)
         _check(sec7.content, "Hủy lệnh chờ còn lại khi chạm TP1 / lệnh 1 dời BE", sv["cancel_on_tp1"],
                "sigcopy_cancel_on_tp1", on_s)
@@ -15100,7 +15100,7 @@ class KronosDesktopApp:
                 lot_note += (f"\n- Tin ghi {tin_n} lệnh, nhiều hơn {self.SIGCOPY_TIN_COUNT_MAX} nên bỏ qua, "
                              f"dùng ô Số lệnh mỗi kèo {n}")
         levels = entry_levels(side, lo, hi, n, float(snap.get("entry_step", 0.0) or 0.0))
-        # Entry số chẵn hay bị quét rồi quay đầu (11/12/2026): dời ra số lẻ để khớp sớm hơn (BUY +, SELL -)
+        # Entry số chẵn hay bị quét rồi quay đầu (11/12/2026): dời Entry 1 ra số lẻ để khớp sớm hơn (BUY +, SELL -)
         levels = shift_round_levels(side, levels, float(snap.get("round_offset", 0.0) or 0.0))
         point = float(getattr(info, "point", 0.01) or 0.01)
         dev_pts = max(25, int(math.ceil(max(float(tick.ask - tick.bid), 0.0) * 2.0 / point)))
@@ -15145,14 +15145,15 @@ class KronosDesktopApp:
             ticket = int(getattr(res, "order", 0) or 0)
             if ticket:
                 tp1_map[ticket] = tp1
+                self.__dict__.setdefault("_sigcopy_eno", {})[ticket] = i + 1
             tp_txt = f" SL {round(sl, digits):g}" + (f" TP {tp_r:g}" if tp_r > 0 else " không TP")
             if trailing:
                 tp_txt += " (trượt SL sau TP, không đặt TP trên sàn)" if tp_r > 0 else " (trượt SL bật)"
             if use_market:
                 fill = float(getattr(res, "price", 0.0) or 0.0) or px
-                done_txt.append(f"#{ticket} vào ngay {vol:g} lot giá {fill:.{digits}f}{tp_txt}")
+                done_txt.append(f"{self._sigcopy_tk(ticket)} vào ngay {vol:g} lot giá {fill:.{digits}f}{tp_txt}")
             else:
-                done_txt.append(f"#{ticket} lệnh chờ {side} LIMIT {vol:g} lot ở {lvl:.{digits}f}{tp_txt}")
+                done_txt.append(f"{self._sigcopy_tk(ticket)} lệnh chờ {side} LIMIT {vol:g} lot ở {lvl:.{digits}f}{tp_txt}")
         # Mỗi lệnh 1 dòng (người dùng yêu cầu 02/12/2026)
         self._sigcopy_event(f"{desc}{lot_note}\n" + "\n".join(f"- {x}" for x in done_txt))
 
@@ -15307,7 +15308,7 @@ class KronosDesktopApp:
                                              magic=p.magic, profit=float(getattr(p, "profit", 0.0) or 0.0))
                 ok, _m = self._close_single_pos(part, reason="CPHALF")
                 if ok:
-                    done.append(f"#{p.ticket} ({half:g} lot)")
+                    done.append(f"{self._sigcopy_tk(p.ticket)} ({half:g} lot)")
                     pnl += part.profit * half / float(p.volume)
                 else:
                     skip.append(f"#{p.ticket} MT5 từ chối")
@@ -15352,12 +15353,12 @@ class KronosDesktopApp:
             st["done"].add(p.ticket)
             st["moved"].add(p.ticket)
             watch.discard(p.ticket)
-            self._sigcopy_event(f"Dời BE lệnh copy {side} #{p.ticket}\n- SL về Entry+{be_plus:g}")
+            self._sigcopy_event(f"Dời BE lệnh copy {side} {self._sigcopy_tk(p.ticket)}\n- SL về Entry+{be_plus:g}")
             return True
         if res == "tp":
             self.__dict__.setdefault("_sigcopy_be_tp", set()).add(p.ticket)
             watch.discard(p.ticket)
-            self._sigcopy_event(f"Dời BE lệnh copy {side} #{p.ticket}\n- Đang lỗ: TP về Entry+{be_plus:g} (giá về hòa vốn là thoát)")
+            self._sigcopy_event(f"Dời BE lệnh copy {side} {self._sigcopy_tk(p.ticket)}\n- Đang lỗ: TP về Entry+{be_plus:g} (giá về hòa vốn là thoát)")
             return True
         return False
 
@@ -15391,21 +15392,21 @@ class KronosDesktopApp:
         for p in mine:
             be_keys.add(self._sigcopy_key(p))
             if self._is_pos_at_be(p, eps):
-                skip.append(f"#{p.ticket} SL đã ở Entry")
+                skip.append(f"{self._sigcopy_tk(p.ticket)} SL đã ở Entry")
                 continue
             res = self._sigcopy_be_try(p, be_plus, min_d, digits)
             if res == "sl":
                 st["done"].add(p.ticket)
                 st["moved"].add(p.ticket)
                 watch.discard(p.ticket)
-                sl_n.append(f"#{p.ticket}")
+                sl_n.append(f"{self._sigcopy_tk(p.ticket)}")
             elif res == "tp":
                 tp_set.add(p.ticket)
                 watch.discard(p.ticket)
-                tp_n.append(f"#{p.ticket}")
+                tp_n.append(f"{self._sigcopy_tk(p.ticket)}")
             else:
                 watch.add(p.ticket)
-                wait_n.append(f"#{p.ticket}" + (" (MT5 từ chối, thử lại)" if res == "fail" else ""))
+                wait_n.append(f"{self._sigcopy_tk(p.ticket)}" + (" (MT5 từ chối, thử lại)" if res == "fail" else ""))
         self.log(f"[Copy kèo {symbol}] Dời BE ({why}): SL về Entry+{be_plus:g}: {len(sl_n)} lệnh, "
                  f"chờ giá về Entry+{be_plus:g} thoát: {len(tp_n)} lệnh, đang chờ: {len(wait_n)} lệnh")
         parts = [f"Dời BE ({why}):"]
@@ -15478,6 +15479,15 @@ class KronosDesktopApp:
         except Exception:
             return {}
 
+    def _sigcopy_tk(self, ticket) -> str:
+        """'Entry N #ticket' cho lệnh copy bot đặt (người dùng yêu cầu 11/12/2026: phân biệt Entry 1, 2...); lệnh không rõ
+        (lệnh tay, đặt trước khi mở app) -> '#ticket'. Nhớ trong bộ nhớ, tắt app là mất nhãn."""
+        try:
+            n = self.__dict__.get("_sigcopy_eno", {}).get(int(ticket))
+        except Exception:
+            n = None
+        return f"Entry {n} #{ticket}" if n else f"#{ticket}"
+
     def _sigcopy_gone_flush(self):
         """Báo 1 tin cho mọi lệnh chờ copy kèo vừa biến mất (đã hủy / đã khớp / không còn trên MT5). 1 lệnh: tin như cũ."""
         buf = self.__dict__.get("_sigcopy_gone_buf") or []
@@ -15487,26 +15497,26 @@ class KronosDesktopApp:
         if len(items) == 1:
             kind, t, info, why = items[0]
             if kind == "rm":
-                self._sigcopy_event(f"Đã hủy lệnh chờ #{t} ({info})\n- Lý do: {why}.")
+                self._sigcopy_event(f"Đã hủy lệnh chờ {self._sigcopy_tk(t)} ({info})\n- Lý do: {why}.")
             elif kind == "fill":
-                self._sigcopy_event(f"Lệnh chờ #{t} ({info}) ĐÃ KHỚP.")
+                self._sigcopy_event(f"Lệnh chờ {self._sigcopy_tk(t)} ({info}) ĐÃ KHỚP.")
             else:
-                self._sigcopy_event(f"Lệnh chờ #{t} ({info}) không còn trên MT5 (đã khớp rồi đóng, hoặc bị hủy ngoài bot).")
+                self._sigcopy_event(f"Lệnh chờ {self._sigcopy_tk(t)} ({info}) không còn trên MT5 (đã khớp rồi đóng, hoặc bị hủy ngoài bot).")
             return
         parts = []
         rm = [x for x in items if x[0] == "rm"]
         if rm:
             whys = {x[3] for x in rm}
             head = f"Đã hủy {len(rm)} lệnh chờ" + (f" (lý do: {rm[0][3]})" if len(whys) == 1 else "") + ":"
-            parts.append(head + "".join(f"\n- #{t} ({info})" + ("" if len(whys) == 1 else f": {why}")
+            parts.append(head + "".join(f"\n- {self._sigcopy_tk(t)} ({info})" + ("" if len(whys) == 1 else f": {why}")
                                         for _k, t, info, why in rm))
         fill = [x for x in items if x[0] == "fill"]
         if fill:
-            parts.append(f"{len(fill)} lệnh chờ ĐÃ KHỚP:" + "".join(f"\n- #{t} ({info})" for _k, t, info, _w in fill))
+            parts.append(f"{len(fill)} lệnh chờ ĐÃ KHỚP:" + "".join(f"\n- {self._sigcopy_tk(t)} ({info})" for _k, t, info, _w in fill))
         lost = [x for x in items if x[0] == "lost"]
         if lost:
             parts.append(f"{len(lost)} lệnh chờ không còn trên MT5 (đã khớp rồi đóng, hoặc bị hủy ngoài bot):"
-                         + "".join(f"\n- #{t} ({info})" for _k, t, info, _w in lost))
+                         + "".join(f"\n- {self._sigcopy_tk(t)} ({info})" for _k, t, info, _w in lost))
         self._sigcopy_event("\n".join(parts))
 
     def _sigcopy_pending_step(self, cfg: dict, act: bool):
@@ -15684,7 +15694,7 @@ class KronosDesktopApp:
                 new_tp = 0.0 if tp_rm else cur_tp
                 mk = f"sau TP {anchor:g}" if anchor > 0 else "từ Entry"
                 status = f"Trượt SL {mk} bước {k_step}: SL về {cand:.{digits}f}"
-                log_m = (f"[Copy kèo {symbol}] Trượt SL lệnh copy {side} #{p.ticket} {mk} bước {k_step} "
+                log_m = (f"[Copy kèo {symbol}] Trượt SL lệnh copy {side} {self._sigcopy_tk(p.ticket)} {mk} bước {k_step} "
                          f"(mỗi bước {trail:g} giá) -> SL {cand:.{digits}f}")
                 if is_ui_thread:
                     self._dispatch_pos_action_async(("SIGCOPY_TRAIL", p.ticket), self._modify_position_sltp, p, cand, new_tp,
@@ -15693,7 +15703,7 @@ class KronosDesktopApp:
                     self.log(log_m)
             elif tp_rm:
                 status = f"Trượt SL bật: bỏ TP {cur_tp:g} trên sàn, giữ làm mốc trượt"
-                log_m = (f"[Copy kèo {symbol}] Bỏ TP {cur_tp:g} trên sàn của lệnh copy {side} #{p.ticket} "
+                log_m = (f"[Copy kèo {symbol}] Bỏ TP {cur_tp:g} trên sàn của lệnh copy {side} {self._sigcopy_tk(p.ticket)} "
                          f"(trượt SL bật: giá quá TP này mới kéo SL)")
                 if is_ui_thread:
                     self._dispatch_pos_action_async(("SIGCOPY_TPRM", p.ticket), self._modify_position_sltp, p, sl, 0.0,
@@ -15739,7 +15749,7 @@ class KronosDesktopApp:
                     if (is_buy and target >= p.price_current - min_stop_d) or ((not is_buy) and target <= p.price_current + min_stop_d):
                         status = "Đủ điều kiện, chờ giá cách mức BE+ đủ xa"
                     else:
-                        log_m = (f"[Copy kèo {symbol}] Dời SL lệnh copy {side} #{p.ticket} về Entry+{be_plus:g} "
+                        log_m = (f"[Copy kèo {symbol}] Dời SL lệnh copy {side} {self._sigcopy_tk(p.ticket)} về Entry+{be_plus:g} "
                                  f"({target:.{digits}f}) ({'giá chạm TP1' if be_mode == 'tp1' else (f'lãi {be_price:g} giá' if be_mode == 'price' else 'lãi 1R')})")
                         st["moved"].add(p.ticket)
                         status = f"Đang dời SL về {target:.{digits}f}"

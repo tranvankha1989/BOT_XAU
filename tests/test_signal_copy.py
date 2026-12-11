@@ -134,7 +134,7 @@ class TestHandle(unittest.TestCase):
         # Tin báo: dòng đầu là kèo, mỗi lệnh 1 dòng '- #...' (02/12/2026)
         lines = app._telegram_queue.put.call_args[0][0][0].split("\n")
         self.assertTrue(lines[0].startswith("SELL "))
-        self.assertEqual([ln[:7] for ln in lines[1:]], ["- #1001", "- #1002"])
+        self.assertEqual([ln[:16] for ln in lines[1:]], ["- Entry 1 #1001 ", "- Entry 2 #1002 "])  # nhãn Entry N (11/12/2026)
 
     def test_lot_theo_tin(self):
         app = self.run_handle(SAMPLE + "\nlot 0.05", 3622.0, 3622.2)
@@ -243,9 +243,10 @@ class TestLevels(unittest.TestCase):
         self.assertEqual(entry_levels("BUY", 3564, 3566, 1), [3566])
 
     def test_doi_entry_so_chan(self):
-        # 11/12/2026: Entry số chẵn dời ra số lẻ để khớp sớm hơn (BUY +, SELL -), mức đã lẻ giữ nguyên
+        # 11/12/2026: chỉ Entry 1 số chẵn dời ra số lẻ để khớp sớm hơn (BUY +, SELL -); Entry sau theo bước giá
         from trading_modules.signal_parser import shift_round_levels
-        self.assertEqual(shift_round_levels("BUY", [3648, 3646.5], 0.3), [3648.3, 3646.5])
+        self.assertEqual(shift_round_levels("BUY", [3648, 3647, 3646], 0.3), [3648.3, 3647, 3646])
+        self.assertEqual(shift_round_levels("BUY", [3646.5, 3646], 0.3), [3646.5, 3646])
         self.assertEqual(shift_round_levels("SELL", [3648.0], 0.3), [3647.7])
         self.assertEqual(shift_round_levels("BUY", [3648.0], 0.0), [3648.0])
         self.assertEqual(b.KronosDesktopApp.SIGCOPY_DEFAULTS["round_offset"], "0.3")   # người dùng chọn 0.3
@@ -253,10 +254,11 @@ class TestLevels(unittest.TestCase):
                "TP 3660 - 3665\nNhớ quản lý vốn nha.")
         app = self.run_handle(tin, 3654.0, 3654.2, snap={"round_offset": 0.3})     # giá còn trên vùng -> 2 BUY LIMIT
         r = self.reqs(app)
-        self.assertEqual([(x["type"], x["price"]) for x in r], [(2, 3648.3), (2, 3646.3)])
+        self.assertEqual([(x["type"], x["price"]) for x in r], [(2, 3648.3), (2, 3646.0)])
         self.assertEqual([x["sl"] for x in r], [3636.0, 3636.0])                     # SL không đổi
-        app = self.run_handle(SAMPLE, 3615.0, 3615.2, snap={"round_offset": 0.3})  # SELL 3621 3623 -> 3620.7 3622.7
-        self.assertEqual([x["price"] for x in self.reqs(app)], [3620.7, 3622.7])
+        app = self.run_handle(SAMPLE, 3615.0, 3615.2, snap={"round_offset": 0.3})  # SELL 3621 3623 -> 3620.7 3623
+        self.assertEqual([x["price"] for x in self.reqs(app)], [3620.7, 3623.0])
+        self.assertIn("Entry 1 #", app._telegram_queue.put.call_args[0][0][0])
 
     def test_sell_gia_chua_toi_dat_2_lenh_cho(self):
         app = self.run_handle(SAMPLE, 3615.0, 3615.2)                   # Entry 3621 3623, giá còn dưới vùng
@@ -396,6 +398,8 @@ class TestPendingStep(unittest.TestCase):
         self.assertTrue(txt.startswith("Đã hủy 3 lệnh chờ (lý do: bạn bấm Đóng hết):"))
         self.assertIn("1 lệnh chờ không còn trên MT5", txt)
         self.assertIn("- #4 (BUY LIMIT 3646)", txt)
+        app._sigcopy_eno = {4: 2}
+        self.assertEqual(app._sigcopy_tk(4), "Entry 2 #4")
 
 
 class TestRoute(unittest.TestCase):
