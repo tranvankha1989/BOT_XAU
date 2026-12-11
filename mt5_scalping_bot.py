@@ -15478,6 +15478,37 @@ class KronosDesktopApp:
         except Exception:
             return {}
 
+    def _sigcopy_gone_flush(self):
+        """Báo 1 tin cho mọi lệnh chờ copy kèo vừa biến mất (đã hủy / đã khớp / không còn trên MT5). 1 lệnh: tin như cũ."""
+        buf = self.__dict__.get("_sigcopy_gone_buf") or []
+        items, buf[:] = list(buf), []
+        if not items:
+            return
+        if len(items) == 1:
+            kind, t, info, why = items[0]
+            if kind == "rm":
+                self._sigcopy_event(f"Đã hủy lệnh chờ #{t} ({info})\n- Lý do: {why}.")
+            elif kind == "fill":
+                self._sigcopy_event(f"Lệnh chờ #{t} ({info}) ĐÃ KHỚP.")
+            else:
+                self._sigcopy_event(f"Lệnh chờ #{t} ({info}) không còn trên MT5 (đã khớp rồi đóng, hoặc bị hủy ngoài bot).")
+            return
+        parts = []
+        rm = [x for x in items if x[0] == "rm"]
+        if rm:
+            whys = {x[3] for x in rm}
+            head = f"Đã hủy {len(rm)} lệnh chờ" + (f" (lý do: {rm[0][3]})" if len(whys) == 1 else "") + ":"
+            parts.append(head + "".join(f"\n- #{t} ({info})" + ("" if len(whys) == 1 else f": {why}")
+                                        for _k, t, info, why in rm))
+        fill = [x for x in items if x[0] == "fill"]
+        if fill:
+            parts.append(f"{len(fill)} lệnh chờ ĐÃ KHỚP:" + "".join(f"\n- #{t} ({info})" for _k, t, info, _w in fill))
+        lost = [x for x in items if x[0] == "lost"]
+        if lost:
+            parts.append(f"{len(lost)} lệnh chờ không còn trên MT5 (đã khớp rồi đóng, hoặc bị hủy ngoài bot):"
+                         + "".join(f"\n- #{t} ({info})" for _k, t, info, _w in lost))
+        self._sigcopy_event("\n".join(parts))
+
     def _sigcopy_pending_step(self, cfg: dict, act: bool):
         """Lệnh chờ copy kèo đang treo (luồng giao diện, mỗi giây): báo khi khớp / bị hủy; act=True thì tự hủy khi
         quá 'Thời gian chờ' (giờ, theo giờ server MT5) hoặc giá chạy tới TP1 trước khi khớp. Trả dòng bảng; None nếu đọc MT5 lỗi.
@@ -15495,6 +15526,9 @@ class KronosDesktopApp:
         known = self.__dict__.setdefault("_sigcopy_pend_known", {})
         rm_why = self.__dict__.setdefault("_sigcopy_rm_why", {})
         gone = [t for t in known if t not in mine]
+        # Gộp tin (người dùng yêu cầu 11/12/2026: hủy nhiều lệnh chờ báo 1 tin thôi): gom lệnh chờ biến mất,
+        # đủ 2 giây không có lệnh mới biến mất thì báo 1 tin
+        buf = self.__dict__.setdefault("_sigcopy_gone_buf", [])
         if gone:
             pos = self._positions_get_checked(symbol=symbol)
             if pos is not None:
@@ -15502,12 +15536,10 @@ class KronosDesktopApp:
                 for t in gone:
                     info = known.pop(t)
                     why = rm_why.pop(t, None)
-                    if why:
-                        self._sigcopy_event(f"Đã hủy lệnh chờ #{t} ({info})\n- Lý do: {why}.")
-                    elif t in pos_t:
-                        self._sigcopy_event(f"Lệnh chờ #{t} ({info}) ĐÃ KHỚP.")
-                    else:
-                        self._sigcopy_event(f"Lệnh chờ #{t} ({info}) không còn trên MT5 (đã khớp rồi đóng, hoặc bị hủy ngoài bot).")
+                    buf.append(("rm", t, info, why) if why else (("fill" if t in pos_t else "lost"), t, info, None))
+                self.__dict__["_sigcopy_gone_ts"] = time.monotonic()
+        if buf and time.monotonic() - self.__dict__.get("_sigcopy_gone_ts", 0.0) >= 2.0:
+            self._sigcopy_gone_flush()
         hours = float(cfg.get("pending_hours", 2.0) or 0.0)
         is_ui_thread = (threading.current_thread() is threading.main_thread())
         # Kèo đã có lệnh khớp mà giá chạm TP1, hoặc lệnh của kèo đã dời BE -> hủy lệnh chờ còn lại (ô cancel_on_tp1, 01/12/2026)

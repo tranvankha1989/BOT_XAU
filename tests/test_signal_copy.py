@@ -374,7 +374,28 @@ class TestPendingStep(unittest.TestCase):
         with mock.patch.multiple(b.mt5, create=True, orders_get=mock.Mock(return_value=[]),
                                  symbol_info_tick=mock.Mock(return_value=tick), ORDER_TYPE_BUY_LIMIT=2):
             app._sigcopy_pending_step(dict(app._sigcopy_snap), act=True)
+            app._telegram_queue.put.assert_not_called()                  # gom 2 giây rồi mới báo (11/12/2026)
+            app.__dict__["_sigcopy_gone_ts"] -= 3.0
+            app._sigcopy_pending_step(dict(app._sigcopy_snap), act=True)
         self.assertIn("ĐÃ KHỚP", app._telegram_queue.put.call_args[0][0][0])
+
+    def test_huy_nhieu_lenh_cho_bao_1_tin(self):
+        # Người dùng yêu cầu 11/12/2026: hủy nhiều lệnh chờ chỉ báo 1 tin
+        app = make_app()
+        app.__dict__["_sigcopy_pend_known"] = {1: "BUY LIMIT 3639", 2: "BUY LIMIT 3638.35", 3: "BUY LIMIT 3637.7", 4: "BUY LIMIT 3646"}
+        app.__dict__["_sigcopy_rm_why"] = {1: "bạn bấm Đóng hết", 2: "bạn bấm Đóng hết", 3: "bạn bấm Đóng hết"}
+        app._positions_get_checked = mock.Mock(return_value=[])
+        tick = types.SimpleNamespace(bid=3623.0, ask=3623.2, time=5)
+        with mock.patch.multiple(b.mt5, create=True, orders_get=mock.Mock(return_value=[]),
+                                 symbol_info_tick=mock.Mock(return_value=tick), ORDER_TYPE_BUY_LIMIT=2):
+            app._sigcopy_pending_step(dict(app._sigcopy_snap), act=True)
+            app.__dict__["_sigcopy_gone_ts"] -= 3.0
+            app._sigcopy_pending_step(dict(app._sigcopy_snap), act=True)
+        app._telegram_queue.put.assert_called_once()
+        txt = app._telegram_queue.put.call_args[0][0][0]
+        self.assertTrue(txt.startswith("Đã hủy 3 lệnh chờ (lý do: bạn bấm Đóng hết):"))
+        self.assertIn("1 lệnh chờ không còn trên MT5", txt)
+        self.assertIn("- #4 (BUY LIMIT 3646)", txt)
 
 
 class TestRoute(unittest.TestCase):
