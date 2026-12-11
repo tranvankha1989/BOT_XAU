@@ -223,9 +223,9 @@ PARAM_HELP_GUIDE = {
         "how_to_set": "- Mặc định: Nến M5.\n- Đánh nhanh: Nến M1 (vào lệnh nhiều hơn, dễ bị quét hơn)."
     },
     "ssb_dist": {
-        "title": "Mục 8: Khoảng cách Entry (Giá)",
-        "what_is_it": "Đặt theo nến: số giá ĐỆM thêm trên đỉnh / dưới đáy nến (0 = đúng đỉnh/đáy). Đặt theo Giá hiện tại: số giá tính từ giá lúc nến đóng (phải > 0).",
-        "how_to_set": "- Mặc định 0.\n- Thêm đệm nhỏ (vd 0.2 với vàng) để giảm khớp do râu nến chạm đúng đỉnh/đáy."
+        "title": "Mục 8: Khoảng cách Entry (pip)",
+        "what_is_it": "Đặt theo nến: số pip ĐỆM thêm trên đỉnh / dưới đáy nến (0 = đúng đỉnh/đáy). Đặt theo Giá hiện tại: số pip tính từ giá lúc nến đóng (phải > 0). Cỡ pip lấy ô '1 pip = ? giá' Mục 6 của mã tab đang mở.",
+        "how_to_set": "- Mặc định 0.\n- Thêm đệm nhỏ (vd 2 pip = 0.2 giá vàng) để giảm khớp do râu nến chạm đúng đỉnh/đáy.\n- Bảng Thông số Backtest vẫn ghi theo GIÁ."
     },
     "ssb_lot": {
         "title": "Mục 8: Lot mỗi lệnh",
@@ -243,14 +243,14 @@ PARAM_HELP_GUIDE = {
         "how_to_set": "- 0 = Tắt (Mặc định)."
     },
     "ssb_be_price": {
-        "title": "Mục 8: Dời BE khi lãi (Giá)",
-        "what_is_it": "Lãi đạt số GIÁ này (tính từ giá khớp) thì SL dời về Entry + BE+, đúng 1 lần.",
-        "how_to_set": "- 0 = Tắt.\n- Vàng mặc định 3."
+        "title": "Mục 8: Dời BE khi lãi (pip)",
+        "what_is_it": "Lãi đạt số PIP này (tính từ giá khớp) thì SL dời về Entry + BE+, đúng 1 lần.",
+        "how_to_set": "- 0 = Tắt.\n- Vàng mặc định 30 pip (= 3 giá).\n- Bảng Thông số Backtest vẫn ghi theo GIÁ."
     },
     "ssb_be_plus": {
-        "title": "Mục 8: Giá BE+ (Giá)",
-        "what_is_it": "Khi dời BE, SL đặt ở Entry cộng thêm số giá này (BUY) / trừ đi (SELL) để có lãi nhỏ bù phí.",
-        "how_to_set": "- Vàng mặc định 0.2."
+        "title": "Mục 8: BE+ (pip)",
+        "what_is_it": "Khi dời BE, SL đặt ở Entry cộng thêm số pip này (BUY) / trừ đi (SELL) để có lãi nhỏ bù phí.",
+        "how_to_set": "- Vàng mặc định 2 pip (= 0.2 giá).\n- Bảng Thông số Backtest vẫn ghi theo GIÁ."
     },
     "ssb_trail_usd": {
         "title": "Mục 8: Trượt SL mỗi bậc lãi (USD)",
@@ -410,9 +410,9 @@ PARAM_HELP_GUIDE = {
         "how_to_set": "- 1.0 (Mặc định): lãi bằng đúng phần rủi ro thì dời (VD SL cách 3 giá, lãi 3 giá thì dời).\n- Muốn dời sớm hơn: 0.8. Phải lớn hơn 0."
     },
     "manual_be_trigger_price": {
-        "title": "Dời BE lệnh tay khi lãi (Giá)",
-        "what_is_it": "Lệnh tay lãi được bao nhiêu GIÁ (tính từ Entry) thì bot dời SL về Entry + BE+. VD 3: BUY vào 2650, giá lên 2653 thì dời SL. Lệnh chưa có SL: cần ô 'SL tự đặt' > 0 (bot đặt SL trước rồi mới dời BE). Đặt được qua Telegram: 'set be3'.",
-        "how_to_set": "- Vàng 3, BTC 100, Dầu 0.1 (Mặc định). Phải lớn hơn 0.\n- Telegram (chủ bot): 'set sl10' = SL tự đặt 10 USD, 'set be3' = dời BE khi lãi 3 giá, 'set tp5' = chốt lời 5 USD; gộp được 'set sl10 be3 tp5'; 'set on' / 'set off' = bật/tắt; mặc định là Vàng, BTC / Dầu thêm chữ btc / dau (vd 'set btc sl10', 'set dau on be0.5'); gõ 'set' để xem cả 3 mã."
+        "title": "Dời BE lệnh tay khi lãi (pip)",
+        "what_is_it": "Lệnh tay lãi được bao nhiêu PIP (tính từ Entry) thì bot dời SL về Entry + BE+. Vàng 1 giá = 10 pip (theo ô '1 pip = ? giá'). VD 30 pip: BUY vào 2650, giá lên 2653 thì dời SL. Chữ nhỏ cạnh ô cho biết bằng bao nhiêu giá. Lệnh chưa có SL: cần ô 'SL tự đặt' > 0 (bot đặt SL trước rồi mới dời BE). Đặt được qua Telegram: 'set be30'.",
+        "how_to_set": "- Vàng 30 pip, BTC 100 pip, Dầu 10 pip (Mặc định). Phải lớn hơn 0.\n- Telegram (chủ bot): 'set sl10' = SL tự đặt 10 USD, 'set be30' = dời BE khi lãi 30 pip, 'set tp5' = chốt lời 5 USD; gộp được 'set sl10 be30 tp5'; 'set on' / 'set off' = bật/tắt; mặc định là Vàng, BTC / Dầu thêm chữ btc / dau (vd 'set btc sl10', 'set dau on be10'); gõ 'set' để xem cả 3 mã."
     },
     "manual_trail_usd": {
         "title": "Trượt SL lệnh tay theo lãi (USD)",
@@ -441,7 +441,7 @@ PARAM_HELP_GUIDE = {
     },
     "manual_own_only": {
         "title": "Chỉ quản lý lệnh chưa có SL/TP",
-        "what_is_it": "BẬT: lệnh tay nào lúc bot thấy lần đầu đã có SL hoặc TP (bạn tự đặt) thì bot để yên hoàn toàn: không dời BE, không trượt SL, không chốt lời, không gánh. Bot chỉ quản lý lệnh vào chưa có cả SL lẫn TP. Lệnh bot đang quản lý (lúc đầu chưa có SL/TP) mà bạn kéo SL hoặc TP trên MT5 thì bot VẪN quản lý theo mức mới bạn kéo; muốn bot thôi đụng lệnh đó thì gõ /giu <số lệnh> trên Telegram. SL do bot tự đặt / tự dời không tính là bạn sửa (bot nhớ trong file, tắt mở app vẫn đúng).\n- Lưu ý: lệnh đang mở từ trước bản cập nhật mà đã có SL (kể cả SL bot đặt trước đó) thì bot coi là lệnh có SL và để yên.\n- TẮT: bot quản lý mọi lệnh tay như cũ.",
+        "what_is_it": "BẬT: lệnh tay nào lúc bot thấy lần đầu đã có SL hoặc TP (bạn tự đặt) thì bot để yên hoàn toàn: không dời BE, không trượt SL, không chốt lời, không gánh. Bot chỉ quản lý lệnh vào chưa có cả SL lẫn TP. Lệnh bot đang quản lý (lúc đầu chưa có SL/TP) mà bạn kéo SL hoặc TP trên MT5 thì bot VẪN quản lý theo mức mới bạn kéo; muốn bot thôi đụng lệnh đó thì gõ /giu <số lệnh> trên Telegram. Lệnh có SL/TP từ đầu mà muốn bot quản lý: gõ /quanly <số lệnh>. SL do bot tự đặt / tự dời không tính là bạn sửa (bot nhớ trong file, tắt mở app vẫn đúng).\n- Lưu ý: lệnh đang mở từ trước bản cập nhật mà đã có SL (kể cả SL bot đặt trước đó) thì bot coi là lệnh có SL và để yên.\n- TẮT: bot quản lý mọi lệnh tay như cũ.",
         "how_to_set": "- BẬT (Mặc định).\n- Telegram: 'set rieng on' / 'set rieng off' (Vàng), 'set btc rieng on', 'set dau rieng on'."
     },
     "manual_cover": {
@@ -449,10 +449,15 @@ PARAM_HELP_GUIDE = {
         "what_is_it": "Khi đang có lệnh tay lãi mà bạn vào thêm lệnh cùng chiều, bot kéo SL của lệnh đang lãi nhiều nhất lên chỗ khóa được số lãi bằng số USD các lệnh vào sau sẽ lỗ nếu chạm SL của chúng (cộng thêm BE+). Giá quay đầu thì lệnh lãi bù đúng lệnh lỗ, cả nhóm hòa vốn.\n- Mỗi lệnh vẫn tự dời BE / trượt SL / chốt lời như cũ; lệnh lãi lấy mức SL cao hơn giữa trượt SL và gánh. SL lệnh vào sau giữ nguyên.\n- Lãi chưa đủ để gánh thì bot chờ, không kéo nửa chừng.\n- Lệnh vào sau phải có SL (hoặc ô SL tự đặt > 0). Chỉ tính lệnh cùng chiều; lệnh GIỮ (/giu) không tính. Chỉ ghi nhật ký, không báo Telegram.",
         "how_to_set": "- TẮT (Mặc định).\n- Telegram: 'set gop on' / 'set gop off' (Vàng), 'set btc gop on', 'set dau gop on'."
     },
+    "manual_pip": {
+        "title": "1 pip = ? giá",
+        "what_is_it": "Cỡ 1 pip của mã này tính theo giá. Các ô Mục 6, Mục 7 (Copy kèo dùng cỡ pip của Vàng) và Mục 8 gõ theo PIP, bot đổi ra giá theo ô này. Chữ nhỏ '=... giá' cạnh mỗi ô là giá trị bot dùng thật.\n- Đổi ô này thì số pip trên các ô hiện lại theo cỡ mới, mức giá bot dùng KHÔNG đổi.",
+        "how_to_set": "- Vàng 0.1 (1 giá = 10 pip), BTC 1, Dầu 0.01 (Mặc định).\n- Sàn tính pip khác thì sửa theo sàn."
+    },
     "manual_be_plus": {
-        "title": "Giá BE+ cho lệnh tay (Giá)",
-        "what_is_it": "Khoảng giá cộng thêm vào Entry khi dời SL lệnh tay (BUY: Entry + giá này, SELL: Entry - giá này) để lệnh chạm SL vẫn có lãi nhỏ bù phí. Riêng cho lệnh tay, không dùng chung ô 'Giá lãi nhỏ cộng vào Entry khi BE+' của bot.",
-        "how_to_set": "- Vàng: 0.2 (Mặc định). BTC: 5 (Mặc định). Dầu: 0.02 (Mặc định).\n- Mỗi mã đặt riêng vì 1 giá vàng khác hẳn 1 giá BTC.\n- 0 = dời SL về đúng Entry. Không được âm."
+        "title": "BE+ cho lệnh tay (pip)",
+        "what_is_it": "Số pip cộng thêm vào Entry khi dời SL lệnh tay (BUY: Entry + số này, SELL: Entry - số này) để lệnh chạm SL vẫn có lãi nhỏ bù phí. Riêng cho lệnh tay, không dùng chung ô 'Giá lãi nhỏ cộng vào Entry khi BE+' của bot.",
+        "how_to_set": "- Vàng 2 pip (= 0.2 giá), BTC 5 pip, Dầu 2 pip (Mặc định).\n- 0 = dời SL về đúng Entry. Không được âm."
     },
     "manual_auto_sl": {
         "title": "SL tự đặt cho lệnh tay chưa có SL (USD)",
@@ -500,9 +505,9 @@ PARAM_HELP_GUIDE = {
         "how_to_set": "- 'Theo tin' (Mặc định)."
     },
     "sigcopy_max_dev": {
-        "title": "Giá lệch tối đa so với vùng vào",
-        "what_is_it": "CHỈ dùng khi Cách vào = 'Vào ngay giá hiện tại' (cách vào lệnh chờ Limit thì ô này bị khóa, không có tác dụng: lệnh chờ khớp đúng giá đặt). Lúc nhận tin, giá hiện tại nằm trong vùng Entry hoặc cách vùng không quá số giá này thì bot vào ngay giá thị trường; xa hơn thì bỏ kèo (báo lý do).\n- Vàng: 1.0 = 1 USD giá (100 pip kiểu 0.01).",
-        "how_to_set": "- 2.0 (Mặc định cho Vàng)."
+        "title": "Lệch tối đa so với vùng vào (pip)",
+        "what_is_it": "CHỈ dùng khi Cách vào = 'Vào ngay giá hiện tại' (cách vào lệnh chờ Limit thì ô này bị khóa, không có tác dụng: lệnh chờ khớp đúng giá đặt). Lúc nhận tin, giá hiện tại nằm trong vùng Entry hoặc cách vùng không quá số pip này thì bot vào ngay giá thị trường; xa hơn thì bỏ kèo (báo lý do).",
+        "how_to_set": "- 20 pip = 2 giá vàng (Mặc định)."
     },
     "sigcopy_entry_mode": {
         "title": "Cách vào lệnh copy",
@@ -510,14 +515,14 @@ PARAM_HELP_GUIDE = {
         "how_to_set": "- 'Từng mức Entry (lệnh chờ)' (Mặc định). Ví dụ 'Sell Entry 3626 3628' + 2 lệnh: lệnh 1 chờ 3626, lệnh 2 chờ 3628.\n- Hủy mọi lệnh chờ từ xa: gõ /copy_cancel trên Telegram."
     },
     "sigcopy_entry_step": {
-        "title": "Bước giá giữa các lệnh copy",
-        "what_is_it": "Khoảng cách giá giữa các mức vào của 1 kèo.\n- 0 = theo Entry admin: chia đều trong vùng Entry của tin (2 lệnh: đúng 2 mức admin ghi).\n- Lớn hơn 0: lệnh 1 ở mức Entry đầu, lệnh 2 cách thêm số giá này về phía SL, lệnh 3 cách 2 lần... (có thể ra ngoài vùng của admin). Mức nào quá sát SL thì bỏ các lệnh còn lại.",
-        "how_to_set": "- 0 (Mặc định). Ví dụ SELL Entry 3626, 3 lệnh, bước 1.5: vào ở 3626, 3627.5, 3629."
+        "title": "Bước giữa các lệnh copy (pip)",
+        "what_is_it": "Khoảng cách giữa các mức vào của 1 kèo, tính theo pip.\n- 0 = theo Entry admin: chia đều trong vùng Entry của tin (2 lệnh: đúng 2 mức admin ghi).\n- Lớn hơn 0: lệnh 1 ở mức Entry đầu, lệnh 2 cách thêm số pip này về phía SL, lệnh 3 cách 2 lần... (có thể ra ngoài vùng của admin). Mức nào quá sát SL thì bỏ các lệnh còn lại.",
+        "how_to_set": "- 0 (Mặc định). Ví dụ SELL Entry 3626, 3 lệnh, bước 15 pip (= 1.5 giá): vào ở 3626, 3627.5, 3629."
     },
     "sigcopy_round_offset": {
-        "title": "Dời Entry số chẵn ra số lẻ",
-        "what_is_it": "Admin hay ghi Entry số chẵn (vd 3648). Giá hay quét sát số chẵn rồi quay đầu nên lệnh chờ đúng 3648 không khớp. Ô này dời Entry 1 (lệnh đầu tiên) đi một chút để khớp SỚM hơn: BUY cộng thêm (3648 thành 3648.212), SELL trừ bớt (3648 thành 3647.788). Mỗi kèo bot tự chọn ngẫu nhiên khoảng dời có 3 chữ số lẻ không có số 0 (vd 0.123, 0.212), từ 0.111 tới số trong ô. Entry 2, 3... vẫn theo bước giá cài đặt. Entry 1 đã lẻ (vd 3646.5) giữ nguyên. SL, TP không đổi.",
-        "how_to_set": "- 0.3 (Mặc định): dời ngẫu nhiên 0.111 tới 0.3. Muốn có cả số như 0.434 thì đặt 0.5. 0 = tắt, đặt đúng mức admin ghi. Tối đa 5."
+        "title": "Dời Entry số chẵn ra số lẻ (pip)",
+        "what_is_it": "Admin hay ghi Entry số chẵn (vd 3648). Giá hay quét sát số chẵn rồi quay đầu nên lệnh chờ đúng 3648 không khớp. Ô này dời Entry 1 (lệnh đầu tiên) đi một chút để khớp SỚM hơn: BUY cộng thêm (3648 thành 3648.212), SELL trừ bớt (3648 thành 3647.788). Mỗi kèo bot tự chọn ngẫu nhiên khoảng dời có 3 chữ số lẻ không có số 0 (vd 0.123, 0.212 giá), từ 0.111 giá tới số trong ô. Entry 2, 3... vẫn theo bước cài đặt. Entry 1 đã lẻ (vd 3646.5) giữ nguyên. SL, TP không đổi.",
+        "how_to_set": "- 3 pip = 0.3 giá vàng (Mặc định): dời ngẫu nhiên 0.111 tới 0.3 giá. Muốn có cả số như 0.434 thì đặt 5 pip. 0 = tắt, đặt đúng mức admin ghi. Tối đa 50 pip."
     },
     "sigcopy_pending_hours": {
         "title": "Thời gian chờ khớp lệnh chờ",
@@ -550,19 +555,19 @@ PARAM_HELP_GUIDE = {
         "how_to_set": "- 'Khi giá chạm TP1' (Mặc định)."
     },
     "sigcopy_be_price": {
-        "title": "Số giá lãi để dời BE (lệnh copy)",
-        "what_is_it": "Chỉ dùng khi 'Dời SL về Entry' = 'Khi lãi đạt số giá'. Lệnh copy nào có giá đi có lợi từ số giá này trở lên (tính từ giá vào của chính lệnh đó) thì bot dời SL lệnh đó về Entry + BE+, mỗi lệnh 1 lần. TP1, TP2 của từng lệnh giữ nguyên.\n- Vàng: 5 = 5 USD giá.",
-        "how_to_set": "- 5 (Mặc định)."
+        "title": "Số pip lãi để dời BE (lệnh copy)",
+        "what_is_it": "Chỉ dùng khi 'Dời SL về Entry' = 'Khi lãi đạt số giá'. Lệnh copy nào có giá đi có lợi từ số pip này trở lên (tính từ giá vào của chính lệnh đó) thì bot dời SL lệnh đó về Entry + BE+, mỗi lệnh 1 lần. TP1, TP2 của từng lệnh giữ nguyên.",
+        "how_to_set": "- 50 pip = 5 giá vàng (Mặc định)."
     },
     "sigcopy_be_plus": {
-        "title": "Giá BE+ (lệnh copy)",
-        "what_is_it": "Khi dời SL về Entry, đặt SL cách Entry thêm số giá này về phía có lãi (che phí spread).",
-        "how_to_set": "- 0.2 (Mặc định cho Vàng)."
+        "title": "BE+ (lệnh copy, pip)",
+        "what_is_it": "Khi dời SL về Entry, đặt SL cách Entry thêm số pip này về phía có lãi (che phí spread).",
+        "how_to_set": "- 2 pip = 0.2 giá vàng (Mặc định)."
     },
     "sigcopy_trail_price": {
-        "title": "Trượt SL sau TP (lệnh copy)",
-        "what_is_it": "Lớn hơn 0: lệnh copy KHÔNG đặt TP trên sàn; bot nhớ TP của từng lệnh (lệnh 1 TP1, lệnh 2 TP2... theo ô TP) và chỉ kéo SL khi giá chạy QUÁ TP đó. Mỗi lần giá đi thêm 1 bước thì SL khóa thêm 1 bước.\nVí dụ: TP1 cách Entry 10 giá, bước 2: giá đi 12 -> SL khóa 10; giá đi 14 -> SL khóa 12; SL chỉ nhích lên, không lùi.\n- Lệnh không có TP (ô TP = Không đặt TP) thì lấy TP1 của kèo làm mốc; kèo không có TP thì trượt từ Entry (bước 1 SL về Entry + BE+).\n- Lệnh copy đang mở có TP trên sàn khi bạn bật ô này: bot bỏ TP trên sàn và lấy TP đó làm mốc.\n- Lưu ý: tắt app / mất mạng thì lệnh không tự chốt lời, chỉ còn SL trên sàn. Tắt ô này thì lệnh đang mở vẫn không có TP.",
-        "how_to_set": "- 0 = Tắt (Mặc định).\n- Vàng: 2 = mỗi bước 2 USD giá."
+        "title": "Trượt SL sau TP (lệnh copy, pip)",
+        "what_is_it": "Lớn hơn 0: lệnh copy KHÔNG đặt TP trên sàn; bot nhớ TP của từng lệnh (lệnh 1 TP1, lệnh 2 TP2... theo ô TP) và chỉ kéo SL khi giá chạy QUÁ TP đó. Mỗi lần giá đi thêm 1 bước thì SL khóa thêm 1 bước.\nVí dụ: TP1 cách Entry 100 pip, bước 20 pip: giá đi 120 -> SL khóa 100; giá đi 140 -> SL khóa 120; SL chỉ nhích lên, không lùi.\n- Lệnh không có TP (ô TP = Không đặt TP) thì lấy TP1 của kèo làm mốc; kèo không có TP thì trượt từ Entry (bước 1 SL về Entry + BE+).\n- Lệnh copy đang mở có TP trên sàn khi bạn bật ô này: bot bỏ TP trên sàn và lấy TP đó làm mốc.\n- Lưu ý: tắt app / mất mạng thì lệnh không tự chốt lời, chỉ còn SL trên sàn. Tắt ô này thì lệnh đang mở vẫn không có TP.",
+        "how_to_set": "- 0 = Tắt (Mặc định).\n- Vàng: 20 pip = mỗi bước 2 giá."
     },
     "structure_direction": {
         "title": "Hướng vào lệnh theo cấu trúc đỉnh/đáy (Thử nghiệm)",
@@ -1599,6 +1604,7 @@ class KronosDesktopApp:
                  "cover": tk.BooleanVar(value=False), "own_only": tk.BooleanVar(value=bool(d.get("own_only", True))),
                  "ss_dist": tk.StringVar(value=d.get("ss_dist", "1")), "ss_lot": tk.StringVar(value=d.get("ss_lot", "0.01")),
                  "ss_mode": tk.StringVar(value=d.get("ss_mode", "Giá hiện tại")),
+                 "pip": tk.StringVar(value=d.get("pip", "0.1")),
                  **({"symbol": tk.StringVar(value=d["symbol"])} if "symbol" in d else {})}
             for pk, d in self.MANUAL_MGR_DEFAULTS.items()
         }
@@ -1909,6 +1915,7 @@ class KronosDesktopApp:
             self._sync_self_to_active_ctx(include_ai_state=False)
             self.active_profile_key = target_key
             self._sync_active_ctx_to_self()
+            self._pip_refresh_all()  # ô Mục 8 hiện số pip theo mã tab mới (11/12/2026)
             self.save_user_settings()
         else:
             if target_key in self.pos_tree_by_profile:
@@ -8779,7 +8786,7 @@ class KronosDesktopApp:
         from_id = chat_id if from_id is None else str(from_id)
         control_cmds = ("tạm dừng", "/pause", "/stop", "bật bot", "chạy", "/resume", "/run", "/start_bot") + \
             self.SIGCOPY_CMD_ON + self.SIGCOPY_CMD_OFF + self.SIGCOPY_CMD_CANCEL
-        is_protect = bool(re.match(r"^(/giu|giữ|/bo_giu|bỏ giữ)(\s|$)", norm_txt))
+        is_protect = bool(re.match(r"^(/giu|giữ|/bo_giu|bỏ giữ|/quanly|/quan_ly)(\s|$)", norm_txt))
         # Gửi riêng số lệnh: '881302323', '#881302323' hoặc '/881302323' = giữ lệnh đó (người dùng yêu cầu 02/12/2026)
         is_bare_id = bool(re.match(r"^[#/]?\d{5,}$", norm_txt))
         if is_bare_id and not self._tg_can_control(chat_id, from_id):
@@ -8865,7 +8872,7 @@ class KronosDesktopApp:
                 lines.append(f"Nhóm bắn kèo: {snap.get('group_id') or 'CHƯA ĐIỀN (bot chưa nghe nhóm nào)'}")
                 lines.append(f"Mỗi kèo {snap.get('n', 1)} lệnh x {float(snap.get('lot', 0.01)):g} lot, "
                              f"lệch tối đa {float(snap.get('max_dev', 2.0)):g} giá")
-            lines.append("Lệnh: /copy_on (bật), /copy_off (tắt), /copy (xem trạng thái), /copy_cancel (hủy mọi lệnh chờ), /giu <số lệnh> hoặc chỉ gửi số lệnh / #số lệnh (bot không đụng lệnh đó), /bo_giu <số lệnh>")
+            lines.append("Lệnh: /copy_on (bật), /copy_off (tắt), /copy (xem trạng thái), /copy_cancel (hủy mọi lệnh chờ), /giu <số lệnh> hoặc chỉ gửi số lệnh / #số lệnh (bot không đụng lệnh đó), /bo_giu <số lệnh>, /quanly <số lệnh> (bot nhận quản lý lệnh tay đó, kể cả lệnh có SL/TP từ đầu)")
             lines.append("Khi copy kèo BẬT, dưới tin bot có nút: Dời BE, Chốt 50% (lệnh copy kèo), Đóng hết (lệnh copy kèo + lệnh tay + mọi lệnh chờ của chúng), Đóng/Hủy BUY, Đóng/Hủy SELL (như Đóng hết nhưng chỉ 1 chiều)")
             self._telegram_api_call(token, "sendMessage", {"chat_id": chat_id, "text": "\n".join(lines)})
 
@@ -8887,7 +8894,7 @@ class KronosDesktopApp:
             # Tin nhắn thường (không phải đúng một lệnh): KHÔNG kích hoạt gì, chỉ gợi ý lệnh hợp lệ (trong nhóm thì im lặng, tránh spam)
             self._telegram_api_call(token, "sendMessage", {
                 "chat_id": chat_id,
-                "text": "ℹ️ Lệnh hợp lệ (gõ đúng nguyên lệnh): /menu, /stats (hoặc 'thống kê'), /ai (hoặc 'phân tích'), /pause (hoặc 'tạm dừng'), /resume (hoặc 'bật bot', 'chạy'), /copy_on, /copy_off, /copy, /copy_cancel (copy kèo), /giu <số lệnh> (bot không đụng lệnh đó), /bo_giu <số lệnh>, set sl10 / set be3 / set tp5 / set tr2 / set gop on / set rieng on / set bao dong / set on / set off (lệnh tay Vàng; BTC / Dầu: set btc ... / set dau ...; gõ 'set' để xem), cb xau 4000 / cb xau off / cb (cảnh báo giá xau, btc, usoil).",
+                "text": "ℹ️ Lệnh hợp lệ (gõ đúng nguyên lệnh): /menu, /stats (hoặc 'thống kê'), /ai (hoặc 'phân tích'), /pause (hoặc 'tạm dừng'), /resume (hoặc 'bật bot', 'chạy'), /copy_on, /copy_off, /copy, /copy_cancel (copy kèo), /giu <số lệnh> (bot không đụng lệnh đó), /bo_giu <số lệnh>, /quanly <số lệnh> (bot nhận quản lý lệnh tay đó), set sl10 / set be3 / set tp5 / set tr2 / set gop on / set rieng on / set bao dong / set on / set off (lệnh tay Vàng; BTC / Dầu: set btc ... / set dau ...; gõ 'set' để xem), cb xau 4000 / cb xau off / cb (cảnh báo giá xau, btc, usoil).",
             })
         elif in_group:
             self._tg_diag("ignore_group", f"Tin trong nhóm không phải lệnh hợp lệ nên bot im lặng: '{text[:30]}' (gõ đúng nguyên lệnh: /menu /stats /ai /pause /resume).", 60.0)
@@ -9246,27 +9253,45 @@ class KronosDesktopApp:
         self.root.bind_all("<Button-1>", self._on_global_click_outside_menu, add="+")
         self.root.bind_all("<Button-3>", self._on_global_click_outside_menu, add="+")
 
-    def _bind_buffered_entry(self, ent, var):
+    def _bind_buffered_entry(self, ent, var, scale=None):
         """Ô nhập cài đặt chỉ ghi vào biến thật khi rời ô (bấm chuột ra ngoài) hoặc bấm Enter (người dùng yêu cầu 10/12/2026):
         đang xóa/gõ dở thì bot vẫn dùng giá trị cũ. Biến thật đổi từ code (nạp cấu hình, khôi phục, Telegram) mà ô không
-        đang được gõ -> hiện giá trị mới lên ô. Trả hàm ghi (commit)."""
-        buf = tk.StringVar(value=str(var.get()))
+        đang được gõ -> hiện giá trị mới lên ô. Trả hàm ghi (commit).
+        scale (hàm trả cỡ 1 pip theo giá, 11/12/2026): ô hiện và nhận số PIP, biến thật (bot đọc, lưu file) vẫn là GIÁ."""
+        def _disp(real):
+            if scale is None:
+                return str(real)
+            try:
+                return self._num_txt(float(str(real).strip().replace(",", ".")) / scale())
+            except Exception:
+                return str(real)
+
+        def _real(txt):
+            if scale is None:
+                return txt
+            try:
+                return self._num_txt(float(str(txt).strip().replace(",", ".")) * scale())
+            except Exception:
+                return txt  # chữ sai: ghi nguyên để kiểm tra ô báo lỗi như cũ
+        buf = tk.StringVar(value=_disp(var.get()))
         ent.configure(textvariable=buf)
 
         def _commit(*_a):
             try:
-                if str(var.get()) != buf.get():
-                    var.set(buf.get())
+                if _disp(var.get()) != buf.get():
+                    var.set(_real(buf.get()))
             except Exception:
                 pass
 
         def _pull(*_a):
             try:
-                if buf.get() != str(var.get()) and ent.focus_get() is not ent:
-                    buf.set(str(var.get()))
+                if buf.get() != _disp(var.get()) and ent.focus_get() is not ent:
+                    buf.set(_disp(var.get()))
             except Exception:
                 pass
         var.trace_add("write", _pull)
+        if scale is not None:
+            self.__dict__.setdefault("_pip_refresh", []).append(_pull)
         ent._kr_commit = _commit
         ent._kr_buf = buf
         return _commit
@@ -10512,12 +10537,15 @@ class KronosDesktopApp:
         except Exception:
             pass
 
-    def _add_labeled_entry(self, parent, label_text, default_val, show=None, entry_width=10, help_key=None):
+    def _add_labeled_entry(self, parent, label_text, default_val, show=None, entry_width=10, help_key=None,
+                           pip_pk=None, pip_label=None):
+        """pip_pk (hàm trả mã hồ sơ, 11/12/2026): ô hiện/nhận số pip (nhãn pip_label), biến vẫn lưu theo giá;
+        nhãn lưu cho bảng Thông số Backtest giữ label_text (đơn vị giá)."""
         row = tk.Frame(parent, bg=PANEL_BG)
         row.pack(fill=tk.X, pady=2)
         lbl_frame = tk.Frame(row, bg=PANEL_BG)
         lbl_frame.pack(side=tk.LEFT, fill=tk.X, expand=True)
-        tk.Label(lbl_frame, text=label_text, bg=PANEL_BG, fg=TEXT_MAIN, font=("Segoe UI", 8), anchor="w").pack(side=tk.LEFT)
+        tk.Label(lbl_frame, text=(pip_label if (pip_pk and pip_label) else label_text), bg=PANEL_BG, fg=TEXT_MAIN, font=("Segoe UI", 8), anchor="w").pack(side=tk.LEFT)
         if help_key and help_key in PARAM_HELP_GUIDE:
             self._create_help_badge(lbl_frame, help_key)
 
@@ -10528,7 +10556,10 @@ class KronosDesktopApp:
             justify="center" if entry_width <= 12 else "left"
         )
         entry.pack(side=tk.RIGHT)
-        _commit = self._bind_buffered_entry(entry, var)
+        _scale = (lambda: self._pip_size(pip_pk())) if pip_pk else None
+        _commit = self._bind_buffered_entry(entry, var, scale=_scale)
+        if pip_pk:
+            self._pip_hint(row, var)
         entry.bind("<FocusOut>", lambda e: (_commit(), self.save_user_settings()))
         entry.bind("<Return>", lambda e: (_commit(), self.save_user_settings()))
         self.__dict__.setdefault("_param_rows", {})[str(var)] = (row, entry)
@@ -12894,13 +12925,15 @@ class KronosDesktopApp:
         # Vàng (người dùng yêu cầu 04/12/2026; BTC + Dầu 06/12): mức kích hoạt dời BE tính theo GIÁ (lãi 3 giá thì dời), lưu khóa "be_price";
         # ô "trigger_r" cũ (đơn vị R) không chuyển sang (khác đơn vị)
         "XAUUSD": {"enabled": False, "trigger_r": "3", "be_plus": "0.2", "sl_usd": "0", "tp_usd": "0", "trig_unit": "price",
-                   "trail_usd": "0", "cover": False, "own_only": True, "ss_dist": "1", "ss_lot": "0.01", "ss_mode": "Giá hiện tại"},
+                   "trail_usd": "0", "cover": False, "own_only": True, "ss_dist": "1", "ss_lot": "0.01", "ss_mode": "Giá hiện tại",
+                   "pip": "0.1"},
         "BTCUSD": {"enabled": False, "trigger_r": "100", "be_plus": "5.0", "sl_usd": "0", "tp_usd": "0", "trig_unit": "price",
-                   "trail_usd": "0", "cover": False, "own_only": True, "ss_dist": "50", "ss_lot": "0.01", "ss_mode": "Giá hiện tại"},
+                   "trail_usd": "0", "cover": False, "own_only": True, "ss_dist": "50", "ss_lot": "0.01", "ss_mode": "Giá hiện tại",
+                   "pip": "1"},
         # Dầu (người dùng yêu cầu 02/12/2026): chỉ quản lý lệnh tay, không có bot AI; mã gõ ở ô "symbol" (không có tab hồ sơ)
         "USOIL": {"enabled": False, "trigger_r": "0.1", "be_plus": "0.02", "sl_usd": "0", "tp_usd": "0", "symbol": "USOILm", "trail_usd": "0", "cover": False, "own_only": True,
                   "ss_dist": "0.1", "ss_lot": "0.01", "ss_mode": "Giá hiện tại",
-                  "trig_unit": "price"},
+                  "trig_unit": "price", "pip": "0.01"},
     }
     # 30/11: SL tự đặt đổi từ số giá ("auto_sl", v1.3.56) sang số USD ("sl_usd"); khóa cũ không chuyển (khác đơn vị).
     MANUAL_MGR_NAMES = {"XAUUSD": "Vàng", "BTCUSD": "BTC", "USOIL": "Dầu"}
@@ -12917,7 +12950,61 @@ class KronosDesktopApp:
         return "be_price" if self._mm_trig_price(pk) else "trigger_r"
 
     def _mm_trig_text(self, pk: str, trig: float) -> str:
-        return f"{trig:g} giá" if self._mm_trig_price(pk) else f"{trig:g}R"
+        return self._pip_txt(pk, trig) if self._mm_trig_price(pk) else f"{trig:g}R"
+
+    @staticmethod
+    def _num_txt(x: float) -> str:
+        """Số gọn để hiện trên ô (bỏ số 0 thừa, làm tròn 6 chữ số lẻ): 3.0000000004 -> '3'."""
+        t = f"{round(float(x), 6):.6f}".rstrip("0").rstrip(".")
+        return "0" if t in ("", "-0") else t
+
+    def _pip_size(self, pk: str) -> float:
+        """1 pip = bao nhiêu giá của mã pk (ô '1 pip = ? giá' Mục 6, người dùng yêu cầu 11/12/2026: ô Mục 6/7/8 gõ theo pip).
+        Luồng giao diện đọc ô và ghi bản chụp; luồng nền đọc bản chụp. Ô sai -> giá trị đúng gần nhất / mặc định."""
+        snap = self.__dict__.setdefault("_pip_snap", {})
+        if threading.current_thread() is threading.main_thread():
+            try:
+                x = float(str(self.manual_mgr_vars[pk]["pip"].get()).strip().replace(",", "."))
+                if x > 0:
+                    snap[pk] = x
+            except Exception:
+                pass
+        x = snap.get(pk)
+        if x:
+            return x
+        try:
+            return float(self.MANUAL_MGR_DEFAULTS.get(pk, {}).get("pip", "0.1"))
+        except (TypeError, ValueError):
+            return 0.1
+
+    def _pip_txt(self, pk: str, price: float) -> str:
+        """'30 pip (3 giá)' cho tin nhắn / nhật ký."""
+        return f"{self._num_txt(price / self._pip_size(pk))} pip ({self._num_txt(price)} giá)"
+
+    def _pip_refresh_all(self, *_a):
+        """Đổi ô '1 pip = ? giá' -> hiện lại số pip trên các ô Mục 6/7/8 (giá trị lưu theo giá không đổi)."""
+        for fn in list(self.__dict__.get("_pip_refresh", [])):
+            try:
+                fn()
+            except Exception:
+                pass
+
+    def _pip_hint(self, row, var):
+        """Chữ nhỏ cạnh ô pip: '=3 giá' (giá trị thật bot dùng), để không nhầm pip với giá."""
+        lbl = tk.Label(row, bg=PANEL_BG, fg="#64748b", font=("Segoe UI", 7))
+        lbl.pack(side=tk.RIGHT, padx=(0, 3))
+
+        def _upd(*_a):
+            try:
+                lbl.config(text=f"={self._num_txt(float(str(var.get()).strip().replace(',', '.')))} giá")
+            except Exception:
+                try:
+                    lbl.config(text="")
+                except Exception:
+                    pass
+        var.trace_add("write", _upd)
+        _upd()
+        return lbl
 
     MM_SET_KEYS = {"sl": "sl_usd", "be": "trigger_r", "tp": "tp_usd", "tr": "trail_usd"}
 
@@ -12932,9 +13019,9 @@ class KronosDesktopApp:
         rest = re.sub(r"^/?set", "", norm_txt.strip()).strip()
         sym_re = r"(?<![a-zà-ỹ])(" + "|".join(self.MM_SET_SYMBOLS) + r")(?![a-zà-ỹ])"
         syms = {self.MM_SET_SYMBOLS[s] for s in re.findall(sym_re, rest)}
-        usage = ("Cú pháp: set sl10 (SL tự đặt 10 USD), set be3 (dời BE khi lãi 3 giá), set tp5 (chốt lời 5 USD), "
-                 "set tr2 (trượt SL mỗi 2 USD lãi), gộp được: set sl10 be3 tp5 tr2. Số 0 ở sl/tp/tr = tắt. Gánh SL lệnh vào sau: set gop on / set gop off. Chỉ quản lý lệnh chưa có SL/TP: set rieng on / set rieng off. Báo Telegram lệnh tay: set bao dong / set bao het / set bao tat. Bật/tắt: set on / set off. "
-                 "Mặc định là Vàng; BTC / Dầu thêm chữ btc / dau, vd: set btc sl10, set dau on be0.5.")
+        usage = ("Cú pháp: set sl10 (SL tự đặt 10 USD), set be30 (dời BE khi lãi 30 pip, vàng = 3 giá), set tp5 (chốt lời 5 USD), "
+                 "set tr2 (trượt SL mỗi 2 USD lãi), gộp được: set sl10 be30 tp5 tr2. Số 0 ở sl/tp/tr = tắt. Gánh SL lệnh vào sau: set gop on / set gop off. Chỉ quản lý lệnh chưa có SL/TP: set rieng on / set rieng off. Báo Telegram lệnh tay: set bao dong / set bao het / set bao tat. Bật/tắt: set on / set off. "
+                 "Mặc định là Vàng; BTC / Dầu thêm chữ btc / dau, vd: set btc sl10, set dau on be10.")
         if len(syms) > 1:
             return f"Mỗi lần chỉ cài 1 mã.\n{usage}"
         if not rest:
@@ -12971,7 +13058,7 @@ class KronosDesktopApp:
             tr_usd = float((self.__dict__.get("_mm_trail_snap") or {}).get(pk, 0.0) or 0.0)
             return (f"Lệnh tay {name} đang {'BẬT' if on else 'TẮT'}:\n"
                     f"- SL tự đặt: {f'{sl_usd:g} USD' if sl_usd > 0 else 'tắt'}\n"
-                    f"- Dời BE khi lãi {self._mm_trig_text(pk, trig)} (SL về Entry+{be_plus:g})\n"
+                    f"- Dời BE khi lãi {self._mm_trig_text(pk, trig)} (SL về Entry + {self._pip_txt(pk, be_plus)})\n"
                     f"- Chốt lời: {f'{tp_usd:g} USD' if tp_usd > 0 else 'tắt'}\n"
                     f"- Trượt SL: {f'mỗi {tr_usd:g} USD lãi' if tr_usd > 0 else 'tắt'}\n"
                     f"- Lệnh lãi gánh SL lệnh vào sau: {'bật' if (self.__dict__.get('_mm_cover_snap') or {}).get(pk) else 'tắt'}\n"
@@ -12997,8 +13084,10 @@ class KronosDesktopApp:
         for k, val in pairs:
             x = float(val.replace(",", "."))
             if k == "be" and not x > 0:
-                return f"Mức dời BE phải lớn hơn 0 (vd {cmd}be3)."
-            changes[self.MM_SET_KEYS[k]] = f"{x:g}"
+                return f"Mức dời BE phải lớn hơn 0 (vd {cmd}be30)."
+            if k == "be" and self._mm_trig_price(pk):
+                x = float(self._num_txt(x * self._pip_size(pk)))  # gõ theo pip (11/12/2026), lưu theo giá
+            changes[self.MM_SET_KEYS[k]] = self._num_txt(x)
             if k == "sl":
                 parts.append(f"SL tự đặt {x:g} USD" if x > 0 else "SL tự đặt: TẮT")
             elif k == "tp":
@@ -13049,6 +13138,7 @@ class KronosDesktopApp:
                            "ss_dist": str(v["ss_dist"].get()).strip(),
                            "ss_lot": str(v["ss_lot"].get()).strip(),
                            "ss_mode": str(v["ss_mode"].get()).strip(),
+                           "pip": str(v["pip"].get()).strip(),
                            "cover": bool(v["cover"].get()),
                            "own_only": bool(v["own_only"].get())}
                 if "symbol" in dflt:
@@ -13086,8 +13176,8 @@ class KronosDesktopApp:
                     v["cover"].set(self._cfg_flag(saved, "cover"))
                 if "own_only" in v and "own_only" in saved:
                     v["own_only"].set(self._cfg_flag(saved, "own_only"))
-                for k in ("sl_usd", "tp_usd", "trail_usd", "symbol", "ss_dist", "ss_lot", "ss_mode"):
-                    if k in dflt:
+                for k in ("sl_usd", "tp_usd", "trail_usd", "symbol", "ss_dist", "ss_lot", "ss_mode", "pip"):
+                    if k in dflt and k in v:
                         v[k].set(str(saved.get(k, dflt[k])).strip() or dflt[k])
             mn = data.get("manual_notify")
             if hasattr(self, "manual_notify_var") and mn in self.MANUAL_NOTIFY_MODES:
@@ -13902,7 +13992,11 @@ class KronosDesktopApp:
 
     def _cm_protect_command(self, norm_txt: str):
         """Lệnh Telegram giữ lệnh: '/giu <ticket>' (hoặc 'giữ <ticket>'), '/bo_giu <ticket>' ('bỏ giữ <ticket>'), '/giu' xem
-        danh sách. Trả câu trả lời; None nếu không phải lệnh này. Luồng nghe Telegram."""
+        danh sách; '/quanly <ticket>' bot nhận quản lý lệnh tay đó (11/12/2026). Trả câu trả lời; None nếu không phải lệnh này.
+        Luồng nghe Telegram."""
+        mq = re.match(r"^(/quanly|/quan_ly)(?:\s+#?(\d+))?$", norm_txt.strip())
+        if mq:
+            return self._mm_adopt_command(int(mq.group(2)) if mq.group(2) else None)
         m = re.match(r"^(/giu|giữ|/bo_giu|bỏ giữ)(?:\s+#?(\d+))?$", norm_txt.strip())
         if not m:
             m2 = re.match(r"^[#/]?(\d{5,})$", norm_txt.strip())  # chỉ gửi số lệnh / #số / /số = giữ
@@ -13943,6 +14037,48 @@ class KronosDesktopApp:
         return (f"Đã GIỮ lệnh #{t}\n- Bot không đóng, không chốt 50%, không hủy, không dời SL/TP lệnh này"
                 f"\n- Nút Đóng hết / Đóng-Hủy BUY, SELL / Chốt 50% / Dời BE đều bỏ qua lệnh này"
                 f"\n- Bỏ giữ: /bo_giu {t}" + note)
+
+    def _mm_adopt_command(self, t):
+        """Telegram '/quanly <ticket>' (người dùng yêu cầu 11/12/2026): bot nhận quản lý 1 lệnh tay (Magic 0) kể cả lệnh có
+        SL/TP từ đầu (ô 'Chỉ quản lý lệnh chưa có SL/TP' coi là lệnh bạn tự lo). Lệnh đang GIỮ thì bỏ giữ. Chỉ ghi ticket vào
+        _mm_adopt; vòng _manual_be_step (luồng giao diện) nhận vào danh sách bot quản lý (lưu file). Luồng nghe Telegram."""
+        if not t:
+            return "Gõ /quanly <số lệnh>, ví dụ /quanly 881302323"
+        found = None
+        err = False
+        for pk in self.MANUAL_MGR_NAMES:
+            sym = (self.__dict__.get("_pa_sym_snap") or {}).get(pk) or ""
+            if not sym:
+                continue
+            pos = self._positions_get_checked(symbol=sym)
+            if pos is None:
+                err = True
+                continue
+            hit = next((p for p in pos if p.ticket == t), None)
+            if hit is not None:
+                found = (pk, sym, hit)
+                break
+        if found is None:
+            return (f"Chưa đọc được lệnh từ MT5, thử lại sau vài giây." if err
+                    else f"Không thấy lệnh #{t} đang mở trên Vàng / BTC / Dầu, kiểm tra lại số lệnh.")
+        pk, sym, p = found
+        if int(getattr(p, "magic", -1)) != 0:
+            return f"Lệnh #{t} không phải lệnh tay (Magic {getattr(p, 'magic', '?')}): /quanly chỉ dùng cho lệnh vào tay."
+        notes = []
+        prot = self._cm_protected()
+        if t in prot:
+            prot.discard(t)
+            self._cm_protect_save()
+            notes.append("- Đã bỏ GIỮ lệnh này")
+        self.__dict__.setdefault("_mm_adopt", set()).add(t)
+        mm_on = (self.__dict__.get("_mm_cfg_snap") or {}).get(pk)
+        if mm_on is not None and not mm_on[0]:
+            notes.append(f"- Lưu ý: quản lý lệnh tay {self.MANUAL_MGR_NAMES[pk]} đang TẮT (gõ set on để bật), bot chưa sửa lệnh")
+        side = "BUY" if p.type == mt5.POSITION_TYPE_BUY else "SELL"
+        self.log(f"[Lệnh tay {sym}] /quanly #{t}: bot nhận quản lý lệnh {side} này")
+        return (f"Bot nhận quản lý lệnh tay {side} #{t} ({sym})\n- Dời BE, trượt SL, chốt lời theo thông số Mục 6, "
+                f"tính từ SL/TP hiện tại của lệnh\n- Bạn kéo SL/TP thì bot vẫn quản lý theo mức mới\n"
+                f"- Thôi quản lý: /giu {t}" + ("\n" + "\n".join(notes) if notes else ""))
 
     def _cm_notify(self, kind: str, text: str, event: str = None):
         """Báo 1 sự kiện lệnh copy kèo (kind 'copy') / lệnh tay ('manual') lên nhật ký + Telegram (người dùng yêu cầu
@@ -14105,8 +14241,17 @@ class KronosDesktopApp:
         hands_log.intersection_update(open_t)
         tol_px = 1.5 * (10 ** -digits)
         mg_changed = False
+        adopt = self.__dict__.get("_mm_adopt")
         for q in manual:
             key, qsl, qtp = str(q.ticket), float(getattr(q, "sl", 0.0) or 0.0), float(getattr(q, "tp", 0.0) or 0.0)
+            if adopt and q.ticket in adopt:
+                # Telegram /quanly (11/12/2026): nhận vào danh sách bot quản lý với SL/TP hiện tại, kể cả lệnh có SL/TP từ đầu
+                adopt.discard(q.ticket)
+                mg[key] = {"sym": symbol, "sl": qsl, "tp": qtp, "pend": []}
+                hands_set.discard(q.ticket)
+                hands_log.discard(q.ticket)
+                mg_changed = True
+                continue
             rec = mg.get(key)
             if rec is None:
                 if q.ticket not in hands_set:
@@ -14357,6 +14502,7 @@ class KronosDesktopApp:
                 self.__dict__.setdefault("_mm_own_snap", {})[pk] = own_only
                 # Bản chụp cho lệnh Telegram 'set' (luồng nghe không đọc ô Tk)
                 self.__dict__.setdefault("_mm_cfg_snap", {})[pk] = (enabled, trig, be_plus, sl_usd, tp_usd)
+                self._pip_size(pk)  # bản chụp cỡ pip cho lệnh Telegram 'set be' (11/12/2026)
                 self._ss_cfg_ui(pk)  # bản chụp cho lệnh Telegram 'ss' (lệnh chờ 2 đầu)
                 name = self.MANUAL_MGR_NAMES.get(pk, pk)
                 symbol = self._manual_mgr_symbol(pk)
@@ -14446,12 +14592,16 @@ class KronosDesktopApp:
                                   group_list=self.accordion_sections, on_reset=lambda: self.reset_section_settings(8))
         c = sec8.content
         self.ssb_mode_var = self._add_labeled_combo(c, "Đặt lệnh chờ theo:", list(self.SS_MODES), "Nến M5", help_key="ssb_mode")
-        self.ssb_dist_var = self._add_labeled_entry(c, "Khoảng cách Entry (Giá):", "0", help_key="ssb_dist")
+        _pk8 = lambda: self.active_profile_key  # ô pip theo mã của tab đang mở (11/12/2026)
+        self.ssb_dist_var = self._add_labeled_entry(c, "Khoảng cách Entry (Giá):", "0", help_key="ssb_dist",
+                                                    pip_pk=_pk8, pip_label="Khoảng cách Entry (pip):")
         self.ssb_lot_var = self._add_labeled_entry(c, "Lot mỗi lệnh:", "0.01", help_key="ssb_lot")
         self.ssb_sl_usd_var = self._add_labeled_entry(c, "SL (USD):", "5", help_key="ssb_sl_usd")
         self.ssb_tp_usd_var = self._add_labeled_entry(c, "Chốt lời (USD, 0=Tắt):", "0", help_key="ssb_tp_usd")
-        self.ssb_be_price_var = self._add_labeled_entry(c, "Dời BE khi lãi (Giá, 0=Tắt):", "3", help_key="ssb_be_price")
-        self.ssb_be_plus_var = self._add_labeled_entry(c, "Giá BE+ (Giá):", "0.2", help_key="ssb_be_plus")
+        self.ssb_be_price_var = self._add_labeled_entry(c, "Dời BE khi lãi (Giá, 0=Tắt):", "3", help_key="ssb_be_price",
+                                                        pip_pk=_pk8, pip_label="Dời BE khi lãi (pip, 0=Tắt):")
+        self.ssb_be_plus_var = self._add_labeled_entry(c, "Giá BE+ (Giá):", "0.2", help_key="ssb_be_plus",
+                                                       pip_pk=_pk8, pip_label="BE+ (pip):")
         self.ssb_trail_usd_var = self._add_labeled_entry(c, "Trượt SL mỗi bậc lãi (USD, 0=Tắt):", "0", help_key="ssb_trail_usd")
         tk.Label(c, text="Một bên khớp thì hủy bên kia. Nến mới đóng mà chưa khớp: đặt lại theo nến mới. Đang có lệnh: chờ lệnh đóng, "
                  "sửa thông số lúc này không áp vào lệnh đang chạy, chỉ áp dụng khi hết lệnh.",
@@ -14533,11 +14683,16 @@ class KronosDesktopApp:
                 self._create_help_badge(lf, hkey)
             return row
 
-        def _entry(parent, label, var, hkey, on_change, width=8):
-            ent = tk.Entry(_row(parent, label, hkey), textvariable=var, bg="#10141d", fg=TEXT_MAIN, insertbackground=TEXT_MAIN,
+        def _entry(parent, label, var, hkey, on_change, width=8, pip_pk=None):
+            # pip_pk (11/12/2026): ô hiện / nhận số pip của mã đó, biến thật vẫn là giá
+            row_ = _row(parent, label, hkey)
+            ent = tk.Entry(row_, textvariable=var, bg="#10141d", fg=TEXT_MAIN, insertbackground=TEXT_MAIN,
                            relief=tk.FLAT, font=("Consolas", 8), width=width, justify="center")
             ent.pack(side=tk.RIGHT)
-            _commit = self._bind_buffered_entry(ent, var)
+            _commit = self._bind_buffered_entry(
+                ent, var, scale=((lambda _pk=pip_pk: self._pip_size(_pk)) if pip_pk else None))
+            if pip_pk:
+                self._pip_hint(row_, var)
             ent.bind("<FocusOut>", lambda e: (_commit(), on_change(e)))
             ent.bind("<Return>", lambda e: (_commit(), on_change(e)))
             return ent
@@ -14616,11 +14771,14 @@ class KronosDesktopApp:
             body.pack(fill=tk.X, padx=(10, 6), pady=(3, 5))
             if "symbol" in v:
                 _entry(body, "Mã trên MT5:", v["symbol"], "manual_symbol", on_m, 10)
+            # Ô Mục 6/7/8 gõ theo pip (người dùng yêu cầu 11/12/2026): cỡ 1 pip mỗi mã tùy sàn
+            _entry(body, "1 pip = ? giá:", v["pip"], "manual_pip", on_m)
+            v["pip"].trace_add("write", self._pip_refresh_all)
             if self._mm_trig_price(pk):
-                _entry(body, "Dời BE khi lãi (Giá):", v["trigger_r"], "manual_be_trigger_price", on_m)
+                _entry(body, "Dời BE khi lãi (pip):", v["trigger_r"], "manual_be_trigger_price", on_m, pip_pk=pk)
             else:
                 _entry(body, "Mức kích hoạt dời BE (R):", v["trigger_r"], "manual_be_trigger_r", on_m)
-            _entry(body, "Giá BE+ (Giá):", v["be_plus"], "manual_be_plus", on_m)
+            _entry(body, "BE+ (pip):", v["be_plus"], "manual_be_plus", on_m, pip_pk=pk)
             _entry(body, "SL tự đặt nếu chưa có (USD, 0=Tắt):", v["sl_usd"], "manual_auto_sl", on_m)
             _entry(body, "Chốt lời (USD, 0=Tắt):", v["tp_usd"], "manual_tp_usd", on_m)
             _entry(body, "Trượt SL mỗi bậc lãi (USD, 0=Tắt):", v["trail_usd"], "manual_trail_usd", on_m)
@@ -14649,8 +14807,10 @@ class KronosDesktopApp:
         _entry(sec7.content, "Số lệnh mỗi kèo:", sv["num_orders"], "sigcopy_num_orders", on_s)
         _entry(sec7.content, "Lot mỗi lệnh:", sv["lot"], "sigcopy_lot", on_s)
         _combo(sec7.content, "Cách vào:", sv["entry_mode"], list(self.SIGCOPY_ENTRY_MODES), "sigcopy_entry_mode", on_s, 22)
-        _entry(sec7.content, "Bước giá giữa các lệnh (0 = theo Entry admin):", sv["entry_step"], "sigcopy_entry_step", on_s)
-        _entry(sec7.content, "Dời Entry 1 số chẵn ra số lẻ (tối đa, giá, 0 = tắt):", sv["round_offset"], "sigcopy_round_offset", on_s)
+        _entry(sec7.content, "Bước giữa các lệnh (pip, 0 = theo Entry admin):", sv["entry_step"], "sigcopy_entry_step", on_s,
+               pip_pk="XAUUSD")
+        _entry(sec7.content, "Dời Entry 1 số chẵn ra số lẻ (tối đa, pip, 0 = tắt):", sv["round_offset"],
+               "sigcopy_round_offset", on_s, pip_pk="XAUUSD")
         _entry(sec7.content, "Thời gian chờ khớp (giờ, 0 = không hủy):", sv["pending_hours"], "sigcopy_pending_hours", on_s)
         _check(sec7.content, "Hủy lệnh chờ còn lại khi chạm TP1 / lệnh 1 dời BE", sv["cancel_on_tp1"],
                "sigcopy_cancel_on_tp1", on_s)
@@ -14659,7 +14819,8 @@ class KronosDesktopApp:
                "sigcopy_admin_buttons", on_s)
         _check(sec7.content, "Cho MỌI thành viên nhóm bấm nút Dời BE / Chốt 50% / Đóng hết", sv["all_buttons"],
                "sigcopy_all_buttons", on_s)
-        ent_dev = _entry(sec7.content, "Lệch tối đa (giá, chỉ khi 'Vào ngay'):", sv["max_dev"], "sigcopy_max_dev", on_s)
+        ent_dev = _entry(sec7.content, "Lệch tối đa (pip, chỉ khi 'Vào ngay'):", sv["max_dev"], "sigcopy_max_dev", on_s,
+                         pip_pk="XAUUSD")
 
         # Ô 'Lệch tối đa' chỉ dùng cho cách vào 'Vào ngay giá hiện tại': cách vào lệnh chờ thì làm mờ, khóa (01/12/2026)
         def _sync_dev(*_a):
@@ -14673,7 +14834,8 @@ class KronosDesktopApp:
         _sync_dev()
         _combo(sec7.content, "TP:", sv["tp_mode"], list(self.SIGCOPY_TP_MODES), "sigcopy_tp_mode", on_s, 28)
         _combo(sec7.content, "Dời SL về Entry:", sv["be_mode"], list(self.SIGCOPY_BE_MODES), "sigcopy_be_mode", on_s, 18)
-        ent_bep = _entry(sec7.content, "Số giá lãi để dời BE (từng lệnh):", sv["be_price"], "sigcopy_be_price", on_s)
+        ent_bep = _entry(sec7.content, "Số pip lãi để dời BE (từng lệnh):", sv["be_price"], "sigcopy_be_price", on_s,
+                         pip_pk="XAUUSD")
 
         def _sync_bep(*_a):
             try:
@@ -14684,8 +14846,9 @@ class KronosDesktopApp:
                 pass
         sv["be_mode"].trace_add("write", _sync_bep)
         _sync_bep()
-        _entry(sec7.content, "Giá BE+:", sv["be_plus"], "sigcopy_be_plus", on_s)
-        _entry(sec7.content, "Trượt SL sau TP mỗi bước giá (0=Tắt):", sv["trail_price"], "sigcopy_trail_price", on_s)
+        _entry(sec7.content, "BE+ (pip):", sv["be_plus"], "sigcopy_be_plus", on_s, pip_pk="XAUUSD")
+        _entry(sec7.content, "Trượt SL sau TP mỗi bước (pip, 0=Tắt):", sv["trail_price"], "sigcopy_trail_price", on_s,
+               pip_pk="XAUUSD")
         _note(sec7.content, "Chép hoặc chuyển tiếp tin kèo của admin vào chat riêng với bot là bot vào lệnh. Đổi ô là lưu ngay. "
                             "Bảng lệnh, kèo gần đây xem ở tab COPY KÈO phía dưới.")
 
