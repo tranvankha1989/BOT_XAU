@@ -441,7 +441,7 @@ PARAM_HELP_GUIDE = {
     },
     "manual_own_only": {
         "title": "Chỉ quản lý lệnh chưa có SL/TP",
-        "what_is_it": "BẬT: lệnh tay nào lúc bot thấy lần đầu đã có SL hoặc TP (bạn tự đặt) thì bot để yên hoàn toàn: không dời BE, không trượt SL, không chốt lời, không gánh. Bot chỉ quản lý lệnh vào chưa có cả SL lẫn TP. Lệnh bot đang quản lý mà bạn tự sửa SL hoặc TP trên MT5 thì bot thôi quản lý lệnh đó từ lúc ấy. SL do bot tự đặt / tự dời không tính là bạn sửa (bot nhớ trong file, tắt mở app vẫn đúng).\n- Lưu ý: lệnh đang mở từ trước bản cập nhật mà đã có SL (kể cả SL bot đặt trước đó) thì bot coi là lệnh có SL và để yên.\n- TẮT: bot quản lý mọi lệnh tay như cũ.",
+        "what_is_it": "BẬT: lệnh tay nào lúc bot thấy lần đầu đã có SL hoặc TP (bạn tự đặt) thì bot để yên hoàn toàn: không dời BE, không trượt SL, không chốt lời, không gánh. Bot chỉ quản lý lệnh vào chưa có cả SL lẫn TP. Lệnh bot đang quản lý (lúc đầu chưa có SL/TP) mà bạn kéo SL hoặc TP trên MT5 thì bot VẪN quản lý theo mức mới bạn kéo; muốn bot thôi đụng lệnh đó thì gõ /giu <số lệnh> trên Telegram. SL do bot tự đặt / tự dời không tính là bạn sửa (bot nhớ trong file, tắt mở app vẫn đúng).\n- Lưu ý: lệnh đang mở từ trước bản cập nhật mà đã có SL (kể cả SL bot đặt trước đó) thì bot coi là lệnh có SL và để yên.\n- TẮT: bot quản lý mọi lệnh tay như cũ.",
         "how_to_set": "- BẬT (Mặc định).\n- Telegram: 'set rieng on' / 'set rieng off' (Vàng), 'set btc rieng on', 'set dau rieng on'."
     },
     "manual_cover": {
@@ -14095,7 +14095,8 @@ class KronosDesktopApp:
             usd_per_price_lot = 0.0
         is_ui_thread = (threading.current_thread() is threading.main_thread())
         # Chỉ quản lý lệnh chưa có SL/TP (người dùng yêu cầu 06/12/2026): lần đầu thấy lệnh có SL hoặc TP (người dùng tự
-        # đặt) -> bot không đụng; lệnh bot đang quản lý mà SL/TP đổi khác mức bot biết/vừa gửi -> người dùng tự sửa -> thôi.
+        # đặt) -> bot không đụng. Lệnh bot đang quản lý mà bạn kéo SL/TP -> bot VẪN quản lý theo mức mới (người dùng yêu cầu
+        # 11/12/2026, trước đây bot thôi quản lý); muốn bot thôi đụng lệnh đó thì dùng /giu <ticket>.
         # Luôn theo dõi (cả khi ô tắt) để bật ô lên vẫn phân biệt đúng; chỉ áp dụng khi own_only.
         mg = self._mm_managed_map()
         hands_set = st.setdefault("hands", set())
@@ -14122,12 +14123,12 @@ class KronosDesktopApp:
                     rec["sl"], rec["pend"] = qsl, []
                     mg_changed = True
             else:
-                mg.pop(key, None)
-                hands_set.add(q.ticket)
+                rec["sl"], rec["tp"], rec["pend"] = qsl, qtp, []
                 mg_changed = True
                 if own_only and q.ticket not in hands_log:
                     hands_log.add(q.ticket)
-                    self.log(f"[{_lbl} {symbol}] {_lbl} #{q.ticket}: bạn tự sửa SL/TP -> bot thôi quản lý lệnh này")
+                    self.log(f"[{_lbl} {symbol}] {_lbl} #{q.ticket}: bạn tự kéo SL/TP -> bot vẫn quản lý theo mức mới "
+                             f"(muốn bot thôi đụng lệnh này: /giu {q.ticket})")
         ss_wait = self._ss_wait_set()  # lệnh chờ 2 đầu chưa khớp: giữ bản ghi đăng ký trước (08/12/2026)
         for k in [k for k, r in mg.items() if r.get("sym") == symbol and int(k) not in all_open and int(k) not in ss_wait]:
             mg.pop(k, None)

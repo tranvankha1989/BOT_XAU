@@ -936,7 +936,7 @@ class TestManualCoverBotSl(unittest.TestCase):
 
 
 class TestManualOwnOnly(unittest.TestCase):
-    """06/12/2026: chỉ quản lý lệnh tay lúc đầu chưa có SL lẫn TP; người dùng tự sửa SL/TP thì bot thôi quản lý."""
+    """06/12/2026: chỉ quản lý lệnh tay lúc đầu chưa có SL lẫn TP; 11/12/2026: bạn kéo SL/TP thì bot vẫn quản lý."""
     def setUp(self):
         p = mock.patch.object(b, "mt5", FAKE_MT5)
         p.start()
@@ -974,20 +974,29 @@ class TestManualOwnOnly(unittest.TestCase):
         self._step(app, [_pos(1, price_current=3803.0, sl=3800.2, tp=0.0)], sl_usd=10.0)
         self.assertEqual(app._mm_managed_map()["1"]["sl"], 3800.2)
 
-    def test_nguoi_dung_tu_sua_sl_hoac_them_tp_thi_thoi(self):
+    def test_nguoi_dung_keo_sl_tp_van_quan_ly(self):
+        # 11/12/2026 (người dùng yêu cầu): lệnh bot quản lý mà bạn kéo SL/TP -> bot VẪN quản lý theo mức mới
         app = _app()
-        self._step(app, [_pos(1, price_current=3799.0, sl=0.0, tp=0.0)])
-        self.assertIn("1", app._mm_managed_map())
-        rows = self._step(app, [_pos(1, price_current=3803.0, sl=3795.0, tp=0.0)])
+        self._step(app, [_pos(1, price_current=3799.0, sl=0.0, tp=0.0)], sl_usd=10.0)
+        self.assertEqual([x[:2] for x in _sent(app)], [(1, 3790.0)])                 # bot đặt SL
+        rows = self._step(app, [_pos(1, price_current=3799.5, sl=3795.0, tp=0.0)], sl_usd=10.0)  # bạn kéo SL
         self.assertEqual(_sent(app), [])
-        self.assertIn("bot không đụng", rows[1]["status"])
-        self.assertNotIn("1", app._mm_managed_map())
-        self.assertIn("bạn tự sửa SL/TP", app.log.call_args.args[0])
+        self.assertNotIn("bot không đụng", rows[1]["status"])
+        self.assertEqual(app._mm_managed_map()["1"]["sl"], 3795.0)
+        self.assertIn("bot vẫn quản lý theo mức mới", app.log.call_args.args[0])
+        rows = self._step(app, [_pos(1, price_current=3803.0, sl=3795.0, tp=3830.0)], sl_usd=10.0)  # kéo thêm TP, lãi đủ
+        self.assertEqual(_sent(app), [(1, 3800.2, 3830.0)])                           # dời BE, giữ TP bạn đặt
         app2 = _app()
         self._step(app2, [_pos(2, price_current=3799.0, sl=0.0, tp=0.0)])
-        self._step(app2, [_pos(2, price_current=3803.0, sl=0.0, tp=3820.0)])
-        self.assertEqual(_sent(app2), [])
-        self.assertNotIn("2", app2._mm_managed_map())
+        self._step(app2, [_pos(2, price_current=3803.0, sl=0.0, tp=3820.0)])           # thêm TP sau -> vẫn quản lý
+        self.assertIn("2", app2._mm_managed_map())
+        # lệnh GIỮ (/giu) thì bot không đụng
+        app3 = _app()
+        app3._cm_protected = mock.Mock(return_value={3})
+        self._step(app3, [_pos(3, price_current=3799.0, sl=0.0, tp=0.0)])
+        rows = self._step(app3, [_pos(3, price_current=3803.0, sl=3795.0, tp=0.0)])
+        self.assertEqual(_sent(app3), [])
+        self.assertIn("Lệnh GIỮ", rows[3]["status"])
 
     def test_luu_file_va_nap_lai(self):
         import tempfile
