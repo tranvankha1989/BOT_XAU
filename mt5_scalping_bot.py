@@ -13,6 +13,7 @@ os.chdir(os.path.dirname(os.path.abspath(__file__)))
 import json
 import re
 import math
+import random
 import time
 import types
 import queue
@@ -515,8 +516,8 @@ PARAM_HELP_GUIDE = {
     },
     "sigcopy_round_offset": {
         "title": "Dời Entry số chẵn ra số lẻ",
-        "what_is_it": "Admin hay ghi Entry số chẵn (vd 3648). Giá hay quét sát số chẵn rồi quay đầu nên lệnh chờ đúng 3648 không khớp. Ô này dời Entry 1 (lệnh đầu tiên) đi một chút để khớp SỚM hơn: BUY cộng thêm (3648 thành 3648.3), SELL trừ bớt (3648 thành 3647.7). Entry 2, 3... vẫn theo bước giá cài đặt. Entry 1 đã lẻ (vd 3646.5) giữ nguyên. SL, TP không đổi.",
-        "how_to_set": "- 0.3 (Mặc định). 0 = tắt, đặt đúng mức admin ghi. Tối đa 5."
+        "what_is_it": "Admin hay ghi Entry số chẵn (vd 3648). Giá hay quét sát số chẵn rồi quay đầu nên lệnh chờ đúng 3648 không khớp. Ô này dời Entry 1 (lệnh đầu tiên) đi một chút để khớp SỚM hơn: BUY cộng thêm (3648 thành 3648.212), SELL trừ bớt (3648 thành 3647.788). Mỗi kèo bot tự chọn ngẫu nhiên khoảng dời có 3 chữ số lẻ không có số 0 (vd 0.123, 0.212), từ 0.111 tới số trong ô. Entry 2, 3... vẫn theo bước giá cài đặt. Entry 1 đã lẻ (vd 3646.5) giữ nguyên. SL, TP không đổi.",
+        "how_to_set": "- 0.3 (Mặc định): dời ngẫu nhiên 0.111 tới 0.3. Muốn có cả số như 0.434 thì đặt 0.5. 0 = tắt, đặt đúng mức admin ghi. Tối đa 5."
     },
     "sigcopy_pending_hours": {
         "title": "Thời gian chờ khớp lệnh chờ",
@@ -14648,7 +14649,7 @@ class KronosDesktopApp:
         _entry(sec7.content, "Lot mỗi lệnh:", sv["lot"], "sigcopy_lot", on_s)
         _combo(sec7.content, "Cách vào:", sv["entry_mode"], list(self.SIGCOPY_ENTRY_MODES), "sigcopy_entry_mode", on_s, 22)
         _entry(sec7.content, "Bước giá giữa các lệnh (0 = theo Entry admin):", sv["entry_step"], "sigcopy_entry_step", on_s)
-        _entry(sec7.content, "Dời Entry 1 số chẵn ra số lẻ (giá, 0 = tắt):", sv["round_offset"], "sigcopy_round_offset", on_s)
+        _entry(sec7.content, "Dời Entry 1 số chẵn ra số lẻ (tối đa, giá, 0 = tắt):", sv["round_offset"], "sigcopy_round_offset", on_s)
         _entry(sec7.content, "Thời gian chờ khớp (giờ, 0 = không hủy):", sv["pending_hours"], "sigcopy_pending_hours", on_s)
         _check(sec7.content, "Hủy lệnh chờ còn lại khi chạm TP1 / lệnh 1 dời BE", sv["cancel_on_tp1"],
                "sigcopy_cancel_on_tp1", on_s)
@@ -15101,7 +15102,7 @@ class KronosDesktopApp:
                              f"dùng ô Số lệnh mỗi kèo {n}")
         levels = entry_levels(side, lo, hi, n, float(snap.get("entry_step", 0.0) or 0.0))
         # Entry số chẵn hay bị quét rồi quay đầu (11/12/2026): dời Entry 1 ra số lẻ để khớp sớm hơn (BUY +, SELL -)
-        levels = shift_round_levels(side, levels, float(snap.get("round_offset", 0.0) or 0.0))
+        levels = shift_round_levels(side, levels, float(snap.get("round_offset", 0.0) or 0.0), rnd=random.random)
         point = float(getattr(info, "point", 0.01) or 0.01)
         dev_pts = max(25, int(math.ceil(max(float(tick.ask - tick.bid), 0.0) * 2.0 / point)))
         tp1_map = self.__dict__.setdefault("_sigcopy_tp1", {})
