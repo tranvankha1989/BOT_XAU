@@ -242,6 +242,22 @@ class TestLevels(unittest.TestCase):
         self.assertEqual(entry_levels("SELL", 3626, 3628, 3, 1.5), [3626, 3627.5, 3629])
         self.assertEqual(entry_levels("BUY", 3564, 3566, 1), [3566])
 
+    def test_doi_entry_so_chan(self):
+        # 11/12/2026: Entry số chẵn dời ra số lẻ để khớp sớm hơn (BUY +, SELL -), mức đã lẻ giữ nguyên
+        from trading_modules.signal_parser import shift_round_levels
+        self.assertEqual(shift_round_levels("BUY", [3648, 3646.5], 0.3), [3648.3, 3646.5])
+        self.assertEqual(shift_round_levels("SELL", [3648.0], 0.3), [3647.7])
+        self.assertEqual(shift_round_levels("BUY", [3648.0], 0.0), [3648.0])
+        self.assertEqual(b.KronosDesktopApp.SIGCOPY_DEFAULTS["round_offset"], "0.3")   # người dùng chọn 0.3
+        tin = ("BUY gold Scalp lại nhịp nha ae.\n#Vàng #Gold #Xauusd\nEntry 3646 3648\nSL 3636\n"
+               "TP 3660 - 3665\nNhớ quản lý vốn nha.")
+        app = self.run_handle(tin, 3654.0, 3654.2, snap={"round_offset": 0.3})     # giá còn trên vùng -> 2 BUY LIMIT
+        r = self.reqs(app)
+        self.assertEqual([(x["type"], x["price"]) for x in r], [(2, 3648.3), (2, 3646.3)])
+        self.assertEqual([x["sl"] for x in r], [3636.0, 3636.0])                     # SL không đổi
+        app = self.run_handle(SAMPLE, 3615.0, 3615.2, snap={"round_offset": 0.3})  # SELL 3621 3623 -> 3620.7 3622.7
+        self.assertEqual([x["price"] for x in self.reqs(app)], [3620.7, 3622.7])
+
     def test_sell_gia_chua_toi_dat_2_lenh_cho(self):
         app = self.run_handle(SAMPLE, 3615.0, 3615.2)                   # Entry 3621 3623, giá còn dưới vùng
         r = self.reqs(app)
