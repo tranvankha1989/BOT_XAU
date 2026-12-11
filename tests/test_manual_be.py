@@ -998,6 +998,39 @@ class TestManualOwnOnly(unittest.TestCase):
         self.assertEqual(_sent(app3), [])
         self.assertIn("Lệnh GIỮ", rows[3]["status"])
 
+    def test_quanly_nhan_lenh_co_sl_tu_dau(self):
+        # 11/12/2026: Telegram /quanly <ticket> -> bot quản lý cả lệnh tay có SL/TP từ đầu
+        app = _app()
+        app._cm_protected = mock.Mock(return_value=set())
+        app._cm_protect_save = mock.Mock()
+        pos = [_pos(5, price_current=3801.0, sl=3797.0, tp=3810.0)]
+        rows = self._step(app, pos)
+        self.assertIn("bot không đụng", rows[5]["status"])
+        app._pa_sym_snap = {"XAUUSD": "XAUUSDm"}
+        app._mm_cfg_snap = {"XAUUSD": (True, 1.0, 0.2, 0.0, 0.0)}
+        with mock.patch.object(b, "mt5", FAKE_MT5):
+            txt = app._cm_protect_command("/quanly 5")
+        self.assertIn("Bot nhận quản lý lệnh tay BUY #5", txt)
+        rows = self._step(app, [_pos(5, price_current=3803.0, sl=3797.0, tp=3810.0)])
+        self.assertEqual(_sent(app), [(5, 3800.2, 3810.0)])                           # lãi đủ -> dời BE, giữ TP
+        self.assertEqual(app._mm_managed_map()["5"]["tp"], 3810.0)
+        self.assertNotIn(5, app._mm_adopt)
+        # không thấy lệnh / không phải lệnh tay / thiếu số
+        self.assertIn("Không thấy lệnh #9", app._cm_protect_command("/quanly 9"))
+        app._positions_get_checked = mock.Mock(return_value=[_pos(7, magic=20261201)])
+        self.assertIn("không phải lệnh tay", app._cm_protect_command("/quanly 7"))
+        self.assertIn("Gõ /quanly", app._cm_protect_command("/quanly"))
+
+    def test_quanly_bo_giu(self):
+        app = _app([_pos(6)])
+        prot = {6}
+        app._cm_protected = mock.Mock(return_value=prot)
+        app._cm_protect_save = mock.Mock()
+        app._pa_sym_snap = {"XAUUSD": "XAUUSDm"}
+        txt = app._cm_protect_command("/quanly #6")
+        self.assertEqual(prot, set())
+        self.assertIn("Đã bỏ GIỮ", txt)
+
     def test_luu_file_va_nap_lai(self):
         import tempfile
         with tempfile.TemporaryDirectory() as d:

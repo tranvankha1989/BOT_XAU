@@ -441,7 +441,7 @@ PARAM_HELP_GUIDE = {
     },
     "manual_own_only": {
         "title": "Chỉ quản lý lệnh chưa có SL/TP",
-        "what_is_it": "BẬT: lệnh tay nào lúc bot thấy lần đầu đã có SL hoặc TP (bạn tự đặt) thì bot để yên hoàn toàn: không dời BE, không trượt SL, không chốt lời, không gánh. Bot chỉ quản lý lệnh vào chưa có cả SL lẫn TP. Lệnh bot đang quản lý (lúc đầu chưa có SL/TP) mà bạn kéo SL hoặc TP trên MT5 thì bot VẪN quản lý theo mức mới bạn kéo; muốn bot thôi đụng lệnh đó thì gõ /giu <số lệnh> trên Telegram. SL do bot tự đặt / tự dời không tính là bạn sửa (bot nhớ trong file, tắt mở app vẫn đúng).\n- Lưu ý: lệnh đang mở từ trước bản cập nhật mà đã có SL (kể cả SL bot đặt trước đó) thì bot coi là lệnh có SL và để yên.\n- TẮT: bot quản lý mọi lệnh tay như cũ.",
+        "what_is_it": "BẬT: lệnh tay nào lúc bot thấy lần đầu đã có SL hoặc TP (bạn tự đặt) thì bot để yên hoàn toàn: không dời BE, không trượt SL, không chốt lời, không gánh. Bot chỉ quản lý lệnh vào chưa có cả SL lẫn TP. Lệnh bot đang quản lý (lúc đầu chưa có SL/TP) mà bạn kéo SL hoặc TP trên MT5 thì bot VẪN quản lý theo mức mới bạn kéo; muốn bot thôi đụng lệnh đó thì gõ /giu <số lệnh> trên Telegram. Lệnh có SL/TP từ đầu mà muốn bot quản lý: gõ /quanly <số lệnh>. SL do bot tự đặt / tự dời không tính là bạn sửa (bot nhớ trong file, tắt mở app vẫn đúng).\n- Lưu ý: lệnh đang mở từ trước bản cập nhật mà đã có SL (kể cả SL bot đặt trước đó) thì bot coi là lệnh có SL và để yên.\n- TẮT: bot quản lý mọi lệnh tay như cũ.",
         "how_to_set": "- BẬT (Mặc định).\n- Telegram: 'set rieng on' / 'set rieng off' (Vàng), 'set btc rieng on', 'set dau rieng on'."
     },
     "manual_cover": {
@@ -8779,7 +8779,7 @@ class KronosDesktopApp:
         from_id = chat_id if from_id is None else str(from_id)
         control_cmds = ("tạm dừng", "/pause", "/stop", "bật bot", "chạy", "/resume", "/run", "/start_bot") + \
             self.SIGCOPY_CMD_ON + self.SIGCOPY_CMD_OFF + self.SIGCOPY_CMD_CANCEL
-        is_protect = bool(re.match(r"^(/giu|giữ|/bo_giu|bỏ giữ)(\s|$)", norm_txt))
+        is_protect = bool(re.match(r"^(/giu|giữ|/bo_giu|bỏ giữ|/quanly|/quan_ly)(\s|$)", norm_txt))
         # Gửi riêng số lệnh: '881302323', '#881302323' hoặc '/881302323' = giữ lệnh đó (người dùng yêu cầu 02/12/2026)
         is_bare_id = bool(re.match(r"^[#/]?\d{5,}$", norm_txt))
         if is_bare_id and not self._tg_can_control(chat_id, from_id):
@@ -8865,7 +8865,7 @@ class KronosDesktopApp:
                 lines.append(f"Nhóm bắn kèo: {snap.get('group_id') or 'CHƯA ĐIỀN (bot chưa nghe nhóm nào)'}")
                 lines.append(f"Mỗi kèo {snap.get('n', 1)} lệnh x {float(snap.get('lot', 0.01)):g} lot, "
                              f"lệch tối đa {float(snap.get('max_dev', 2.0)):g} giá")
-            lines.append("Lệnh: /copy_on (bật), /copy_off (tắt), /copy (xem trạng thái), /copy_cancel (hủy mọi lệnh chờ), /giu <số lệnh> hoặc chỉ gửi số lệnh / #số lệnh (bot không đụng lệnh đó), /bo_giu <số lệnh>")
+            lines.append("Lệnh: /copy_on (bật), /copy_off (tắt), /copy (xem trạng thái), /copy_cancel (hủy mọi lệnh chờ), /giu <số lệnh> hoặc chỉ gửi số lệnh / #số lệnh (bot không đụng lệnh đó), /bo_giu <số lệnh>, /quanly <số lệnh> (bot nhận quản lý lệnh tay đó, kể cả lệnh có SL/TP từ đầu)")
             lines.append("Khi copy kèo BẬT, dưới tin bot có nút: Dời BE, Chốt 50% (lệnh copy kèo), Đóng hết (lệnh copy kèo + lệnh tay + mọi lệnh chờ của chúng), Đóng/Hủy BUY, Đóng/Hủy SELL (như Đóng hết nhưng chỉ 1 chiều)")
             self._telegram_api_call(token, "sendMessage", {"chat_id": chat_id, "text": "\n".join(lines)})
 
@@ -8887,7 +8887,7 @@ class KronosDesktopApp:
             # Tin nhắn thường (không phải đúng một lệnh): KHÔNG kích hoạt gì, chỉ gợi ý lệnh hợp lệ (trong nhóm thì im lặng, tránh spam)
             self._telegram_api_call(token, "sendMessage", {
                 "chat_id": chat_id,
-                "text": "ℹ️ Lệnh hợp lệ (gõ đúng nguyên lệnh): /menu, /stats (hoặc 'thống kê'), /ai (hoặc 'phân tích'), /pause (hoặc 'tạm dừng'), /resume (hoặc 'bật bot', 'chạy'), /copy_on, /copy_off, /copy, /copy_cancel (copy kèo), /giu <số lệnh> (bot không đụng lệnh đó), /bo_giu <số lệnh>, set sl10 / set be3 / set tp5 / set tr2 / set gop on / set rieng on / set bao dong / set on / set off (lệnh tay Vàng; BTC / Dầu: set btc ... / set dau ...; gõ 'set' để xem), cb xau 4000 / cb xau off / cb (cảnh báo giá xau, btc, usoil).",
+                "text": "ℹ️ Lệnh hợp lệ (gõ đúng nguyên lệnh): /menu, /stats (hoặc 'thống kê'), /ai (hoặc 'phân tích'), /pause (hoặc 'tạm dừng'), /resume (hoặc 'bật bot', 'chạy'), /copy_on, /copy_off, /copy, /copy_cancel (copy kèo), /giu <số lệnh> (bot không đụng lệnh đó), /bo_giu <số lệnh>, /quanly <số lệnh> (bot nhận quản lý lệnh tay đó), set sl10 / set be3 / set tp5 / set tr2 / set gop on / set rieng on / set bao dong / set on / set off (lệnh tay Vàng; BTC / Dầu: set btc ... / set dau ...; gõ 'set' để xem), cb xau 4000 / cb xau off / cb (cảnh báo giá xau, btc, usoil).",
             })
         elif in_group:
             self._tg_diag("ignore_group", f"Tin trong nhóm không phải lệnh hợp lệ nên bot im lặng: '{text[:30]}' (gõ đúng nguyên lệnh: /menu /stats /ai /pause /resume).", 60.0)
@@ -13902,7 +13902,11 @@ class KronosDesktopApp:
 
     def _cm_protect_command(self, norm_txt: str):
         """Lệnh Telegram giữ lệnh: '/giu <ticket>' (hoặc 'giữ <ticket>'), '/bo_giu <ticket>' ('bỏ giữ <ticket>'), '/giu' xem
-        danh sách. Trả câu trả lời; None nếu không phải lệnh này. Luồng nghe Telegram."""
+        danh sách; '/quanly <ticket>' bot nhận quản lý lệnh tay đó (11/12/2026). Trả câu trả lời; None nếu không phải lệnh này.
+        Luồng nghe Telegram."""
+        mq = re.match(r"^(/quanly|/quan_ly)(?:\s+#?(\d+))?$", norm_txt.strip())
+        if mq:
+            return self._mm_adopt_command(int(mq.group(2)) if mq.group(2) else None)
         m = re.match(r"^(/giu|giữ|/bo_giu|bỏ giữ)(?:\s+#?(\d+))?$", norm_txt.strip())
         if not m:
             m2 = re.match(r"^[#/]?(\d{5,})$", norm_txt.strip())  # chỉ gửi số lệnh / #số / /số = giữ
@@ -13943,6 +13947,48 @@ class KronosDesktopApp:
         return (f"Đã GIỮ lệnh #{t}\n- Bot không đóng, không chốt 50%, không hủy, không dời SL/TP lệnh này"
                 f"\n- Nút Đóng hết / Đóng-Hủy BUY, SELL / Chốt 50% / Dời BE đều bỏ qua lệnh này"
                 f"\n- Bỏ giữ: /bo_giu {t}" + note)
+
+    def _mm_adopt_command(self, t):
+        """Telegram '/quanly <ticket>' (người dùng yêu cầu 11/12/2026): bot nhận quản lý 1 lệnh tay (Magic 0) kể cả lệnh có
+        SL/TP từ đầu (ô 'Chỉ quản lý lệnh chưa có SL/TP' coi là lệnh bạn tự lo). Lệnh đang GIỮ thì bỏ giữ. Chỉ ghi ticket vào
+        _mm_adopt; vòng _manual_be_step (luồng giao diện) nhận vào danh sách bot quản lý (lưu file). Luồng nghe Telegram."""
+        if not t:
+            return "Gõ /quanly <số lệnh>, ví dụ /quanly 881302323"
+        found = None
+        err = False
+        for pk in self.MANUAL_MGR_NAMES:
+            sym = (self.__dict__.get("_pa_sym_snap") or {}).get(pk) or ""
+            if not sym:
+                continue
+            pos = self._positions_get_checked(symbol=sym)
+            if pos is None:
+                err = True
+                continue
+            hit = next((p for p in pos if p.ticket == t), None)
+            if hit is not None:
+                found = (pk, sym, hit)
+                break
+        if found is None:
+            return (f"Chưa đọc được lệnh từ MT5, thử lại sau vài giây." if err
+                    else f"Không thấy lệnh #{t} đang mở trên Vàng / BTC / Dầu, kiểm tra lại số lệnh.")
+        pk, sym, p = found
+        if int(getattr(p, "magic", -1)) != 0:
+            return f"Lệnh #{t} không phải lệnh tay (Magic {getattr(p, 'magic', '?')}): /quanly chỉ dùng cho lệnh vào tay."
+        notes = []
+        prot = self._cm_protected()
+        if t in prot:
+            prot.discard(t)
+            self._cm_protect_save()
+            notes.append("- Đã bỏ GIỮ lệnh này")
+        self.__dict__.setdefault("_mm_adopt", set()).add(t)
+        mm_on = (self.__dict__.get("_mm_cfg_snap") or {}).get(pk)
+        if mm_on is not None and not mm_on[0]:
+            notes.append(f"- Lưu ý: quản lý lệnh tay {self.MANUAL_MGR_NAMES[pk]} đang TẮT (gõ set on để bật), bot chưa sửa lệnh")
+        side = "BUY" if p.type == mt5.POSITION_TYPE_BUY else "SELL"
+        self.log(f"[Lệnh tay {sym}] /quanly #{t}: bot nhận quản lý lệnh {side} này")
+        return (f"Bot nhận quản lý lệnh tay {side} #{t} ({sym})\n- Dời BE, trượt SL, chốt lời theo thông số Mục 6, "
+                f"tính từ SL/TP hiện tại của lệnh\n- Bạn kéo SL/TP thì bot vẫn quản lý theo mức mới\n"
+                f"- Thôi quản lý: /giu {t}" + ("\n" + "\n".join(notes) if notes else ""))
 
     def _cm_notify(self, kind: str, text: str, event: str = None):
         """Báo 1 sự kiện lệnh copy kèo (kind 'copy') / lệnh tay ('manual') lên nhật ký + Telegram (người dùng yêu cầu
@@ -14105,8 +14151,17 @@ class KronosDesktopApp:
         hands_log.intersection_update(open_t)
         tol_px = 1.5 * (10 ** -digits)
         mg_changed = False
+        adopt = self.__dict__.get("_mm_adopt")
         for q in manual:
             key, qsl, qtp = str(q.ticket), float(getattr(q, "sl", 0.0) or 0.0), float(getattr(q, "tp", 0.0) or 0.0)
+            if adopt and q.ticket in adopt:
+                # Telegram /quanly (11/12/2026): nhận vào danh sách bot quản lý với SL/TP hiện tại, kể cả lệnh có SL/TP từ đầu
+                adopt.discard(q.ticket)
+                mg[key] = {"sym": symbol, "sl": qsl, "tp": qtp, "pend": []}
+                hands_set.discard(q.ticket)
+                hands_log.discard(q.ticket)
+                mg_changed = True
+                continue
             rec = mg.get(key)
             if rec is None:
                 if q.ticket not in hands_set:
