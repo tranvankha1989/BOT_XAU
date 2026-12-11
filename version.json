@@ -1,6 +1,6 @@
 {
-  "version": "1.4.4",
+  "version": "1.4.5",
   "name": "Trading AI PRO by Kha Tran Design",
   "release_date": "2026-12-11",
-  "description": "Phiên bản v1.4.4:\n- Lệnh tay: lệnh bot đang quản lý (lúc đầu chưa có SL/TP) mà bạn kéo SL hoặc TP thì bot VẪN quản lý tiếp theo mức mới (dời BE, trượt SL, chốt lời). Lệnh có SL/TP ngay từ đầu thì bot vẫn không đụng. Muốn bot thôi đụng 1 lệnh: gõ /giu <số lệnh> trên Telegram.\n- Copy kèo: Entry 1 số chẵn dời ra số lẻ ngẫu nhiên kiểu 3648.123, 3648.212 (không có số 0), từ 0.111 tới số trong ô Mục 7."
+  "description": "Phiên bản v1.4.5:\n- Lệnh tay: lệnh Telegram /quanly <số lệnh> để bot nhận quản lý lệnh tay đã có SL/TP từ đầu (dời BE, trượt SL, chốt lời theo mức hiện tại). Lệnh đang GIỮ thì bỏ giữ.\n- Mục 6/7/8: các ô tính theo giá nay nhập theo PIP, cạnh ô có chữ '=x giá'. Mục 6 có ô '1 pip = ? giá' cho từng mã (Vàng 0.1, BTC 1, Dầu 0.01), sửa theo sàn. Cài đặt cũ giữ nguyên mức giá (vd 3 giá vàng hiện là 30 pip).\n- Telegram: set be30 = dời BE khi lãi 30 pip (vàng = 3 giá). Lưu ý: set be3 bây giờ chỉ là 3 pip."
 }
