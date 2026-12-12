@@ -8649,7 +8649,7 @@ class KronosDesktopApp:
             self._telegram_api_call(token, "answerCallbackQuery", {
                 "callback_query_id": cq_id, "text": self._tg_deny_control_text(chat_id), "show_alert": True})
             return
-        if data in dict((d, t) for t, d in self.SIGCOPY_BUTTONS):
+        if data in dict((d, t) for t, d in self.SIGCOPY_BUTTONS) or data in self._SIGCOPY_CONFIRM:
             # Admin nhóm Telegram của bạn cũng bấm được 3 nút này (người dùng chọn 01/12/2026); việc khác vẫn chỉ ID Mục 5
             snap = self.__dict__.get("_sigcopy_snap") or {}
             # Ô 'Cho MỌI thành viên nhóm bấm' (người dùng yêu cầu 01/12/2026): ai trong nhóm Mục 5 bấm cũng được
@@ -11130,7 +11130,7 @@ class KronosDesktopApp:
                     "kr_revcut": "AI ĐẢO CHIỀU - CẮT LỖ CHỦ ĐỘNG", "kr_rev": "AI ĐẢO CHIỀU - CHỐT LÃI",
                     "kr_basket": "CHỐT LỜI CHÙM LỆNH", "kr_daily": "CHẠM GIỚI HẠN LÃI/LỖ NGÀY",
                     "kr_manual": "ĐÓNG TAY", "kr_all": "ĐÓNG TẤT CẢ (TAY)", "kr_mtp": "CHỐT LỜI LỆNH TAY (USD)",
-                    "kr_cpall": "ĐÓNG HẾT COPY KÈO (TELEGRAM)", "kr_cphalf": "CHỐT 50% COPY KÈO (TELEGRAM)",
+                    "kr_cpall": "ĐÓNG HẾT / ĐÓNG-HỦY (NÚT TELEGRAM)", "kr_cphalf": "CHỐT 50% COPY KÈO (TELEGRAM)",
                 }
                 for _k in sorted(_kr_reasons, key=len, reverse=True):
                     if _k in cmt:
@@ -14953,6 +14953,9 @@ class KronosDesktopApp:
     SIGCOPY_BUTTONS = (("Dời BE", "cp_be"), ("Chốt 50%", "cp_half"), ("Đóng hết", "cp_close"),
                        ("Đóng/Hủy BUY", "cp_close_buy"), ("Đóng/Hủy SELL", "cp_close_sell"))
     _SIGCOPY_CLOSE_SIDE = {"cp_close": None, "cp_close_buy": True, "cp_close_sell": False}
+    # Nút trả lời câu hỏi xác nhận Đóng hết (người dùng yêu cầu 13/12/2026)
+    _SIGCOPY_CONFIRM = ("cp_close_ok", "cp_close_no")
+    _CP_CLOSE_CONFIRM_SECS = 60
 
     def _sigcopy_set_enabled(self, on: bool):
         """Lệnh Telegram /copy_on, /copy_off (luồng giao diện): đổi ô bật, lưu cài đặt, ghi log như bấm tay."""
@@ -15386,10 +15389,35 @@ class KronosDesktopApp:
         Việc gửi lệnh MT5 chạy ở luồng riêng; đang chạy dở thì bỏ lần bấm mới (chống bấm đúp)."""
         def _ans(text, alert=False):
             self._telegram_api_call(token, "answerCallbackQuery", {"callback_query_id": cq_id, "text": text, "show_alert": alert})
+        if data == "cp_close":
+            # 'Đóng hết' (người dùng yêu cầu 13/12/2026): đóng MỌI lệnh mọi mã nên hỏi xác nhận trước;
+            # bấm 'Xác nhận đóng hết' trong 60 giây mới làm
+            self.__dict__["_cp_close_ask"] = time.time()
+            _ans("Bấm 'Xác nhận đóng hết' để làm.")
+            syms = ", ".join(self._cp_all_symbols()) or "chưa có mã"
+            head = f"{who} bấm Đóng hết." if who else "Bạn bấm Đóng hết."
+            self._telegram_send_with_keyboard(
+                token, chat_id,
+                f"{head}\nXác nhận ĐÓNG MỌI LỆNH đang mở và HỦY MỌI LỆNH CHỜ ({syms}), gồm cả lệnh bot AI, "
+                f"lệnh copy và lệnh tay? Chỉ chừa lệnh GIỮ.\nNút xác nhận hết hạn sau {self._CP_CLOSE_CONFIRM_SECS} giây.",
+                reply_markup={"inline_keyboard": [[{"text": "Xác nhận đóng hết", "callback_data": "cp_close_ok"},
+                                                   {"text": "Không", "callback_data": "cp_close_no"}]]})
+            return
+        if data == "cp_close_no":
+            self.__dict__["_cp_close_ask"] = 0
+            _ans("Đã hủy, không đóng lệnh nào.")
+            self._telegram_send_with_keyboard(token, chat_id, (f"{who}: " if who else "") + "Đã hủy Đóng hết, không đóng lệnh nào.")
+            return
         if self.__dict__.get("_sigcopy_btn_busy"):
             _ans("Đang xử lý lần bấm trước, chờ chút.")
             return
-        # 'Đóng hết' bấm 1 lần là làm (người dùng chọn 01/12/2026, bỏ bước bấm 2 lần xác nhận)
+        if data == "cp_close_ok":
+            t0 = float(self.__dict__.get("_cp_close_ask") or 0)
+            if time.time() - t0 > self._CP_CLOSE_CONFIRM_SECS:
+                _ans("Hết hạn xác nhận, bấm lại Đóng hết.", alert=True)
+                return
+            self.__dict__["_cp_close_ask"] = 0
+            data = "cp_close"
         self.__dict__["_sigcopy_btn_busy"] = True
         _ans("Đang xử lý...")
         threading.Thread(target=self._sigcopy_button_run, args=(data, chat_id, token, who), daemon=True).start()
@@ -15411,9 +15439,77 @@ class KronosDesktopApp:
         except Exception:
             pass
 
+    def _cp_all_symbols(self) -> list:
+        """Các mã bot biết (Vàng, BTC, Dầu) cho nút Đóng hết. Luồng nền: chỉ đọc bản chụp / dict, không đọc ô Tk."""
+        snap = self.__dict__.get("_sigcopy_snap") or {}
+        prof = getattr(self, "profile_settings", None) or {}
+        cands = [snap.get("symbol")] + [(prof.get(pk) or {}).get("symbol") for pk in ("XAUUSD", "BTCUSD")]
+        cands.append((self.__dict__.get("_mm_sym_snap") or {}).get("USOIL") or self.MANUAL_MGR_DEFAULTS["USOIL"]["symbol"])
+        out = []
+        for s in cands:
+            s = str(s or "").strip()
+            if s and s not in out:
+                out.append(s)
+        return out
+
+    def _cp_close_everything(self, who: str = "") -> str:
+        """Nút Đóng hết (người dùng yêu cầu 13/12/2026, chạy sau khi bấm xác nhận): hủy MỌI lệnh chờ rồi đóng MỌI lệnh
+        đang mở của các mã Vàng / BTC / Dầu, mọi Magic (bot AI, Buy Sell 2 đầu, copy kèo, lệnh tay). Chỉ chừa lệnh GIỮ (/giu).
+        Luồng nền; trả câu báo kết quả."""
+        why = f"{who} bấm Đóng hết trên Telegram" if who else "bấm Đóng hết trên Telegram"
+        syms = self._cp_all_symbols()
+        if not syms:
+            return "Đóng hết: chưa có mã nào để đóng."
+        prot = self._cm_protected()
+        fn = getattr(mt5, "orders_get", None)
+        n_rm, rm_bad, ok_n, n_pos, pnl, bad, kept, unread = 0, [], 0, 0, 0.0, [], [], []
+        for sym in syms:
+            # Hủy lệnh chờ trước để không khớp thêm lệnh trong lúc đóng
+            if fn is not None:
+                with self._mt5_lock:
+                    ords = fn(symbol=sym)
+                for o in (ords or []):
+                    if o.ticket in prot:
+                        kept.append(f"#{o.ticket}")
+                        continue
+                    if getattr(o, "magic", None) == self.SIGCOPY_MAGIC:
+                        ok = self._sigcopy_remove_order(o, why)
+                    else:
+                        ok, _r, _e = self._send_mt5_order_with_retry({"action": mt5.TRADE_ACTION_REMOVE, "order": o.ticket}, sym,
+                                                                      context_tag=f"CPALL_RM_#{o.ticket}", max_retries=2)
+                    if ok:
+                        n_rm += 1
+                    else:
+                        rm_bad.append(f"#{o.ticket}")
+            raw = self._positions_get_checked(symbol=sym)
+            if raw is None:
+                unread.append(sym)
+                continue
+            for p in raw:
+                if p.ticket in prot:
+                    kept.append(f"#{p.ticket}")
+                    continue
+                n_pos += 1
+                ok, _m = self._close_single_pos(p, reason="CPALL")
+                if ok:
+                    ok_n += 1
+                    pnl += float(getattr(p, "profit", 0.0) or 0.0)
+                else:
+                    bad.append(f"#{p.ticket}")
+        self.log(f"🧹 [Đóng hết] {why}: đóng {ok_n}/{n_pos} lệnh, hủy {n_rm} lệnh chờ ({', '.join(syms)})")
+        return (f"Đóng hết ({', '.join(syms)}):\n- Đã đóng {ok_n}/{n_pos} lệnh (mọi loại), lãi/lỗ khoảng {pnl:+.2f}$\n"
+                f"- Hủy {n_rm} lệnh chờ"
+                + (f"\n- KHÔNG đóng được: {', '.join(bad)}" if bad else "")
+                + (f"\n- KHÔNG hủy được lệnh chờ: {', '.join(rm_bad)}" if rm_bad else "")
+                + (f"\n- Không đọc được lệnh mã: {', '.join(unread)} (bấm lại sau)" if unread else "")
+                + (f"\n- Giữ nguyên (lệnh GIỮ): {', '.join(kept)}" if kept else ""))
+
     def _sigcopy_manual_action(self, data: str, who: str = "bạn") -> str:
         """Làm việc của 1 nút trên mọi lệnh copy kèo (Magic SIGCOPY_MAGIC) mã Vàng đang mở. Trả câu báo kết quả. Luồng nền.
         who: người bấm (ghi vào lý do hủy lệnh chờ / dời BE)."""
+        if data == "cp_close":
+            # Đóng hết (người dùng yêu cầu 13/12/2026, đã bấm xác nhận): mọi lệnh mọi mã, xem _cp_close_everything
+            return self._cp_close_everything(who)
         snap = self.__dict__.get("_sigcopy_snap") or {}
         symbol = str(snap.get("symbol", "") or "")
         if not symbol:
@@ -15422,33 +15518,30 @@ class KronosDesktopApp:
         if raw is None:
             return "Không đọc được lệnh từ MT5, bấm lại sau."
         prot = self._cm_protected()
-        kept = [p for p in raw if p.ticket in prot and getattr(p, "magic", None) in (0, self.SIGCOPY_MAGIC)]
+        kept = [p for p in raw if p.ticket in prot and getattr(p, "magic", None) == self.SIGCOPY_MAGIC]
         raw = [p for p in raw if p.ticket not in prot]
         mine = [p for p in raw if getattr(p, "magic", None) == self.SIGCOPY_MAGIC]
         if data in self._SIGCOPY_CLOSE_SIDE:
-            # Đóng hết (người dùng yêu cầu 01/12/2026): lệnh copy kèo + lệnh tay (Magic 0) mã Vàng, hủy mọi lệnh chờ của cả hai.
-            # Đóng/Hủy BUY, Đóng/Hủy SELL (02/12/2026): như Đóng hết nhưng chỉ lệnh + lệnh chờ đúng chiều đó.
-            # Lệnh bot AI (Magic hồ sơ) KHÔNG đụng.
+            # Đóng/Hủy BUY, Đóng/Hủy SELL (người dùng yêu cầu 13/12/2026, thay bản 02/12): CHỈ lệnh copy kèo + lệnh chờ
+            # copy kèo đúng chiều đó. Lệnh tay (Magic 0) và lệnh bot AI KHÔNG đụng.
             want = self._SIGCOPY_CLOSE_SIDE[data]
             buy_t = getattr(mt5, "POSITION_TYPE_BUY", 0)
-            sel = [p for p in raw if (want is None or (getattr(p, "type", -1) == buy_t) == want)]
-            word = "Đóng hết" if want is None else ("Đóng/Hủy BUY" if want else "Đóng/Hủy SELL")
+            sel = [p for p in mine if (getattr(p, "type", -1) == buy_t) == want]
+            kept = [p for p in kept if (getattr(p, "type", -1) == buy_t) == want]
+            word = "Đóng/Hủy BUY" if want else "Đóng/Hủy SELL"
             n_rm = self._sigcopy_cancel_all(f"{who} bấm {word} trên Telegram" if who else f"bấm {word} trên Telegram",
-                                            include_manual=True, side=want)
-            mine = [p for p in sel if getattr(p, "magic", None) == self.SIGCOPY_MAGIC]
-            n_man = sum(1 for p in sel if getattr(p, "magic", None) == 0)
-            mine = mine + [p for p in sel if getattr(p, "magic", None) == 0]
-            sw = "" if want is None else (" BUY" if want else " SELL")
+                                            include_manual=False, side=want)
+            sw = " BUY" if want else " SELL"
             ok_n, pnl, bad = 0, 0.0, []
-            for p in mine:
+            for p in sel:
                 ok, _m = self._close_single_pos(p, reason="CPALL")
                 if ok:
                     ok_n += 1
                     pnl += float(getattr(p, "profit", 0.0) or 0.0)
                 else:
                     bad.append(f"#{p.ticket}")
-            return (f"{word}:\n- Đã đóng {ok_n}/{len(mine)} lệnh{sw} (copy kèo + {n_man} lệnh tay), lãi/lỗ khoảng {pnl:+.2f}$\n"
-                    f"- Hủy {n_rm} lệnh chờ{sw}"
+            return (f"{word}:\n- Đã đóng {ok_n}/{len(sel)} lệnh copy kèo{sw}, lãi/lỗ khoảng {pnl:+.2f}$\n"
+                    f"- Hủy {n_rm} lệnh chờ copy kèo{sw}\n- Lệnh tay không đụng"
                     + (f"\n- KHÔNG đóng được: {', '.join(bad)}" if bad else "")
                     + (f"\n- Giữ nguyên (lệnh GIỮ): {', '.join(f'#{p.ticket}' for p in kept)}" if kept else ""))
         if not mine:

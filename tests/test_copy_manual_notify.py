@@ -60,11 +60,10 @@ class TestProtect(unittest.TestCase):
 
     def test_dong_het_bo_qua_lenh_giu(self):
         a = make_app()
-        a._positions_get_checked = mock.Mock(return_value=[pos(1), pos(2), pos(3, magic=0)])
+        a._positions_get_checked = mock.Mock(side_effect=lambda symbol=None: [pos(1), pos(2), pos(3, magic=0)] if symbol == a._sigcopy_snap.get("symbol") else [])
         a._close_single_pos = mock.Mock(return_value=(True, "ok"))
-        a._sigcopy_cancel_all = mock.Mock(return_value=0)
         a.__dict__["_cm_protect_set"] = {2}
-        with mock.patch.multiple(b.mt5, create=True, POSITION_TYPE_BUY=0):
+        with mock.patch.multiple(b.mt5, create=True, POSITION_TYPE_BUY=0, orders_get=mock.Mock(return_value=[])):
             out = a._sigcopy_manual_action("cp_close")
         self.assertEqual(sorted(c.args[0].ticket for c in a._close_single_pos.call_args_list), [1, 3])
         self.assertIn("Giữ nguyên (lệnh GIỮ): #2", out)

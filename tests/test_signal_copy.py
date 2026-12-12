@@ -561,24 +561,33 @@ class TestButtons(unittest.TestCase):
         self.assertIn("quá nhỏ", out)
 
     def test_dong_het(self):
-        # Đóng hết = lệnh copy + lệnh tay (Magic 0) + hủy lệnh chờ của cả hai; lệnh bot AI không đụng (01/12/2026)
-        a = self.app([self.pos(1), self.pos(2), self.pos(3, magic=0), self.pos(4, magic=20260501)])
-        with self.mt5():
+        # Đóng hết (13/12/2026): mọi lệnh mọi mã (copy, tay, bot AI), hủy mọi lệnh chờ trước; chỉ chừa lệnh GIỮ
+        a = self.app([self.pos(1), self.pos(3, magic=0), self.pos(4, magic=20260501)])
+        a.profile_settings = {"XAUUSD": {"symbol": "XAUUSDm"}, "BTCUSD": {"symbol": "BTCUSDm"}}
+        a._send_mt5_order_with_retry = mock.Mock(return_value=(True, None, None))
+        a._sigcopy_remove_order = mock.Mock(return_value=True)
+        ords = [types.SimpleNamespace(ticket=7, magic=0, type=2), types.SimpleNamespace(ticket=8, magic=b.KronosDesktopApp.SIGCOPY_MAGIC, type=3)]
+        og = mock.Mock(side_effect=lambda symbol=None: ords if symbol == "XAUUSDm" else [])
+        with self.mt5(), mock.patch.multiple(b.mt5, create=True, orders_get=og, TRADE_ACTION_REMOVE=8):
+            a._positions_get_checked = mock.Mock(side_effect=lambda symbol=None: [self.pos(1), self.pos(3, magic=0), self.pos(4, magic=20260501)] if symbol == "XAUUSDm" else [])
             out = a._sigcopy_manual_action("cp_close")
-        self.assertEqual(sorted(c.args[0].ticket for c in a._close_single_pos.call_args_list), [1, 2, 3])
-        a._sigcopy_cancel_all.assert_called_once_with("bạn bấm Đóng hết trên Telegram", include_manual=True, side=None)
-        self.assertIn("- Hủy 1 lệnh chờ", out)
-        self.assertIn("1 lệnh tay", out)
+        self.assertEqual(sorted(c.args[0].ticket for c in a._close_single_pos.call_args_list), [1, 3, 4])
+        self.assertEqual({c.kwargs["symbol"] for c in og.call_args_list}, {"XAUUSDm", "BTCUSDm", "USOILm"})
+        a._sigcopy_remove_order.assert_called_once()                      # lệnh chờ copy hủy qua hàm copy
+        self.assertEqual(a._send_mt5_order_with_retry.call_args[0][0]["order"], 7)
+        self.assertIn("Đã đóng 3/3 lệnh", out)
+        self.assertIn("Hủy 2 lệnh chờ", out)
 
     def test_dong_huy_theo_chieu(self):
-        # Đóng/Hủy SELL (02/12/2026): chỉ lệnh SELL copy + tay, lệnh chờ SELL; kèo BUY không đụng
+        # Đóng/Hủy SELL (13/12/2026): chỉ lệnh copy SELL + lệnh chờ copy SELL; lệnh tay và kèo BUY không đụng
         a = self.app([self.pos(1, typ=0), self.pos(2, typ=1), self.pos(3, typ=1, magic=0), self.pos(4, typ=0, magic=0)])
         with self.mt5():
             out = a._sigcopy_manual_action("cp_close_sell", who="An (admin nhóm)")
-        self.assertEqual(sorted(c.args[0].ticket for c in a._close_single_pos.call_args_list), [2, 3])
+        self.assertEqual(sorted(c.args[0].ticket for c in a._close_single_pos.call_args_list), [2])
         a._sigcopy_cancel_all.assert_called_once_with("An (admin nhóm) bấm Đóng/Hủy SELL trên Telegram",
-                                                      include_manual=True, side=False)
-        self.assertIn("lệnh chờ SELL", out)
+                                                      include_manual=False, side=False)
+        self.assertIn("lệnh chờ copy kèo SELL", out)
+        self.assertIn("Lệnh tay không đụng", out)
 
     def test_huy_lenh_cho_theo_chieu(self):
         a = make_app()
@@ -621,15 +630,30 @@ class TestButtons(unittest.TestCase):
             self.assertEqual(a._sigcopy_cancel_all("x"), 1)                       # /copy_cancel: chỉ lệnh chờ copy
             self.assertEqual(a._sigcopy_cancel_all("x", include_manual=True), 2)  # Đóng hết: cả lệnh chờ tay
 
-    def test_dong_het_bam_1_lan_va_chi_chu_bot(self):
+    def test_dong_het_phai_xac_nhan_va_chi_chu_bot(self):
         a = make_app()
         a._telegram_api_call = mock.Mock()
+        a._telegram_send_with_keyboard = mock.Mock()
+        a._cp_all_symbols = mock.Mock(return_value=["XAUUSDm"])
         with mock.patch.object(b.threading, "Thread") as th:
             a._sigcopy_button("cp_close", "q1", "111", "T")
+            th.assert_not_called()                                   # bấm Đóng hết: chỉ hỏi xác nhận
+            kb = a._telegram_send_with_keyboard.call_args[1]["reply_markup"]["inline_keyboard"][0]
+            self.assertEqual([x["callback_data"] for x in kb], ["cp_close_ok", "cp_close_no"])
+            a._sigcopy_button("cp_close_no", "q2", "111", "T")
+            a._sigcopy_button("cp_close_ok", "q3", "111", "T")
+            th.assert_not_called()                                   # đã bấm Không -> xác nhận vô hiệu
+            a._sigcopy_button("cp_close", "q4", "111", "T")
+            a.__dict__["_cp_close_ask"] = time.time() - 61
+            a._sigcopy_button("cp_close_ok", "q5", "111", "T")
+            th.assert_not_called()                                   # quá 60 giây
+            a._sigcopy_button("cp_close", "q6", "111", "T")
+            a._sigcopy_button("cp_close_ok", "q7", "111", "T")
             th.assert_called_once()
+            self.assertEqual(th.call_args[1]["args"][0], "cp_close")
         a._tg_can_control = mock.Mock(return_value=False)
         a._sigcopy_button = mock.Mock()
-        a._handle_telegram_callback({"id": "q3", "data": "cp_be", "from": {"id": 999}, "message": {}}, "111", "T")
+        a._handle_telegram_callback({"id": "q8", "data": "cp_close_ok", "from": {"id": 999}, "message": {}}, "111", "T")
         a._sigcopy_button.assert_not_called()
 
     def test_admin_nhom_bam_duoc_3_nut_copy(self):
