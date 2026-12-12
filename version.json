@@ -1,6 +1,6 @@
 {
-  "version": "1.4.5",
+  "version": "1.4.6",
   "name": "Trading AI PRO by Kha Tran Design",
-  "release_date": "2026-12-11",
-  "description": "Phiên bản v1.4.5:\n- Lệnh tay: lệnh Telegram /quanly <số lệnh> để bot nhận quản lý lệnh tay đã có SL/TP từ đầu (dời BE, trượt SL, chốt lời theo mức hiện tại). Lệnh đang GIỮ thì bỏ giữ.\n- Mục 6/7/8: các ô tính theo giá nay nhập theo PIP, cạnh ô có chữ '=x giá'. Mục 6 có ô '1 pip = ? giá' cho từng mã (Vàng 0.1, BTC 1, Dầu 0.01), sửa theo sàn. Cài đặt cũ giữ nguyên mức giá (vd 3 giá vàng hiện là 30 pip).\n- Telegram: set be30 = dời BE khi lãi 30 pip (vàng = 3 giá). Lưu ý: set be3 bây giờ chỉ là 3 pip."
+  "release_date": "2026-12-13",
+  "description": "Phiên bản v1.4.6:\n- Nút Telegram Đóng/Hủy BUY, Đóng/Hủy SELL: nay CHỈ đóng lệnh copy kèo và hủy lệnh chờ copy kèo đúng chiều, KHÔNG đụng lệnh tay.\n- Nút Đóng hết: bấm xong bot hỏi lại, phải bấm 'Xác nhận đóng hết' trong 60 giây mới làm (bấm 'Không' là thôi). Khi xác nhận: hủy MỌI lệnh chờ và đóng MỌI lệnh đang mở của Vàng, BTC, Dầu (gồm lệnh bot AI, Buy Sell 2 đầu, copy kèo, lệnh tay). Lệnh GIỮ (/giu) vẫn để nguyên."
 }
