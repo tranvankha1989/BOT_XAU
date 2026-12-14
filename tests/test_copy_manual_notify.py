@@ -175,6 +175,33 @@ class TestTodayStats(unittest.TestCase):
         self.assertEqual(st["copy"], (2.0, 1, 1, 0))
         self.assertEqual(st["manual"], (0.01, 0, 0, 1))
 
+    def test_bao_cao_toan_dien_co_lenh_tay_btc(self):
+        a = make_app()
+        a.profile_ctx = {"XAUUSD": {"auto_loop_running": False}, "BTCUSD": {"auto_loop_running": False}}
+        a._get_profile_cfg = mock.Mock(side_effect=lambda pk: {"symbol": "XAUUSDc" if pk == "XAUUSD" else "BTCUSDc"})
+        a._manual_mgr_symbol = mock.Mock(return_value="USOILc")
+        a._get_today_deals_stats = mock.Mock(return_value=(0.0, 0, None))
+        a._get_today_closed_deals = mock.Mock(return_value=[])
+        a._cm_today_stats = mock.Mock(side_effect=lambda sym: {
+            "XAUUSDc": {"copy": (-10.0, 1, 1, 0), "manual": (5.0, 1, 0, 0)},
+            "BTCUSDc": {"copy": (0.0, 0, 0, 0), "manual": (25.5, 2, 1, 0)},
+            "USOILc": {"copy": (0.0, 0, 0, 0), "manual": (3.5, 1, 0, 0)},
+        }[sym])
+        a._cm_protected = mock.Mock(return_value=set())
+        acc = types.SimpleNamespace(login=263688992, balance=3000.0, equity=3000.0)
+        with mock.patch.multiple(b.mt5, create=True, account_info=mock.Mock(return_value=acc),
+                                 positions_get=mock.Mock(return_value=[]),
+                                 orders_get=mock.Mock(return_value=[])), \
+                mock.patch.object(b, "MT5_AVAILABLE", True):
+            rep = a._generate_telegram_stats_report()
+        self.assertIn("LỆNH TAY (XAUUSDc):", rep)
+        self.assertIn("LỆNH TAY BTC (BTCUSDc):", rep)
+        self.assertIn("• Lãi ngày (lệnh đã đóng): +25.50 USD", rep)
+        self.assertIn("• 3 lệnh: 2W - 1L - 0 hòa", rep)
+        self.assertIn("LỆNH TAY DẦU (USOILc):", rep)
+        # Tổng lãi/lỗ hôm nay: -10 + 5 + 25.5 + 3.5 = +24.00 USD
+        self.assertIn("Tổng Lãi/Lỗ hôm nay: +24.00 USD", rep)
+
 
 class TestChartStable(unittest.TestCase):
     def test_truc_gia_khong_nhay_khi_van_vua(self):

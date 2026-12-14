@@ -9082,13 +9082,15 @@ class KronosDesktopApp:
 
         floating_profit = sum(float(p.profit) for p in open_positions) if open_positions else 0.0
         cm = self._cm_today_stats(sym_xau)  # lệnh copy kèo + lệnh tay mã Vàng (02/12/2026)
+        cm_btc = self._cm_today_stats(sym_btc) if sym_btc and sym_btc != sym_xau else {}
         # Lệnh tay Dầu (người dùng yêu cầu 02/12/2026): chỉ có lệnh tay, không có bot
         try:
             sym_oil = self._manual_mgr_symbol("USOIL")
         except Exception:
             sym_oil = ""
-        cm_oil = self._cm_today_stats(sym_oil) if sym_oil and sym_oil != sym_xau else {}
+        cm_oil = self._cm_today_stats(sym_oil) if sym_oil and sym_oil not in (sym_xau, sym_btc) else {}
         total_pnl = (pnl_xau + pnl_btc + floating_profit + sum(v[0] for v in cm.values())
+                     + (cm_btc["manual"][0] if "manual" in cm_btc else 0.0)
                      + (cm_oil["manual"][0] if "manual" in cm_oil else 0.0))
 
         lines = [
@@ -9113,6 +9115,10 @@ class KronosDesktopApp:
                 v_pnl, v_w, v_l, v_be = cm[kind]
                 lines += ["", f"{title} ({sym_xau}):", f"   • Lãi ngày (lệnh đã đóng): {v_pnl:+,.2f} USD",
                           f"   • {v_w + v_l + v_be} lệnh: {v_w}W - {v_l}L - {v_be} hòa"]
+        if "manual" in cm_btc:
+            v_pnl, v_w, v_l, v_be = cm_btc["manual"]
+            lines += ["", f"LỆNH TAY BTC ({sym_btc}):", f"   • Lãi ngày (lệnh đã đóng): {v_pnl:+,.2f} USD",
+                      f"   • {v_w + v_l + v_be} lệnh: {v_w}W - {v_l}L - {v_be} hòa"]
         if "manual" in cm_oil:
             v_pnl, v_w, v_l, v_be = cm_oil["manual"]
             lines += ["", f"LỆNH TAY DẦU ({sym_oil}):", f"   • Lãi ngày (lệnh đã đóng): {v_pnl:+,.2f} USD",
