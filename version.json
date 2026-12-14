@@ -1,6 +1,6 @@
 {
-  "version": "1.4.9",
+  "version": "1.4.10",
   "name": "Trading AI PRO by Kha Tran Design",
   "release_date": "2026-12-14",
-  "description": "Phiên bản v1.4.9:\n- Thêm dòng chữ mờ quy đổi ra GIÁ nằm ngay phía dưới tất cả các ô thông số liên quan (pip, USD/$, R, x ATR, k*Spread, Giá) trên toàn bộ Menu (Mục 2, 3, 6, 7, 8), cập nhật trực tiếp ngay khi đang gõ và hết bị cắt chữ.\n- Các ô USD (Lệnh tay Vàng/BTC/Dầu, Buy Sell 2 đầu, Chốt lời chùm, Lãi/Lỗ ngày) tự lấy trade_tick_value/trade_tick_size thật từ MT5 để quy đổi chuẩn cả tài khoản USD lẫn Cent (USC).\n- Tự cập nhật quy đổi khi đổi Lot, SL tối đa, Mã MT5, 1 pip = ? giá, chuyển tab hoặc kết nối MT5."
+  "description": "Phiên bản v1.4.10:\n- Bổ sung mục LỆNH TAY BTC vào Báo cáo toàn diện Telegram (hiển thị lãi ngày và thống kê thắng/thua/hòa của lệnh tay BTC tương tự Vàng và Dầu).\n- Cộng đầy đủ lãi/lỗ lệnh tay BTC đã đóng trong ngày vào dòng Tổng Lãi/Lỗ hôm nay của báo cáo."
 }
