@@ -1,6 +1,6 @@
 {
-  "version": "1.4.8",
+  "version": "1.4.9",
   "name": "Trading AI PRO by Kha Tran Design",
   "release_date": "2026-12-14",
-  "description": "Phiên bản v1.4.8:\n- Mở rộng tính năng Cảnh báo giá Telegram (lệnh 'cb') lên 10 mã (không phân biệt hoa thường): BTC (btc), Vàng (xau), Dầu (dau/usoi/oil), ETH (eth), GBPUSD (gu/gbp), USTEC (nas100/ustec), USDCAD (usd/cad), Bạc (xag/bac), EURUSD (euro/eu), DXY (dxy).\n- Tự động nhận diện hậu tố mã theo sàn (m/c/gốc) và tự bật Market Watch trên MT5 để đọc giá ngay; tăng giới hạn lên 100 cảnh báo.\n- Gia cố lưu trữ an toàn nguyên tử (atomic save) cho price_alerts.json: giữ nguyên toàn bộ cảnh báo giá khi tắt/mở lại app hoặc cập nhật phiên bản."
+  "description": "Phiên bản v1.4.9:\n- Thêm dòng chữ mờ quy đổi ra GIÁ nằm ngay phía dưới tất cả các ô thông số liên quan (pip, USD/$, R, x ATR, k*Spread, Giá) trên toàn bộ Menu (Mục 2, 3, 6, 7, 8), cập nhật trực tiếp ngay khi đang gõ và hết bị cắt chữ.\n- Các ô USD (Lệnh tay Vàng/BTC/Dầu, Buy Sell 2 đầu, Chốt lời chùm, Lãi/Lỗ ngày) tự lấy trade_tick_value/trade_tick_size thật từ MT5 để quy đổi chuẩn cả tài khoản USD lẫn Cent (USC).\n- Tự cập nhật quy đổi khi đổi Lot, SL tối đa, Mã MT5, 1 pip = ? giá, chuyển tab hoặc kết nối MT5."
 }
