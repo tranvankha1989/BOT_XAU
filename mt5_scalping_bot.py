@@ -6623,6 +6623,12 @@ class KronosDesktopApp:
             self.save_user_settings()
         except Exception:
             pass
+        try:
+            if self.__dict__.get("_pa_list") is not None:
+                with self._pa_lock():
+                    self._pa_save()
+        except Exception:
+            pass
 
     def _panels_sig_box(self):
         """Khung tín hiệu live; None khi đang mở màn hình Backtest (khung này do Backtest ẩn/hiện)."""
@@ -8894,7 +8900,7 @@ class KronosDesktopApp:
             # Tin nhắn thường (không phải đúng một lệnh): KHÔNG kích hoạt gì, chỉ gợi ý lệnh hợp lệ (trong nhóm thì im lặng, tránh spam)
             self._telegram_api_call(token, "sendMessage", {
                 "chat_id": chat_id,
-                "text": "ℹ️ Lệnh hợp lệ (gõ đúng nguyên lệnh): /menu, /stats (hoặc 'thống kê'), /ai (hoặc 'phân tích'), /pause (hoặc 'tạm dừng'), /resume (hoặc 'bật bot', 'chạy'), /copy_on, /copy_off, /copy, /copy_cancel (copy kèo), /giu <số lệnh> (bot không đụng lệnh đó), /bo_giu <số lệnh>, /quanly <số lệnh> (bot nhận quản lý lệnh tay đó), set sl10 / set be3 / set tp5 / set tr2 / set gop on / set rieng on / set bao dong / set on / set off (lệnh tay Vàng; BTC / Dầu: set btc ... / set dau ...; gõ 'set' để xem), cb xau 4000 / cb xau off / cb (cảnh báo giá xau, btc, usoil).",
+                "text": "ℹ️ Lệnh hợp lệ (gõ đúng nguyên lệnh): /menu, /stats (hoặc 'thống kê'), /ai (hoặc 'phân tích'), /pause (hoặc 'tạm dừng'), /resume (hoặc 'bật bot', 'chạy'), /copy_on, /copy_off, /copy, /copy_cancel (copy kèo), /giu <số lệnh> (bot không đụng lệnh đó), /bo_giu <số lệnh>, /quanly <số lệnh> (bot nhận quản lý lệnh tay đó), set sl10 / set be3 / set tp5 / set tr2 / set gop on / set rieng on / set bao dong / set on / set off (lệnh tay Vàng; BTC / Dầu: set btc ... / set dau ...; gõ 'set' để xem), cb xau 4000 / cb xau off / cb (cảnh báo giá: xau, btc, dau/usoi/oil, eth, gu/gbp, nas100/ustec, usd/cad, xag/bac, euro/eu, dxy).",
             })
         elif in_group:
             self._tg_diag("ignore_group", f"Tin trong nhóm không phải lệnh hợp lệ nên bot im lặng: '{text[:30]}' (gõ đúng nguyên lệnh: /menu /stats /ai /pause /resume).", 60.0)
@@ -9512,6 +9518,12 @@ class KronosDesktopApp:
             pass
         try:
             self.save_user_settings()
+        except Exception:
+            pass
+        try:
+            if self.__dict__.get("_pa_list") is not None:
+                with self._pa_lock():
+                    self._pa_save()
         except Exception:
             pass
         self.auto_loop_running = False
@@ -13305,10 +13317,34 @@ class KronosDesktopApp:
         except Exception:
             return False
 
-    # ===== Cảnh báo giá Telegram (người dùng yêu cầu 06/12/2026) =====
-    PA_SYMBOLS = {"xau": "XAUUSD", "vàng": "XAUUSD", "vang": "XAUUSD", "gold": "XAUUSD", "btc": "BTCUSD",
-                  "usoil": "USOIL", "oil": "USOIL", "dầu": "USOIL", "dau": "USOIL"}
-    PA_MAX = 50
+    # ===== Cảnh báo giá Telegram (người dùng yêu cầu 06/12/2026; mở rộng thêm 7 mã 14/12/2026) =====
+    PA_NAMES = {
+        "XAUUSD": "Vàng", "BTCUSD": "BTC", "USOIL": "Dầu",
+        "ETHUSD": "ETH", "GBPUSD": "GBPUSD", "USTEC": "USTEC",
+        "USDCAD": "USDCAD", "XAGUSD": "Bạc (XAG)", "EURUSD": "EURUSD", "DXY": "DXY",
+    }
+    PA_SYMBOLS = {
+        "xau": "XAUUSD", "xauusd": "XAUUSD", "vàng": "XAUUSD", "vang": "XAUUSD", "gold": "XAUUSD",
+        "btc": "BTCUSD", "btcusd": "BTCUSD",
+        "usoil": "USOIL", "usoi": "USOIL", "oil": "USOIL", "dầu": "USOIL", "dau": "USOIL", "cl": "USOIL", "clusdt": "USOIL", "wti": "USOIL",
+        "eth": "ETHUSD", "ethusd": "ETHUSD",
+        "gbp": "GBPUSD", "gbpusd": "GBPUSD", "gu": "GBPUSD",
+        "ustec": "USTEC", "nas100": "USTEC", "nas": "USTEC", "us100": "USTEC", "nq": "USTEC",
+        "usdcad": "USDCAD", "usd": "USDCAD", "cad": "USDCAD", "ucad": "USDCAD", "uc": "USDCAD",
+        "xag": "XAGUSD", "xagusd": "XAGUSD", "bạc": "XAGUSD", "bac": "XAGUSD", "silver": "XAGUSD",
+        "eur": "EURUSD", "euro": "EURUSD", "eurusd": "EURUSD", "eu": "EURUSD",
+        "dxy": "DXY", "usdx": "DXY",
+    }
+    PA_SYMBOL_CANDIDATES = {
+        "ETHUSD": ("ETHUSD",),
+        "GBPUSD": ("GBPUSD",),
+        "USTEC": ("USTEC", "NAS100", "US100"),
+        "USDCAD": ("USDCAD",),
+        "XAGUSD": ("XAGUSD",),
+        "EURUSD": ("EURUSD",),
+        "DXY": ("DXY", "USDX", "USDOLLAR"),
+    }
+    PA_MAX = 100
 
     def _pa_alerts(self) -> list:
         """Danh sách cảnh báo giá: dict {pk, price, dir ('up' = báo khi giá LÊN tới, 'down' = XUỐNG tới, None = chưa biết)}.
@@ -13321,13 +13357,18 @@ class KronosDesktopApp:
                 try:
                     with open(path, "r", encoding="utf-8") as f:
                         for a in (json.load(f) or []):
-                            if a.get("pk") in self.MANUAL_MGR_NAMES and float(a.get("price", 0)) > 0:
+                            if a.get("pk") in self.PA_NAMES and float(a.get("price", 0)) > 0:
                                 lst.append({"pk": a["pk"], "price": float(a["price"]),
                                             "dir": a.get("dir") if a.get("dir") in ("up", "down") else None,
                                             **({"note": str(a["note"])[:200]} if a.get("note") else {})})
                 except Exception:
                     lst = []
             self.__dict__["_pa_list"] = lst
+            if lst and hasattr(self, "log"):
+                try:
+                    self.log(f"[Cảnh báo giá] Đã khôi phục {len(lst)} cảnh báo đang chờ từ phiên trước.")
+                except Exception:
+                    pass
         return lst
 
     def _pa_lock(self):
@@ -13342,38 +13383,93 @@ class KronosDesktopApp:
             return
         try:
             os.makedirs(os.path.dirname(path), exist_ok=True)
-            with open(path, "w", encoding="utf-8") as f:
-                json.dump(list(self._pa_alerts()), f)
+            tmp = path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(list(self._pa_alerts()), f, ensure_ascii=False)
+                f.flush()
+                try:
+                    os.fsync(f.fileno())
+                except Exception:
+                    pass
+            os.replace(tmp, path)
         except Exception as e:
             self._write_file_log(f"[CẢNH BÁO GIÁ] Không lưu được danh sách cảnh báo: {e}", is_error=True)
 
-    def _pa_bid(self, pk: str):
-        """(mã MT5, giá bid, số lẻ) của 1 mã; giá None nếu chưa đọc được. Mã lấy bản chụp _pa_sym_snap (luồng nào cũng gọi được)."""
-        sym = (self.__dict__.get("_pa_sym_snap") or {}).get(pk) or ""
-        if not sym:
-            return sym, None, 2
+    def _pa_resolve_symbol(self, pk: str) -> str:
+        """Tìm tên mã MT5 thực tế cho pk: ưu tiên _pa_sym_snap, sau đó tự ghép hậu tố sàn (vd c, m) từ mã Vàng và bật Market Watch."""
+        snap = self.__dict__.get("_pa_sym_snap") or {}
+        sym = snap.get(pk) or ""
+        if sym:
+            return sym
+        bases = self.PA_SYMBOL_CANDIDATES.get(pk)
+        if not bases:
+            return ""
+        ref_xau = str(snap.get("XAUUSD") or "").strip()
+        suffix = ref_xau[6:] if ref_xau.upper().startswith("XAUUSD") and len(ref_xau) > 6 else ""
+        cache = self.__dict__.setdefault("_pa_sym_cache", {})
+        ckey = (pk, ref_xau)
+        cached = cache.get(ckey)
+        if cached:
+            return cached
+        cands = []
+        for base in bases:
+            for suf in ((suffix, "", "m", "c") if suffix else ("", "m", "c")):
+                cand = f"{base}{suf}"
+                if cand not in cands:
+                    cands.append(cand)
         try:
             with self._mt5_lock:
-                tk_ = mt5.symbol_info_tick(sym)
+                for cand in cands:
+                    info = mt5.symbol_info(cand)
+                    if info is not None:
+                        if not getattr(info, "visible", True) and hasattr(mt5, "symbol_select"):
+                            mt5.symbol_select(cand, True)
+                        cache[ckey] = cand
+                        return cand
+        except Exception:
+            pass
+        return ""
+
+    def _pa_bid(self, pk: str):
+        """(mã MT5, giá bid, số lẻ) của 1 mã; giá None nếu chưa đọc được. Tự tìm mã theo hậu tố sàn và bật Market Watch nếu ẩn."""
+        sym = self._pa_resolve_symbol(pk)
+        if not sym:
+            return "", None, 2
+        try:
+            with self._mt5_lock:
                 info = mt5.symbol_info(sym)
+                if info is not None and not getattr(info, "visible", True) and hasattr(mt5, "symbol_select"):
+                    mt5.symbol_select(sym, True)
+                tk_ = mt5.symbol_info_tick(sym)
             bid = float(getattr(tk_, "bid", 0.0) or 0.0) if tk_ else 0.0
+            if bid <= 0 and info is not None:
+                bid = float(getattr(info, "bid", 0.0) or 0.0)
+            if bid <= 0 and info is not None and threading.current_thread() is not threading.main_thread():
+                time.sleep(0.25)
+                with self._mt5_lock:
+                    info = mt5.symbol_info(sym)
+                    tk_ = mt5.symbol_info_tick(sym)
+                bid = float(getattr(tk_, "bid", 0.0) or 0.0) if tk_ else 0.0
+                if bid <= 0 and info is not None:
+                    bid = float(getattr(info, "bid", 0.0) or 0.0)
             return sym, (bid if bid > 0 else None), int(getattr(info, "digits", 2) or 2) if info else 2
         except Exception:
             return sym, None, 2
 
     def _pa_command(self, norm_txt: str, raw: str = None) -> str:
         """Lệnh Telegram 'cb': 'cb xau 4000' đặt cảnh báo (nhiều giá: 'cb xau 4000 4050'), 'cb xau off' xóa hết cảnh báo
-        của mã đó, 'cb off' xóa tất cả, 'cb' / 'cb xau' xem danh sách. Mã: xau / btc / usoil. Luồng nghe Telegram.
+        của mã đó, 'cb off' xóa tất cả, 'cb' / 'cb xau' xem danh sách.
+        Hỗ trợ 10 mã (không phân biệt hoa thường): xau, btc, dau/usoi/oil, eth, gu/gbp, nas100/ustec, usd/cad, xag/bac, euro/eu, dxy. Luồng nghe Telegram.
         Ghi chú (người dùng yêu cầu 08/12/2026): chữ sau các mức giá, vd 'cb btc 47500 chốt bớt lệnh' -> báo kèm ghi chú
         (lấy từ tin gốc 'raw' để giữ chữ hoa / dấu)."""
-        usage = ("Cú pháp: cb xau 4000 (giá Vàng chạm 4000 thì báo), cb xau 4000 4050 (nhiều mức), cb btc 47500 chốt bớt lệnh "
-                 "(kèm ghi chú, viết sau giá), cb xau off (xóa hết cảnh báo Vàng), cb off (xóa tất cả), cb (xem danh sách). "
-                 "Mã: xau, btc, usoil.")
-        toks = norm_txt.strip().split()[1:]
+        usage = ("Cú pháp: cb xau 4000 (giá chạm 4000 thì báo), cb eth 1500 1600 (nhiều mức), cb gu 1.29 canh sell "
+                 "(kèm ghi chú, viết sau giá), cb xau off (xóa hết cảnh báo mã đó), cb off (xóa tất cả), cb (xem danh sách). "
+                 "Mã (không phân biệt hoa thường): xau, btc, dau/usoi/oil, eth, gu/gbp, nas100/ustec, usd/cad, xag/bac, euro/eu, dxy.")
+        toks = norm_txt.strip().lower().split()[1:]
         raw_toks = str(raw or "").strip().lstrip("/").split()[1:]
         if len(raw_toks) != len(toks):
             raw_toks = toks
-        names = self.MANUAL_MGR_NAMES
+        names = self.PA_NAMES
         alerts = self._pa_alerts()
 
         def _list(pk=None):
@@ -13449,7 +13545,9 @@ class KronosDesktopApp:
             self.log(f"[Cảnh báo giá] Đặt {added} cảnh báo {name}: " + ", ".join(f"{x:g}" for x in prices)
                      + (f" (ghi chú: {note})" if note else ""))
         head = f"Cảnh báo giá {name}" + (f" ({sym}, giá hiện {bid:.{dg}f})" if bid is not None else "") + ":"
-        return head + "\n" + "\n".join(lines) + (f"\nGhi chú: {note}" if note else "")
+        warn = (f"\n⚠️ Tài khoản MT5 hiện tại chưa thấy mã {pk}; bot sẽ tự theo dõi ngay khi mã có trên MT5."
+                if not sym and pk in self.PA_SYMBOL_CANDIDATES else "")
+        return head + "\n" + "\n".join(lines) + (f"\nGhi chú: {note}" if note else "") + warn
 
     def _pa_tick(self):
         """Mỗi giây từ _realtime_tick_loop: giá (bid) chạm mức cảnh báo thì báo Telegram + nhật ký rồi xóa cảnh báo đó."""
@@ -13462,6 +13560,7 @@ class KronosDesktopApp:
             with self._pa_lock():
                 items = list(alerts)
             fired = []
+            dir_changed = False
             for pk in {a["pk"] for a in items}:
                 sym, bid, dg = self._pa_bid(pk)
                 if bid is None:
@@ -13471,9 +13570,13 @@ class KronosDesktopApp:
                         continue
                     if a["dir"] is None:
                         a["dir"] = "up" if bid < a["price"] else "down"
+                        dir_changed = True
                     if (a["dir"] == "up" and bid >= a["price"]) or (a["dir"] == "down" and bid <= a["price"]):
                         fired.append((a, sym, bid, dg))
             if not fired:
+                if dir_changed:
+                    with self._pa_lock():
+                        self._pa_save()
                 return
             with self._pa_lock():
                 for a, *_ in fired:
@@ -13481,7 +13584,7 @@ class KronosDesktopApp:
                         alerts.remove(a)
                 self._pa_save()
             for a, sym, bid, dg in fired:
-                name = self.MANUAL_MGR_NAMES.get(a["pk"], a["pk"])
+                name = self.PA_NAMES.get(a["pk"], a["pk"])
                 left = sum(1 for x in alerts if x["pk"] == a["pk"])
                 text = (f"CẢNH BÁO GIÁ {name} ({sym})\n- Giá đã {'lên' if a['dir'] == 'up' else 'xuống'} tới {a['price']:g} "
                         f"(hiện {bid:.{dg}f})" + (f"\n- Ghi chú: {a['note']}" if a.get("note") else "")
