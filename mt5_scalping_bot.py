@@ -3069,6 +3069,8 @@ class KronosDesktopApp:
         self.analysis_tf_var = self._add_labeled_combo(sec1.content, "Khung phân tích AI:", ["M1", "M5", "M15", "H1"], "M15", help_key="analysis_tf")
         self.tf_var = self._add_labeled_combo(sec1.content, "Khung vào lệnh (Scalp):", ["M1", "M5", "M15", "H1"], "M5", help_key="tf")
         self.lot_var = self._add_labeled_entry(sec1.content, "Khối lượng (Lot):", "0.01", help_key="lot")
+        self._bind_hint_dep(self.symbol_var, clear_upl=True)
+        self._bind_hint_dep(self.lot_var)
         self.max_pos_var = self._add_labeled_entry(sec1.content, "Số lệnh tối đa:", "3", help_key="max_pos")
         self.magic_number_var = self._add_labeled_entry(sec1.content, "Magic Number (Mã lệnh):", "20260501", help_key="magic_number")
         self.mt5_path_var = self._add_labeled_entry(sec1.content, "Đường dẫn MT5:", DEFAULT_MT5_PATH, entry_width=18, help_key="mt5_path")
@@ -3100,26 +3102,58 @@ class KronosDesktopApp:
                      font=("Segoe UI", 7, "bold"), pady=4).pack(fill=tk.X)
 
         # Nhóm 1: Tín hiệu AI
+        _pk_act = lambda: self.active_profile_key
+        _lot_act = lambda: self._live_var_str(self.lot_var)
+        _sym_act = lambda: self._live_var_str(self.symbol_var)
         _grp(sec2.content, "TÍN HIỆU AI")
         self.scenarios_var = self._add_labeled_entry(sec2.content, "Số kịch bản AI (Ensemble):", "8", help_key="scenarios")
         self.consensus_var = self._add_labeled_entry(sec2.content, "Độ đồng thuận tối thiểu (%):", "75", help_key="consensus")
         self.use_confidence_gate_var = tk.BooleanVar(value=False)
         self._add_checkbutton(sec2.content, "Cổng độ tin cậy AI (Confidence % ≥ Consensus)", self.use_confidence_gate_var, help_key="use_confidence_gate")
-        self.max_dispersion_var = self._add_labeled_entry(sec2.content, "Độ phân tán tối đa (x ATR, 0=Tắt):", "2.5", help_key="max_dispersion")
-        self.min_move_var = self._add_labeled_entry(sec2.content, "Biên độ tối thiểu (Giá):", "1.2", help_key="min_move")
-        self.expected_move_k_var = self._add_labeled_entry(sec2.content, "Hệ số k biên độ bù phí (k*Spread):", "3", help_key="expected_move_k")
+        self.max_dispersion_var = self._add_labeled_entry(
+            sec2.content, "Độ phân tán tối đa (x ATR, 0=Tắt):", "2.5", help_key="max_dispersion",
+            hint={"mode": "atr", "pk": _pk_act, "zero_off": True}
+        )
+        self.min_move_var = self._add_labeled_entry(
+            sec2.content, "Biên độ tối thiểu (Giá):", "1.2", help_key="min_move",
+            hint={"mode": "price", "pk": _pk_act}
+        )
+        self.expected_move_k_var = self._add_labeled_entry(
+            sec2.content, "Hệ số k biên độ bù phí (k*Spread):", "3", help_key="expected_move_k",
+            hint={"mode": "spread", "pk": _pk_act}
+        )
 
         # Nhóm 2: SL & TP
         _grp(sec2.content, "SL & TP")
-        self.sl_atr_var = self._add_labeled_entry(sec2.content, "Khoảng cách SL AI (x ATR14):", "1.5", help_key="sl_atr")
-        self.sl_buffer_var = self._add_labeled_entry(sec2.content, "+ Giá an toàn vào SL (Giá):", "0.5", help_key="sl_buffer")
-        self.max_sl_price_var = self._add_labeled_entry(sec2.content, "SL tối đa (Giá, 0=Theo AI):", "5.0", help_key="max_sl_price")
-        self.rr_var = self._add_labeled_entry(sec2.content, "Tỷ lệ R:R (0=TP Theo AI):", "2.0", help_key="rr")
-        self.min_real_rr_var = self._add_labeled_entry(sec2.content, "RR thật tối thiểu (gồm Giá an toàn, 0=Tắt):", "0", help_key="min_real_rr")
+        self.sl_atr_var = self._add_labeled_entry(
+            sec2.content, "Khoảng cách SL AI (x ATR14):", "1.5", help_key="sl_atr",
+            hint={"mode": "atr", "pk": _pk_act}
+        )
+        self.sl_buffer_var = self._add_labeled_entry(
+            sec2.content, "+ Giá an toàn vào SL (Giá):", "0.5", help_key="sl_buffer",
+            hint={"mode": "price", "pk": _pk_act}
+        )
+        self.max_sl_price_var = self._add_labeled_entry(
+            sec2.content, "SL tối đa (Giá, 0=Theo AI):", "5.0", help_key="max_sl_price",
+            hint={"mode": "price", "pk": _pk_act, "zero_text": "=Theo SL AI", "show_usd": True, "lot_fn": _lot_act, "symbol_fn": _sym_act}
+        )
+        self._bind_hint_dep(self.max_sl_price_var)
+        _max_sl_act = lambda: self._live_var_str(self.max_sl_price_var)
+        self.rr_var = self._add_labeled_entry(
+            sec2.content, "Tỷ lệ R:R (0=TP Theo AI):", "2.0", help_key="rr",
+            hint={"mode": "r", "pk": _pk_act, "sl_ref_fn": _max_sl_act, "zero_text": "=TP theo AI"}
+        )
+        self.min_real_rr_var = self._add_labeled_entry(
+            sec2.content, "RR thật tối thiểu (gồm Giá an toàn, 0=Tắt):", "0", help_key="min_real_rr",
+            hint={"mode": "r", "pk": _pk_act, "sl_ref_fn": _max_sl_act, "zero_text": "=0 giá (Tắt)"}
+        )
 
         # Nhóm 3: Bộ lọc vào lệnh
         _grp(sec2.content, "BỘ LỌC VÀO LỆNH")
-        self.max_spread_var = self._add_labeled_entry(sec2.content, "Spread tối đa (Giá):", "0.35", help_key="max_spread")
+        self.max_spread_var = self._add_labeled_entry(
+            sec2.content, "Spread tối đa (Giá):", "0.35", help_key="max_spread",
+            hint={"mode": "price", "pk": _pk_act}
+        )
         self.blocked_trading_windows_var = self._add_labeled_entry(
             sec2.content, "Khung giờ cấm (UTC+7, phẩy ngăn):", "", help_key="blocked_trading_windows"
         )
@@ -3154,7 +3188,10 @@ class KronosDesktopApp:
             "Chỉ nhồi khi đã khóa lãi lệnh trước (Risk-Free)",
             help_key="entry_mode"
         )
-        self.min_entry_spacing_var = self._add_labeled_entry(sec2.content, "Khoảng cách nhồi tối thiểu (Giá):", "1.0", help_key="min_entry_spacing")
+        self.min_entry_spacing_var = self._add_labeled_entry(
+            sec2.content, "Khoảng cách nhồi tối thiểu (Giá):", "1.0", help_key="min_entry_spacing",
+            hint={"mode": "price", "pk": _pk_act}
+        )
         self.halve_spacing_with_sl_var = tk.BooleanVar(value=True)
         self._add_checkbutton(sec2.content, "   Chia đôi khoảng cách nhồi khi siết SL (RR < 2R)", self.halve_spacing_with_sl_var, help_key="halve_spacing_with_sl")
         self.allow_opposite_entry_var = tk.BooleanVar(value=False)
@@ -3179,18 +3216,30 @@ class KronosDesktopApp:
                  font=("Segoe UI", 7, "bold"), pady=4).pack(fill=tk.X)
         self.auto_be_var = tk.BooleanVar(value=True)
         self._add_checkbutton(sec3.content, "Tự dời SL về đúng Entry theo R:R:", self.auto_be_var, help_key="auto_be")
-        self.be_trigger_r_var = self._add_labeled_entry(sec3.content, "   Mức kích hoạt (R, VD 1.0 = 1R):", "1.0", help_key="be_trigger_r")
-        self.be_plus_price_var = self._add_labeled_entry(sec3.content, "Giá lãi nhỏ cộng vào Entry khi BE+ (Giá):", "0.2", help_key="be_plus_price")
+        self.be_trigger_r_var = self._add_labeled_entry(
+            sec3.content, "   Mức kích hoạt (R, VD 1.0 = 1R):", "1.0", help_key="be_trigger_r",
+            hint={"mode": "r", "pk": _pk_act, "sl_ref_fn": _max_sl_act}
+        )
+        self.be_plus_price_var = self._add_labeled_entry(
+            sec3.content, "Giá lãi nhỏ cộng vào Entry khi BE+ (Giá):", "0.2", help_key="be_plus_price",
+            hint={"mode": "price", "pk": _pk_act}
+        )
 
         self.auto_trail_var = tk.BooleanVar(value=True)
         self._add_checkbutton(sec3.content, "Tự trượt SL khóa lãi (Trailing Stop):", self.auto_trail_var, help_key="auto_trail")
-        self.trail_dist_r_var = self._add_labeled_entry(sec3.content, "   Khoảng cách bám giá (R, chỉ khi bật Trailing):", "0.35", help_key="trail_dist_r")
+        self.trail_dist_r_var = self._add_labeled_entry(
+            sec3.content, "   Khoảng cách bám giá (R, chỉ khi bật Trailing):", "0.35", help_key="trail_dist_r",
+            hint={"mode": "r", "pk": _pk_act, "sl_ref_fn": _max_sl_act}
+        )
 
         self.auto_rev_close_var = tk.BooleanVar(value=True)
         self._add_checkbutton(sec3.content, "Bảo vệ đảo chiều (Lãi: Chốt | Lỗ: Chờ về Entry+)", self.auto_rev_close_var, help_key="auto_rev_close", fg=GOLD_ACCENT)
         self.rev_consensus_var = self._add_labeled_entry(sec3.content, "   Đồng thuận đảo chiều - Lệnh chưa BE (%):", "75", help_key="rev_consensus")
         self.rev_be_consensus_var = self._add_labeled_entry(sec3.content, "   Đồng thuận đảo chiều - Lệnh đã BE (0=Tắt, %):", "90", help_key="rev_be_consensus")
-        self.rev_min_move_var = self._add_labeled_entry(sec3.content, "   Biên độ ngược chiều (Giá, 0=Tắt):", "0", help_key="rev_min_move")
+        self.rev_min_move_var = self._add_labeled_entry(
+            sec3.content, "   Biên độ ngược chiều (Giá, 0=Tắt):", "0", help_key="rev_min_move",
+            hint={"mode": "price", "pk": _pk_act, "zero_text": "=0 giá (Tắt)"}
+        )
         self.rev_loss_mode_var = self._add_coded_combo(
             sec3.content, "   Chế độ xử lý lệnh đang lỗ:",
             {
@@ -3207,7 +3256,10 @@ class KronosDesktopApp:
             sec3.content, text="─── CHỐT LỜI CHÙM LỆNH & THỜI GIAN ───",
             bg=PANEL_BG, fg=GOLD_ACCENT, font=("Segoe UI", 7, "bold"), pady=4
         ).pack(fill=tk.X)
-        self.basket_tp_usd_var = self._add_labeled_entry(sec3.content, "Chốt lời chùm lệnh ($, 0=Tắt):", "0", help_key="basket_tp_usd")
+        self.basket_tp_usd_var = self._add_labeled_entry(
+            sec3.content, "Chốt lời chùm lệnh ($, 0=Tắt):", "0", help_key="basket_tp_usd",
+            hint={"mode": "usd", "pk": _pk_act, "lot_fn": _lot_act, "symbol_fn": _sym_act, "zero_off": True}
+        )
         self.basket_cooldown_mins_var = self._add_labeled_entry(sec3.content, "   Nghỉ sau chốt chùm (phút, 0=Tắt):", "15", help_key="basket_cooldown_mins")
         self.stack_half_be_var = tk.BooleanVar(value=False)
         self._add_checkbutton(sec3.content, "Nhồi lệnh: thoát nửa số lệnh giá xấu ở BE+", self.stack_half_be_var, help_key="stack_half_be")
@@ -3238,8 +3290,14 @@ class KronosDesktopApp:
             sec3.content, text="─── GIỚI HẠN LÃI/LỖ TRONG NGÀY ───",
             bg=PANEL_BG, fg=GOLD_ACCENT, font=("Segoe UI", 7, "bold"), pady=4
         ).pack(fill=tk.X)
-        self.daily_tp_usd_var = self._add_labeled_entry(sec3.content, "Dừng khi Lãi ngày ($, 0=Tắt):", "0", help_key="daily_tp_usd")
-        self.daily_sl_usd_var = self._add_labeled_entry(sec3.content, "Dừng khi Lỗ ngày ($, 0=Tắt):", "0", help_key="daily_sl_usd")
+        self.daily_tp_usd_var = self._add_labeled_entry(
+            sec3.content, "Dừng khi Lãi ngày ($, 0=Tắt):", "0", help_key="daily_tp_usd",
+            hint={"mode": "usd", "pk": _pk_act, "lot_fn": _lot_act, "symbol_fn": _sym_act, "zero_off": True}
+        )
+        self.daily_sl_usd_var = self._add_labeled_entry(
+            sec3.content, "Dừng khi Lỗ ngày ($, 0=Tắt):", "0", help_key="daily_sl_usd",
+            hint={"mode": "usd", "pk": _pk_act, "lot_fn": _lot_act, "symbol_fn": _sym_act, "zero_off": True}
+        )
         self.recovery_close_var = tk.BooleanVar(value=False)
         self._add_checkbutton(sec3.content, "Gỡ vốn trong ngày (lệnh lãi ≥ lỗ ròng)", self.recovery_close_var, help_key="recovery_close")
         self.recovery_mode_var = self._add_labeled_combo(
@@ -10476,7 +10534,10 @@ class KronosDesktopApp:
                     else:
                         w.config(state=(tk.NORMAL if on else tk.DISABLED))
                     for lbl in _labels(row):
-                        lbl.config(fg=(TEXT_MAIN if parent_on else "#5b6475"))
+                        if getattr(lbl, "_kr_hint", False):
+                            lbl.config(fg=("#64748b" if parent_on else "#475569"))
+                        else:
+                            lbl.config(fg=(TEXT_MAIN if parent_on else "#5b6475"))
                 except Exception:
                     pass
 
@@ -10550,11 +10611,14 @@ class KronosDesktopApp:
             pass
 
     def _add_labeled_entry(self, parent, label_text, default_val, show=None, entry_width=10, help_key=None,
-                           pip_pk=None, pip_label=None):
+                           pip_pk=None, pip_label=None, hint=None):
         """pip_pk (hàm trả mã hồ sơ, 11/12/2026): ô hiện/nhận số pip (nhãn pip_label), biến vẫn lưu theo giá;
-        nhãn lưu cho bảng Thông số Backtest giữ label_text (đơn vị giá)."""
-        row = tk.Frame(parent, bg=PANEL_BG)
-        row.pack(fill=tk.X, pady=2)
+        nhãn lưu cho bảng Thông số Backtest giữ label_text (đơn vị giá).
+        hint (14/12/2026): cấu hình dòng chữ mờ quy đổi ra giá ngay bên dưới ô."""
+        wrap = tk.Frame(parent, bg=PANEL_BG)
+        wrap.pack(fill=tk.X, pady=2)
+        row = tk.Frame(wrap, bg=PANEL_BG)
+        row.pack(fill=tk.X)
         lbl_frame = tk.Frame(row, bg=PANEL_BG)
         lbl_frame.pack(side=tk.LEFT, fill=tk.X, expand=True)
         tk.Label(lbl_frame, text=(pip_label if (pip_pk and pip_label) else label_text), bg=PANEL_BG, fg=TEXT_MAIN, font=("Segoe UI", 8), anchor="w").pack(side=tk.LEFT)
@@ -10571,10 +10635,12 @@ class KronosDesktopApp:
         _scale = (lambda: self._pip_size(pip_pk())) if pip_pk else None
         _commit = self._bind_buffered_entry(entry, var, scale=_scale)
         if pip_pk:
-            self._pip_hint(row, var)
+            self._pip_hint(wrap, var, ent=entry, pip_pk=pip_pk)
+        elif hint:
+            self._attach_price_hint(wrap, var, entry, hint)
         entry.bind("<FocusOut>", lambda e: (_commit(), self.save_user_settings()))
         entry.bind("<Return>", lambda e: (_commit(), self.save_user_settings()))
-        self.__dict__.setdefault("_param_rows", {})[str(var)] = (row, entry)
+        self.__dict__.setdefault("_param_rows", {})[str(var)] = (wrap, entry)
         self.__dict__.setdefault("_param_meta", {})[str(var)] = {"type": "entry", "label": label_text, "help_key": help_key}
         return var
 
@@ -12600,6 +12666,21 @@ class KronosDesktopApp:
         bid_str = f"{tick.bid:.2f}" if tick else "---"
         ask_str = f"{tick.ask:.2f}" if tick else "---"
         spr_str = f"{(tick.ask - tick.bid):.2f}$" if tick else "---"
+        if tick:
+            try:
+                _sp_live = max(float(tick.ask - tick.bid), 0.0)
+                _pk_sp = self.active_profile_key
+                _sp_map = self.__dict__.setdefault("_zone_spread", {})
+                _prev_sp = float(_sp_map.get(_pk_sp, 0.0) or 0.0)
+                _sp_map[_pk_sp] = _sp_live
+                _now_sp = time.time()
+                if getattr(self, "left_menu_visible", False) and (
+                    abs(_sp_live - _prev_sp) >= 0.01 or (_now_sp - float(self.__dict__.get("_hint_sp_ts", 0.0))) >= 5.0
+                ):
+                    self.__dict__["_hint_sp_ts"] = _now_sp
+                    self._refresh_all_price_hints()
+            except Exception:
+                pass
 
         if self.cached_mean_df is not None:
             end_pred = float(self.cached_mean_df["close"].iloc[-1])
@@ -12993,6 +13074,181 @@ class KronosDesktopApp:
         """'30 pip (3 giá)' cho tin nhắn / nhật ký."""
         return f"{self._num_txt(price / self._pip_size(pk))} pip ({self._num_txt(price)} giá)"
 
+    _HINT_UPL_FALLBACK = {"XAUUSD": 100.0, "BTCUSD": 1.0, "USOIL": 1000.0}
+
+    @classmethod
+    def _hint_num(cls, x: float) -> str:
+        """Định dạng số gọn cho chữ mờ quy đổi giá (tránh dài quá nhiều chữ số lẻ)."""
+        ax = abs(float(x))
+        nd = 2 if ax >= 10 else (3 if ax >= 0.1 else 4)
+        t = f"{round(float(x), nd):.{nd}f}".rstrip("0").rstrip(".")
+        return "0" if t in ("", "-0") else t
+
+    @staticmethod
+    def _parse_hint_float(raw) -> float:
+        try:
+            s = str(raw).strip().replace(",", ".")
+            if not s:
+                return None
+            return float(s)
+        except Exception:
+            return None
+
+    def _live_var_str(self, var) -> str:
+        """Đọc giá trị đang gõ trên ô (buf) nếu có, ngược lại đọc var."""
+        try:
+            pair = self.__dict__.get("_param_rows", {}).get(str(var))
+            if pair is not None:
+                buf = getattr(pair[1], "_kr_buf", None)
+                if buf is not None:
+                    return str(buf.get())
+            return str(var.get())
+        except Exception:
+            return ""
+
+    def _bind_hint_dep(self, var, clear_upl: bool = False):
+        """Khi ô phụ thuộc (lot, symbol, max_sl_price...) đổi (kể cả đang gõ) -> cập nhật lại toàn bộ chữ mờ quy đổi."""
+        def _cb(*_a):
+            if clear_upl:
+                self.__dict__.get("_hint_upl_cache", {}).clear()
+            self._refresh_all_price_hints()
+        try:
+            var.trace_add("write", _cb)
+        except Exception:
+            pass
+        try:
+            pair = self.__dict__.get("_param_rows", {}).get(str(var))
+            buf = getattr(pair[1], "_kr_buf", None) if pair is not None else None
+            if buf is not None:
+                buf.trace_add("write", _cb)
+        except Exception:
+            pass
+
+    def _hint_usd_per_price_lot(self, pk: str, symbol: str = "") -> float:
+        """Số đơn vị tiền tài khoản (USD hoặc USC) trên 1.0 giá cho 1.0 lot.
+        Ưu tiên đọc trực tiếp từ MT5 (trade_tick_value_loss / trade_tick_size, cache 30s) để khớp 100% sàn & TK Cent/USD."""
+        sym = str(symbol or "").strip()
+        pk_u = str(pk or "XAUUSD").upper()
+        cache = self.__dict__.setdefault("_hint_upl_cache", {})
+        now = time.time()
+        ck = (sym or pk_u).upper()
+        cached = cache.get(ck)
+        if cached and (now - cached[1]) < 30.0:
+            return cached[0]
+        if MT5_AVAILABLE and getattr(self, "_mt5_lock", None) is not None and sym and self.__dict__.get("_mt5_connected_hint", False):
+            try:
+                with self._mt5_lock:
+                    info = mt5.symbol_info(sym)
+                    if info is None:
+                        try:
+                            mt5.symbol_select(sym, True)
+                            info = mt5.symbol_info(sym)
+                        except Exception:
+                            info = None
+                if info is not None:
+                    t_size = float(getattr(info, "trade_tick_size", 0.0) or 0.0)
+                    t_val = float(getattr(info, "trade_tick_value_loss", 0.0) or 0.0) or float(getattr(info, "trade_tick_value", 0.0) or 0.0)
+                    if t_size > 0 and t_val > 0:
+                        upl = t_val / t_size
+                        cache[ck] = (upl, now)
+                        return upl
+            except Exception:
+                pass
+        # Dự phòng theo chuẩn Exness (cả TK Standard m và Cent c đều cùng tỷ lệ đơn vị tài khoản / giá / lot)
+        u_sym = sym.upper()
+        if "BTC" in u_sym or pk_u == "BTCUSD":
+            return self._HINT_UPL_FALLBACK["BTCUSD"]
+        if "OIL" in u_sym or "WTI" in u_sym or pk_u == "USOIL":
+            return self._HINT_UPL_FALLBACK["USOIL"]
+        return self._HINT_UPL_FALLBACK.get(pk_u, 100.0)
+
+    def _hint_profile_lot(self, pk: str) -> float:
+        """Lot tham khảo cho hồ sơ pk (XAUUSD/BTCUSD lấy theo ô Lot của tab; mã không có tab như USOIL mặc định 0.01)."""
+        pk_u = str(pk or "").upper()
+        raw = None
+        if pk_u == getattr(self, "active_profile_key", None) and hasattr(self, "lot_var"):
+            raw = self._live_var_str(self.lot_var)
+        elif pk_u in getattr(self, "profile_settings", {}):
+            raw = self.profile_settings[pk_u].get("lot")
+        val = self._parse_hint_float(raw)
+        return val if (val is not None and val > 0) else 0.01
+
+    def _format_price_hint_text(self, mode: str, raw_val, pk: str = "XAUUSD", **kw) -> str:
+        """Tạo dòng chữ mờ quy đổi ra GIÁ cho mọi loại đơn vị (pip, USD/$, R, x ATR, k*Spread, Giá)."""
+        val = self._parse_hint_float(raw_val)
+        if val is None:
+            return ""
+        pk_str = pk() if callable(pk) else str(pk or "XAUUSD")
+        if mode == "pip":
+            return f"={self._num_txt(val)} giá"
+        if mode == "usd":
+            if abs(val) == 0:
+                return "=0 giá (Tắt)" if kw.get("zero_off", True) else "=0 giá"
+            sym_fn = kw.get("symbol_fn")
+            sym = sym_fn() if callable(sym_fn) else str(sym_fn or "")
+            upl = self._hint_usd_per_price_lot(pk_str, sym)
+            if upl <= 0:
+                return ""
+            lot_fn = kw.get("lot_fn")
+            if callable(lot_fn):
+                lot = self._parse_hint_float(lot_fn())
+                if lot is None or lot <= 0:
+                    return "Nhập lot > 0 để quy đổi giá"
+                px = abs(val) / (lot * upl)
+                return f"≈ {self._hint_num(px)} giá ({self._num_txt(lot)} lot)"
+            l1 = self._hint_profile_lot(pk_str)
+            l2 = 0.01 if abs(l1 - 0.01) > 1e-9 else 0.1
+            p1 = abs(val) / (l1 * upl)
+            p2 = abs(val) / (l2 * upl)
+            return f"≈ {self._hint_num(p1)} giá ({self._num_txt(l1)} lot) | {self._hint_num(p2)} giá ({self._num_txt(l2)} lot)"
+        if mode == "r":
+            if abs(val) == 0:
+                return kw.get("zero_text", "=0 giá (Tắt)")
+            sl_fn = kw.get("sl_ref_fn")
+            max_sl = self._parse_hint_float(sl_fn()) if callable(sl_fn) else None
+            if max_sl is not None and max_sl > 0:
+                px = abs(val) * max_sl
+                return f"≈ {self._hint_num(px)} giá (khi SL={self._num_txt(max_sl)} giá)"
+            return f"={self._num_txt(abs(val))} × SL lệnh"
+        if mode == "atr":
+            if abs(val) == 0 and kw.get("zero_off", False):
+                return "=0 giá (Tắt)"
+            atr = float(self.__dict__.get("_hint_atr", {}).get(pk_str, 0.0) or 0.0)
+            if atr > 0:
+                return f"≈ {self._hint_num(abs(val) * atr)} giá (ATR={self._hint_num(atr)})"
+            return f"={self._num_txt(abs(val))} × ATR14 (chờ nến MT5)"
+        if mode == "spread":
+            if abs(val) == 0:
+                return "=0 giá (Tắt)"
+            sp = float(self.__dict__.get("_zone_spread", {}).get(pk_str, 0.0) or 0.0)
+            if sp > 0:
+                return f"≈ {self._hint_num(abs(val) * sp)} giá (Spread={self._hint_num(sp)})"
+            return f"={self._num_txt(abs(val))} × Spread (chờ tick MT5)"
+        if mode == "price":
+            if abs(val) == 0 and kw.get("zero_text"):
+                return kw["zero_text"]
+            pips = abs(val) / self._pip_size(pk_str)
+            base = f"={self._num_txt(val)} giá ({self._hint_num(pips)} pip)"
+            if kw.get("show_usd") and abs(val) > 0:
+                lot_fn = kw.get("lot_fn")
+                sym_fn = kw.get("symbol_fn")
+                lot = self._parse_hint_float(lot_fn()) if callable(lot_fn) else None
+                sym = sym_fn() if callable(sym_fn) else ""
+                upl = self._hint_usd_per_price_lot(pk_str, sym)
+                if lot and lot > 0 and upl > 0:
+                    usd_est = abs(val) * lot * upl
+                    base = f"={self._num_txt(val)} giá ({self._hint_num(pips)} pip | ≈ {self._hint_num(usd_est)}$ @{self._num_txt(lot)} lot)"
+            return base
+        return ""
+
+    def _refresh_all_price_hints(self, *_a):
+        """Cập nhật toàn bộ dòng chữ mờ quy đổi ra giá khi đổi tab / lot / SL tối đa / pip / kết nối MT5."""
+        for fn in list(self.__dict__.get("_price_hint_refresh", [])):
+            try:
+                fn()
+            except Exception:
+                pass
+
     def _pip_refresh_all(self, *_a):
         """Đổi ô '1 pip = ? giá' -> hiện lại số pip trên các ô Mục 6/7/8 (giá trị lưu theo giá không đổi)."""
         for fn in list(self.__dict__.get("_pip_refresh", [])):
@@ -13000,21 +13256,63 @@ class KronosDesktopApp:
                 fn()
             except Exception:
                 pass
+        self._refresh_all_price_hints()
 
-    def _pip_hint(self, row, var):
-        """Chữ nhỏ cạnh ô pip: '=3 giá' (giá trị thật bot dùng), để không nhầm pip với giá."""
-        lbl = tk.Label(row, bg=PANEL_BG, fg="#64748b", font=("Segoe UI", 7))
-        lbl.pack(side=tk.RIGHT, padx=(0, 3))
+    def _pip_hint(self, row, var, ent=None, pip_pk=None):
+        """Chữ mờ phía dưới ô pip: '=3 giá' (giá trị thật bot dùng), cập nhật ngay khi đang gõ."""
+        lbl = tk.Label(row, bg=PANEL_BG, fg="#64748b", font=("Segoe UI", 7), anchor="e")
+        lbl._kr_hint = True
+        lbl.pack(fill=tk.X, padx=(0, 2), pady=(0, 1))
+        buf = getattr(ent, "_kr_buf", None) if ent is not None else None
 
         def _upd(*_a):
             try:
-                lbl.config(text=f"={self._num_txt(float(str(var.get()).strip().replace(',', '.')))} giá")
+                raw_px = None
+                if buf is not None and pip_pk is not None:
+                    pk_s = pip_pk() if callable(pip_pk) else str(pip_pk)
+                    pv = self._parse_hint_float(buf.get())
+                    if pv is not None:
+                        raw_px = pv * self._pip_size(pk_s)
+                    elif str(buf.get()).strip() != "":
+                        raw_px = None
+                if raw_px is None and (buf is None or str(buf.get()).strip() == ""):
+                    raw_px = self._parse_hint_float(var.get()) if buf is None else None
+                lbl.config(text=(f"={self._num_txt(raw_px)} giá" if raw_px is not None else ""))
             except Exception:
                 try:
                     lbl.config(text="")
                 except Exception:
                     pass
         var.trace_add("write", _upd)
+        if buf is not None:
+            buf.trace_add("write", _upd)
+        self.__dict__.setdefault("_price_hint_refresh", []).append(_upd)
+        _upd()
+        return lbl
+
+    def _attach_price_hint(self, wrap, var, ent, hint: dict):
+        """Gắn dòng chữ mờ quy đổi ra giá ngay phía dưới ô nhập (hỗ trợ USD, R, ATR, Spread, Giá)."""
+        lbl = tk.Label(wrap, bg=PANEL_BG, fg="#64748b", font=("Segoe UI", 7), anchor="e")
+        lbl._kr_hint = True
+        lbl.pack(fill=tk.X, padx=(0, 2), pady=(0, 1))
+        buf = getattr(ent, "_kr_buf", None) if ent is not None else None
+        mode = hint.get("mode", "price")
+        pk = hint.get("pk", lambda: getattr(self, "active_profile_key", "XAUUSD"))
+        kw = {k: v for k, v in hint.items() if k not in ("mode", "pk")}
+
+        def _upd(*_a):
+            try:
+                raw = buf.get() if buf is not None else var.get()
+                lbl.config(text=self._format_price_hint_text(mode, raw, pk=pk, **kw))
+            except Exception:
+                try:
+                    lbl.config(text="")
+                except Exception:
+                    pass
+        var.trace_add("write", _upd)
+        if buf is not None:
+            buf.trace_add("write", _upd)
+        self.__dict__.setdefault("_price_hint_refresh", []).append(_upd)
         _upd()
         return lbl
 
@@ -14696,16 +14994,28 @@ class KronosDesktopApp:
         c = sec8.content
         self.ssb_mode_var = self._add_labeled_combo(c, "Đặt lệnh chờ theo:", list(self.SS_MODES), "Nến M5", help_key="ssb_mode")
         _pk8 = lambda: self.active_profile_key  # ô pip theo mã của tab đang mở (11/12/2026)
+        _sym8 = lambda: self._live_var_str(self.symbol_var)
         self.ssb_dist_var = self._add_labeled_entry(c, "Khoảng cách Entry (Giá):", "0", help_key="ssb_dist",
                                                     pip_pk=_pk8, pip_label="Khoảng cách Entry (pip):")
         self.ssb_lot_var = self._add_labeled_entry(c, "Lot mỗi lệnh:", "0.01", help_key="ssb_lot")
-        self.ssb_sl_usd_var = self._add_labeled_entry(c, "SL (USD):", "5", help_key="ssb_sl_usd")
-        self.ssb_tp_usd_var = self._add_labeled_entry(c, "Chốt lời (USD, 0=Tắt):", "0", help_key="ssb_tp_usd")
+        self._bind_hint_dep(self.ssb_lot_var)
+        _lot8 = lambda: self._live_var_str(self.ssb_lot_var)
+        self.ssb_sl_usd_var = self._add_labeled_entry(
+            c, "SL (USD):", "5", help_key="ssb_sl_usd",
+            hint={"mode": "usd", "pk": _pk8, "lot_fn": _lot8, "symbol_fn": _sym8, "zero_off": True}
+        )
+        self.ssb_tp_usd_var = self._add_labeled_entry(
+            c, "Chốt lời (USD, 0=Tắt):", "0", help_key="ssb_tp_usd",
+            hint={"mode": "usd", "pk": _pk8, "lot_fn": _lot8, "symbol_fn": _sym8, "zero_off": True}
+        )
         self.ssb_be_price_var = self._add_labeled_entry(c, "Dời BE khi lãi (Giá, 0=Tắt):", "3", help_key="ssb_be_price",
                                                         pip_pk=_pk8, pip_label="Dời BE khi lãi (pip, 0=Tắt):")
         self.ssb_be_plus_var = self._add_labeled_entry(c, "Giá BE+ (Giá):", "0.2", help_key="ssb_be_plus",
                                                        pip_pk=_pk8, pip_label="BE+ (pip):")
-        self.ssb_trail_usd_var = self._add_labeled_entry(c, "Trượt SL mỗi bậc lãi (USD, 0=Tắt):", "0", help_key="ssb_trail_usd")
+        self.ssb_trail_usd_var = self._add_labeled_entry(
+            c, "Trượt SL mỗi bậc lãi (USD, 0=Tắt):", "0", help_key="ssb_trail_usd",
+            hint={"mode": "usd", "pk": _pk8, "lot_fn": _lot8, "symbol_fn": _sym8, "zero_off": True}
+        )
         tk.Label(c, text="Một bên khớp thì hủy bên kia. Nến mới đóng mà chưa khớp: đặt lại theo nến mới. Đang có lệnh: chờ lệnh đóng, "
                  "sửa thông số lúc này không áp vào lệnh đang chạy, chỉ áp dụng khi hết lệnh.",
                  bg=PANEL_BG, fg="#64748b", font=("Segoe UI", 7, "italic"), justify=tk.LEFT, anchor="w",
@@ -14786,16 +15096,27 @@ class KronosDesktopApp:
                 self._create_help_badge(lf, hkey)
             return row
 
-        def _entry(parent, label, var, hkey, on_change, width=8, pip_pk=None):
+        def _entry(parent, label, var, hkey, on_change, width=8, pip_pk=None, hint=None):
             # pip_pk (11/12/2026): ô hiện / nhận số pip của mã đó, biến thật vẫn là giá
-            row_ = _row(parent, label, hkey)
+            # hint (14/12/2026): dòng chữ mờ quy đổi ra giá nằm ngay bên dưới ô
+            wrap = tk.Frame(parent, bg=PANEL_BG)
+            wrap.pack(fill=tk.X, pady=2)
+            row_ = tk.Frame(wrap, bg=PANEL_BG)
+            row_.pack(fill=tk.X)
+            lf = tk.Frame(row_, bg=PANEL_BG)
+            lf.pack(side=tk.LEFT, fill=tk.X, expand=True)
+            tk.Label(lf, text=label, bg=PANEL_BG, fg=TEXT_MAIN, font=("Segoe UI", 8), anchor="w").pack(side=tk.LEFT)
+            if hkey and hkey in PARAM_HELP_GUIDE:
+                self._create_help_badge(lf, hkey)
             ent = tk.Entry(row_, textvariable=var, bg="#10141d", fg=TEXT_MAIN, insertbackground=TEXT_MAIN,
                            relief=tk.FLAT, font=("Consolas", 8), width=width, justify="center")
             ent.pack(side=tk.RIGHT)
             _commit = self._bind_buffered_entry(
                 ent, var, scale=((lambda _pk=pip_pk: self._pip_size(_pk)) if pip_pk else None))
             if pip_pk:
-                self._pip_hint(row_, var)
+                self._pip_hint(wrap, var, ent=ent, pip_pk=pip_pk)
+            elif hint:
+                self._attach_price_hint(wrap, var, ent, hint)
             ent.bind("<FocusOut>", lambda e: (_commit(), on_change(e)))
             ent.bind("<Return>", lambda e: (_commit(), on_change(e)))
             return ent
@@ -14873,18 +15194,31 @@ class KronosDesktopApp:
             body = tk.Frame(card, bg=PANEL_BG)
             body.pack(fill=tk.X, padx=(10, 6), pady=(3, 5))
             if "symbol" in v:
-                _entry(body, "Mã trên MT5:", v["symbol"], "manual_symbol", on_m, 10)
+                ent_sym_m = _entry(body, "Mã trên MT5:", v["symbol"], "manual_symbol", on_m, 10)
+                def _on_mm_sym(*_a):
+                    self.__dict__.get("_hint_upl_cache", {}).clear()
+                    self._refresh_all_price_hints()
+                v["symbol"].trace_add("write", _on_mm_sym)
+                if getattr(ent_sym_m, "_kr_buf", None) is not None:
+                    ent_sym_m._kr_buf.trace_add("write", _on_mm_sym)
             # Ô Mục 6/7/8 gõ theo pip (người dùng yêu cầu 11/12/2026): cỡ 1 pip mỗi mã tùy sàn
-            _entry(body, "1 pip = ? giá:", v["pip"], "manual_pip", on_m)
+            ent_pip_m = _entry(body, "1 pip = ? giá:", v["pip"], "manual_pip", on_m)
             v["pip"].trace_add("write", self._pip_refresh_all)
+            if getattr(ent_pip_m, "_kr_buf", None) is not None:
+                ent_pip_m._kr_buf.trace_add("write", self._refresh_all_price_hints)
+            _mm_sym_fn = (lambda _pk=pk: self._manual_mgr_symbol(_pk))
             if self._mm_trig_price(pk):
                 _entry(body, "Dời BE khi lãi (pip):", v["trigger_r"], "manual_be_trigger_price", on_m, pip_pk=pk)
             else:
-                _entry(body, "Mức kích hoạt dời BE (R):", v["trigger_r"], "manual_be_trigger_r", on_m)
+                _entry(body, "Mức kích hoạt dời BE (R):", v["trigger_r"], "manual_be_trigger_r", on_m,
+                       hint={"mode": "r", "pk": pk})
             _entry(body, "BE+ (pip):", v["be_plus"], "manual_be_plus", on_m, pip_pk=pk)
-            _entry(body, "SL tự đặt nếu chưa có (USD, 0=Tắt):", v["sl_usd"], "manual_auto_sl", on_m)
-            _entry(body, "Chốt lời (USD, 0=Tắt):", v["tp_usd"], "manual_tp_usd", on_m)
-            _entry(body, "Trượt SL mỗi bậc lãi (USD, 0=Tắt):", v["trail_usd"], "manual_trail_usd", on_m)
+            _entry(body, "SL tự đặt nếu chưa có (USD, 0=Tắt):", v["sl_usd"], "manual_auto_sl", on_m,
+                   hint={"mode": "usd", "pk": pk, "symbol_fn": _mm_sym_fn, "zero_off": True})
+            _entry(body, "Chốt lời (USD, 0=Tắt):", v["tp_usd"], "manual_tp_usd", on_m,
+                   hint={"mode": "usd", "pk": pk, "symbol_fn": _mm_sym_fn, "zero_off": True})
+            _entry(body, "Trượt SL mỗi bậc lãi (USD, 0=Tắt):", v["trail_usd"], "manual_trail_usd", on_m,
+                   hint={"mode": "usd", "pk": pk, "symbol_fn": _mm_sym_fn, "zero_off": True})
             tk.Frame(body, bg="#273244", height=1).pack(fill=tk.X, pady=(4, 2))
             _opt(body, "Lệnh lãi gánh SL lệnh vào sau", v["cover"], "manual_cover", on_m)
             _opt(body, "Chỉ quản lý lệnh chưa có SL/TP", v["own_only"], "manual_own_only", on_m)
@@ -17040,6 +17374,9 @@ class KronosDesktopApp:
             text=f"TK: {acc.login} ({'THẬT' if getattr(acc, 'trade_mode', 0) == 2 else 'DEMO'}) | Dư: {acc.balance:.2f}$ | Eq: {acc.equity:.2f}$ | {algo_str}",
             fg=GREEN_UP if algo_on else RED_DOWN
         )
+        self.__dict__["_mt5_connected_hint"] = True
+        self.__dict__.get("_hint_upl_cache", {}).clear()
+        self._refresh_all_price_hints()
         self.log(f"Kết nối MT5 thành công: TK {acc.login} ({acc.server}) | Số dư {acc.balance:.2f} {acc.currency} | MT5: {_term_path}")
         return True
 
@@ -18076,6 +18413,11 @@ class KronosDesktopApp:
                 atr_scalp = self.calculate_atr(df_scalp, 14)
                 atr_ana = self.calculate_atr(df, 14) if analysis_tf != scalp_tf else atr_scalp
                 atr = max(atr_scalp, atr_ana * 0.65)
+                try:
+                    self.__dict__.setdefault("_hint_atr", {})[pk] = float(atr)
+                    self._ui_after(0, self._refresh_all_price_hints)
+                except Exception:
+                    pass
 
                 spread_usd = (tick.ask - tick.bid) if tick else 0.0
 

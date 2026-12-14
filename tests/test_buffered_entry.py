@@ -114,3 +114,60 @@ class TestPipEntry(unittest.TestCase):
         self.assertEqual(lbl.cget("text"), "=0.3 giá")
         var.set("x")
         self.assertEqual(lbl.cget("text"), "")
+
+    def test_pip_hint_cap_nhat_khi_dang_go(self):
+        var = tk.StringVar(master=self.root, value="0.1")
+        wrap = tk.Frame(self.root)
+        ent = tk.Entry(wrap)
+        self.app._bind_buffered_entry(ent, var, scale=lambda: self.app._pip_size("XAUUSD"))
+        lbl = self.app._pip_hint(wrap, var, ent=ent, pip_pk="XAUUSD")
+        self.assertEqual(lbl.cget("text"), "=0.1 giá")
+        ent.delete(0, tk.END)
+        ent.insert(0, "25")  # đang gõ dở 25 pip vàng = 2.5 giá (chưa rời ô)
+        self.assertEqual(lbl.cget("text"), "=2.5 giá")
+        self.assertEqual(var.get(), "0.1")  # biến thật vẫn chưa đổi
+
+    def test_usd_va_r_va_atr_va_price_hints(self):
+        # Dầu USOILc: upl=1000 -> 10 USD/USC ở 0.01 lot = 1 giá, ở 0.1 lot = 0.1 giá
+        txt_oil = self.app._format_price_hint_text("usd", "10", pk="USOIL", symbol_fn=lambda: "USOILc")
+        self.assertEqual(txt_oil, "≈ 1 giá (0.01 lot) | 0.1 giá (0.1 lot)")
+        # Vàng XAUUSDc với lot cố định 0.5: 30 USD/USC = 30 / (0.5 * 100) = 0.6 giá
+        txt_xau = self.app._format_price_hint_text(
+            "usd", "30", pk="XAUUSD", lot_fn=lambda: "0.5", symbol_fn=lambda: "XAUUSDc"
+        )
+        self.assertEqual(txt_xau, "≈ 0.6 giá (0.5 lot)")
+        # BTCUSDc: upl=1 -> 10 ở 0.01 lot = 1000 giá
+        txt_btc = self.app._format_price_hint_text("usd", "10", pk="BTCUSD", symbol_fn=lambda: "BTCUSDc")
+        self.assertEqual(txt_btc, "≈ 1000 giá (0.01 lot) | 100 giá (0.1 lot)")
+        # Giá trị 0 -> Tắt
+        self.assertEqual(self.app._format_price_hint_text("usd", "0", pk="USOIL"), "=0 giá (Tắt)")
+        # R -> giá theo SL tối đa
+        txt_r = self.app._format_price_hint_text("r", "0.45", pk="XAUUSD", sl_ref_fn=lambda: "5")
+        self.assertEqual(txt_r, "≈ 2.25 giá (khi SL=5 giá)")
+        # ATR & Spread khi đã có dữ liệu trực tiếp
+        self.app.__dict__["_hint_atr"] = {"XAUUSD": 2.4}
+        self.app.__dict__["_zone_spread"] = {"XAUUSD": 0.2}
+        self.assertEqual(self.app._format_price_hint_text("atr", "1.5", pk="XAUUSD"), "≈ 3.6 giá (ATR=2.4)")
+        self.assertEqual(self.app._format_price_hint_text("spread", "3", pk="XAUUSD"), "≈ 0.6 giá (Spread=0.2)")
+        # Giá -> giá + pip + USD ước tính cho SL tối đa
+        txt_sl = self.app._format_price_hint_text(
+            "price", "5", pk="XAUUSD", show_usd=True, lot_fn=lambda: "0.5", symbol_fn=lambda: "XAUUSDc"
+        )
+        self.assertEqual(txt_sl, "=5 giá (50 pip | ≈ 250$ @0.5 lot)")
+        # Giá trị chữ sai không văng lỗi
+        self.assertEqual(self.app._format_price_hint_text("usd", "abc", pk="USOIL"), "")
+
+    def test_attach_price_hint_live_typing(self):
+        var = tk.StringVar(master=self.root, value="10")
+        wrap = tk.Frame(self.root)
+        ent = tk.Entry(wrap)
+        self.app._bind_buffered_entry(ent, var)
+        lbl = self.app._attach_price_hint(
+            wrap, var, ent, {"mode": "usd", "pk": "USOIL", "symbol_fn": lambda: "USOILc", "zero_off": True}
+        )
+        self.assertTrue(getattr(lbl, "_kr_hint", False))
+        self.assertEqual(lbl.cget("text"), "≈ 1 giá (0.01 lot) | 0.1 giá (0.1 lot)")
+        ent.delete(0, tk.END)
+        ent.insert(0, "20")
+        self.assertEqual(lbl.cget("text"), "≈ 2 giá (0.01 lot) | 0.2 giá (0.1 lot)")
+        self.assertEqual(var.get(), "10")  # vẫn giữ giá trị cũ tới khi rời ô
