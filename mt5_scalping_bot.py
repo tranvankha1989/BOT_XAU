@@ -1433,8 +1433,8 @@ class KronosDesktopApp:
         self.last_fast_sl_deal_ticket = None
         self.is_basket_closing = False  # Khóa bảo vệ chống đóng lặp nhiều luồng khi chốt chùm
         self.left_menu_visible = False  # Mặc định thu gọn vào
-        self.drawer_width = 371  # 355 + chỗ cho thanh cuộn menu (24/11/2026)
-        self.drawer_x = -366
+        self.drawer_width = 465  # Mở rộng menu trái (14/12/2026) để không bị cắt chữ, icon (?) và gợi ý giá
+        self.drawer_x = -self.drawer_width - 5
         self._drawer_anim_job = None
         self.auto_loop_running = False
         self.is_analyzing = False
@@ -3450,7 +3450,7 @@ class KronosDesktopApp:
         # Kiểm tra thông số nhập (chỉ giao diện, không đổi luật giao dịch): ô sai tô đỏ, ô cần lưu ý tô cam, lý do hiện ngay dưới đây
         self.param_issue_lbl = tk.Label(
             save_card, text="", bg="#121722", fg="#ff6b6b", font=("Segoe UI", 7, "bold"),
-            justify=tk.LEFT, anchor="w", wraplength=300
+            justify=tk.LEFT, anchor="w", wraplength=410
         )
         self._install_param_validation()
         self._apply_params_lock()  # khởi động ở trạng thái KHÓA
@@ -14606,7 +14606,7 @@ class KronosDesktopApp:
         tk.Label(c, text="Một bên khớp thì hủy bên kia. Nến mới đóng mà chưa khớp: đặt lại theo nến mới. Đang có lệnh: chờ lệnh đóng, "
                  "sửa thông số lúc này không áp vào lệnh đang chạy, chỉ áp dụng khi hết lệnh.",
                  bg=PANEL_BG, fg="#64748b", font=("Segoe UI", 7, "italic"), justify=tk.LEFT, anchor="w",
-                 wraplength=330).pack(fill=tk.X, pady=(2, 2))
+                 wraplength=420).pack(fill=tk.X, pady=(2, 2))
         # Nút đặt / hủy ngay bằng thông số Mục 8 (dời từ Mục 6, người dùng chọn 08/12/2026)
         ss_row = tk.Frame(c, bg=PANEL_BG)
         ss_row.pack(fill=tk.X, pady=(3, 1))
@@ -14618,7 +14618,7 @@ class KronosDesktopApp:
                   command=lambda: self._ss_button(self.active_profile_key, cancel=True)).pack(side=tk.LEFT, padx=(4, 0))
         tk.Label(c, text="Nút dùng thông số Mục 8 đã LƯU (sửa ô thì bấm LƯU CÀI ĐẶT trước).",
                  bg=PANEL_BG, fg="#64748b", font=("Segoe UI", 7, "italic"), justify=tk.LEFT, anchor="w",
-                 wraplength=330).pack(fill=tk.X, pady=(0, 2))
+                 wraplength=420).pack(fill=tk.X, pady=(0, 2))
         tk.Button(
             c, text="↺ Khôi phục mặc định Mục 8 (Buy Sell 2 đầu)", bg="#161e2e", fg="#94a3b8",
             font=("Segoe UI", 7, "bold"), relief=tk.FLAT, pady=2, cursor="hand2",
@@ -14714,7 +14714,7 @@ class KronosDesktopApp:
 
         def _note(parent, text):
             tk.Label(parent, text=text, bg=PANEL_BG, fg="#64748b", font=("Segoe UI", 7, "italic"), justify=tk.LEFT,
-                     anchor="w", wraplength=330).pack(fill=tk.X, pady=(2, 4))
+                     anchor="w", wraplength=420).pack(fill=tk.X, pady=(2, 4))
 
         sec6 = CollapsibleSection(menu_body, "6. Lệnh tay (quản lý lệnh bạn tự vào)", initially_open=False,
                                   group_list=self.accordion_sections)
@@ -14832,7 +14832,7 @@ class KronosDesktopApp:
                 pass
         sv["entry_mode"].trace_add("write", _sync_dev)
         _sync_dev()
-        _combo(sec7.content, "TP:", sv["tp_mode"], list(self.SIGCOPY_TP_MODES), "sigcopy_tp_mode", on_s, 28)
+        _combo(sec7.content, "TP:", sv["tp_mode"], list(self.SIGCOPY_TP_MODES), "sigcopy_tp_mode", on_s, 34)
         _combo(sec7.content, "Dời SL về Entry:", sv["be_mode"], list(self.SIGCOPY_BE_MODES), "sigcopy_be_mode", on_s, 18)
         ent_bep = _entry(sec7.content, "Số pip lãi để dời BE (từng lệnh):", sv["be_price"], "sigcopy_be_price", on_s,
                          pip_pk="XAUUSD")

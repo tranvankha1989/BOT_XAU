@@ -1,6 +1,6 @@
 {
-  "version": "1.4.6",
+  "version": "1.4.7",
   "name": "Trading AI PRO by Kha Tran Design",
-  "release_date": "2026-12-13",
-  "description": "Phiên bản v1.4.6:\n- Nút Telegram Đóng/Hủy BUY, Đóng/Hủy SELL: nay CHỈ đóng lệnh copy kèo và hủy lệnh chờ copy kèo đúng chiều, KHÔNG đụng lệnh tay.\n- Nút Đóng hết: bấm xong bot hỏi lại, phải bấm 'Xác nhận đóng hết' trong 60 giây mới làm (bấm 'Không' là thôi). Khi xác nhận: hủy MỌI lệnh chờ và đóng MỌI lệnh đang mở của Vàng, BTC, Dầu (gồm lệnh bot AI, Buy Sell 2 đầu, copy kèo, lệnh tay). Lệnh GIỮ (/giu) vẫn để nguyên."
+  "release_date": "2026-12-14",
+  "description": "Phiên bản v1.4.7:\n- Mở rộng menu cài đặt bên trái (371px -> 465px) để hiển thị đầy đủ nhãn thông số, biểu tượng trợ giúp (?) và gợi ý quy đổi giá, không còn bị cắt chữ.\n- Mở rộng độ rộng xuống dòng cho các ghi chú trong menu và nới rộng ô chọn TP của Mục 7 (Copy kèo)."
 }
