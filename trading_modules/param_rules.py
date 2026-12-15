@@ -12,7 +12,12 @@ from datetime import datetime
 PARAM_NAMES = {
     "lot": "Khối lượng (Lot)",
     "ssb_dist": "Mục 8: Khoảng cách Entry",
+    "ssb_pend_step": "Mục 8: Bước kéo lệnh chờ bám giá",
     "ssb_lot": "Mục 8: Lot mỗi lệnh",
+    "ssb_sl_price": "Mục 8: SL ban đầu khi khớp",
+    "ssb_trail_price": "Mục 8: Trượt SL bám giá liên tục",
+    "ssb_tp_price": "Mục 8: TP an toàn đặt sẵn",
+    "ssb_cooldown_sec": "Mục 8: Nghỉ sau khi đóng lệnh (giây)",
     "ssb_sl_usd": "Mục 8: SL (USD)",
     "ssb_tp_usd": "Mục 8: Chốt lời (USD)",
     "ssb_be_price": "Mục 8: Dời BE khi lãi",
@@ -61,8 +66,13 @@ PARAM_NAMES = {
 NUMERIC_RULES = {
     "lot": ("float", 0.0, False, None),
     "ssb_dist": ("float", 0.0, True, None),
+    "ssb_pend_step": ("float", 0.0, True, None),
     "ssb_lot": ("float", 0.0, False, None),
-    "ssb_sl_usd": ("float", 0.0, False, None),
+    "ssb_sl_price": ("float", 0.0, True, None),
+    "ssb_trail_price": ("float", 0.0, True, None),
+    "ssb_tp_price": ("float", 0.0, True, None),
+    "ssb_cooldown_sec": ("float", 0.0, True, None),
+    "ssb_sl_usd": ("float", 0.0, True, None),
     "ssb_tp_usd": ("float", 0.0, True, None),
     "ssb_be_price": ("float", 0.0, True, None),
     "ssb_be_plus": ("float", 0.0, True, None),
@@ -276,6 +286,25 @@ def _conflict_issues(cfg: dict, vals: dict) -> list:
             and not str(cfg.get("hf_space") or "").strip()):
         out.append(_issue("warn", ("engine", "hf_space"),
                           "Chọn chạy AI trên Hugging Face nhưng chưa nhập tên Space: bot tự chạy AI trên máy này."))
+    if "ssb_mode" in cfg:
+        sm = str(cfg.get("ssb_mode") or "").strip()
+        s_dist = vals.get("ssb_dist")
+        s_slp = vals.get("ssb_sl_price")
+        s_slu = vals.get("ssb_sl_usd")
+        if sm == "Bám giá liên tục (Siêu Scalp)":
+            if s_dist is not None and s_dist <= 0:
+                out.append(_issue("error", ("ssb_dist",),
+                                  "Mục 8: Khoảng cách Entry phải lớn hơn 0 khi chọn 'Bám giá liên tục (Siêu Scalp)'."))
+            if s_slp is not None and s_slp <= 0 and (s_slu is None or s_slu <= 0):
+                out.append(_issue("error", ("ssb_sl_price",),
+                                  "Mục 8: SL ban đầu khi khớp phải lớn hơn 0."))
+        else:
+            if sm == "Giá hiện tại" and s_dist is not None and s_dist <= 0:
+                out.append(_issue("error", ("ssb_dist",),
+                                  "Mục 8: Khoảng cách Entry phải lớn hơn 0 khi chọn 'Giá hiện tại'."))
+            if s_slu is not None and s_slu <= 0:
+                out.append(_issue("error", ("ssb_sl_usd",),
+                                  "Mục 8: SL (USD) đang nhập 0, phải lớn hơn 0."))
     return out
 
 
