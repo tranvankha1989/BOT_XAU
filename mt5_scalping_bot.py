@@ -501,7 +501,7 @@ PARAM_HELP_GUIDE = {
     },
     "sigcopy_tp_mode": {
         "title": "Cách đặt TP lệnh copy",
-        "what_is_it": "- Theo tin: lệnh 1 lấy TP gần nhất, lệnh 2 lấy TP kế tiếp...; hết TP thì lệnh sau dùng TP cuối.\n- Tất cả TP1: mọi lệnh lấy TP gần nhất.\n- Không đặt TP: chỉ đặt SL (bạn tự đóng hoặc nhờ dời SL về Entry).\n- Kèo không có TP hợp lệ: lệnh vào không có TP.",
+        "what_is_it": "- Theo tin: lệnh 1 lấy TP gần nhất, lệnh 2 lấy TP kế tiếp...; hết TP thì lệnh sau dùng TP cuối.\n- Tất cả lệnh lấy TP1: mọi lệnh lấy TP gần nhất.\n- Chốt 50% tại TP1, còn lại gồng lãi: không đặt TP cứng trên sàn; khi giá chạm TP1 bot ưu tiên đóng ceil(N/2) lệnh có Entry xấu nhất (5 đóng 3, 4 đóng 2, 3 đóng 2, 2 đóng 1; nếu chỉ có 1 lệnh thì cắt 50% lot). Các lệnh Entry đẹp còn lại giữ gồng tự do (TẮT trượt SL và KHÔNG quản lý TP) tới khi bạn tự đóng.\n- Không đặt TP: chỉ đặt SL (bạn tự đóng hoặc nhờ dời SL về Entry).\n- Kèo không có TP hợp lệ: lệnh vào không có TP.",
         "how_to_set": "- 'Theo tin' (Mặc định)."
     },
     "sigcopy_max_dev": {
@@ -1413,6 +1413,8 @@ class KronosDesktopApp:
         self._pa_path = os.path.join(SETTINGS_DIR, "price_alerts.json")  # cảnh báo giá Telegram (cb), chỉ app thật lưu file
         self._ss_path = os.path.join(SETTINGS_DIR, "stop_pairs.json")  # lệnh chờ 2 đầu (08/12), chỉ app thật
         self._mm_managed_path = os.path.join(SETTINGS_DIR, "manual_managed.json")  # lệnh tay bot quản lý (06/12), chỉ app thật
+        self._sigcopy_free_run_path = os.path.join(SETTINGS_DIR, "sigcopy_free_run.json")  # lệnh đã chốt 50% -> gồng tự do (15/12)
+        self._p50_path = os.path.join(SETTINGS_DIR, "partial_close_targets.json")  # hẹn chốt 50% theo giá <ID> chot 50 <giá> (15/12)
         self.pending_be_exit_tickets = set()  # Lưu các ticket đang âm bị AI báo đảo chiều -> chờ hồi về Entry thoát
         self.pending_pullback_order = None  # Lưu tín hiệu chờ giá hồi về <= SL tối đa (1 giá = 10 pip) mới vào lệnh
         self.daily_limit_locked_date = None  # Ngày (YYYY-MM-DD) đã chạm mục tiêu Lãi/Lỗ ngày -> Dừng giao dịch hết ngày
@@ -8862,7 +8864,13 @@ class KronosDesktopApp:
         is_pa = bool(re.match(r"^/?cb(\s|$)", norm_txt))
         # 'ss' / 'ss huy': lệnh chờ 2 đầu BUY STOP + SELL STOP (người dùng yêu cầu 08/12/2026)
         is_ss = bool(re.match(r"^/?ss(\s|$)", norm_txt))
-        if (norm_txt in control_cmds or is_protect or is_mm_set or is_pa or is_ss) and not self._tg_can_control(chat_id, from_id):
+        # '<ID> chot 50 <mức giá>' / '<ID> huy chot 50' / 'chot 50': hẹn chốt 50% theo giá cho mọi lệnh (15/12/2026)
+        is_p50 = bool(
+            re.match(r"^[#/]?\d{5,}\s+(?:chot|chốt)\s*50%?(?:\s|$)", norm_txt)
+            or re.match(r"^[#/]?\d{5,}\s+(?:huy|hủy)\s+(?:chot|chốt)\s*50%?(?:\s|$)", norm_txt)
+            or re.match(r"^/?(?:chot|chốt)\s*50%?$", norm_txt)
+        )
+        if (norm_txt in control_cmds or is_protect or is_mm_set or is_pa or is_ss or is_p50) and not self._tg_can_control(chat_id, from_id):
             self._telegram_api_call(token, "sendMessage", {"chat_id": chat_id, "text": self._tg_deny_control_text(chat_id)})
             return
 
@@ -8954,11 +8962,14 @@ class KronosDesktopApp:
         elif is_ss:
             self._telegram_api_call(token, "sendMessage", {"chat_id": chat_id, "text": self._ss_command(norm_txt)})
 
+        elif is_p50:
+            self._telegram_api_call(token, "sendMessage", {"chat_id": chat_id, "text": self._p50_command(norm_txt)})
+
         elif not in_group:
             # Tin nhắn thường (không phải đúng một lệnh): KHÔNG kích hoạt gì, chỉ gợi ý lệnh hợp lệ (trong nhóm thì im lặng, tránh spam)
             self._telegram_api_call(token, "sendMessage", {
                 "chat_id": chat_id,
-                "text": "ℹ️ Lệnh hợp lệ (gõ đúng nguyên lệnh): /menu, /stats (hoặc 'thống kê'), /ai (hoặc 'phân tích'), /pause (hoặc 'tạm dừng'), /resume (hoặc 'bật bot', 'chạy'), /copy_on, /copy_off, /copy, /copy_cancel (copy kèo), /giu <số lệnh> (bot không đụng lệnh đó), /bo_giu <số lệnh>, /quanly <số lệnh> (bot nhận quản lý lệnh tay đó), set sl10 / set be3 / set tp5 / set tr2 / set gop on / set rieng on / set bao dong / set on / set off (lệnh tay Vàng; BTC / Dầu: set btc ... / set dau ...; gõ 'set' để xem), cb xau 4000 / cb xau off / cb (cảnh báo giá: xau, btc, dau/usoi/oil, eth, gu/gbp, nas100/ustec, usd/cad, xag/bac, euro/eu, dxy).",
+                "text": "ℹ️ Lệnh hợp lệ (gõ đúng nguyên lệnh): /menu, /stats (hoặc 'thống kê'), /ai (hoặc 'phân tích'), /pause (hoặc 'tạm dừng'), /resume (hoặc 'bật bot', 'chạy'), /copy_on, /copy_off, /copy, /copy_cancel (copy kèo), /giu <số lệnh> (bot không đụng lệnh đó), /bo_giu <số lệnh>, /quanly <số lệnh> (bot nhận quản lý lệnh tay đó), <ID> chot 50 <giá> / chot 50 (hẹn chốt 50% theo giá cho mọi lệnh tay & kèo), set sl10 / set be3 / set tp5 / set tr2 / set gop on / set rieng on / set bao dong / set on / set off (lệnh tay Vàng; BTC / Dầu: set btc ... / set dau ...; gõ 'set' để xem), cb xau 4000 / cb xau off / cb (cảnh báo giá: xau, btc, dau/usoi/oil, eth, gu/gbp, nas100/ustec, usd/cad, xag/bac, euro/eu, dxy).",
             })
         elif in_group:
             self._tg_diag("ignore_group", f"Tin trong nhóm không phải lệnh hợp lệ nên bot im lặng: '{text[:30]}' (gõ đúng nguyên lệnh: /menu /stats /ai /pause /resume).", 60.0)
@@ -10955,6 +10966,8 @@ class KronosDesktopApp:
                 self._sigcopy_tick()
                 # Cảnh báo giá Telegram (lệnh 'cb', 06/12/2026): chạy cả khi bot đang dừng
                 self._pa_tick()
+                # Hẹn chốt 50% theo mức giá (<ID> chot 50 <giá>, 15/12/2026): chạy cho mọi lệnh (tay & kèo), cả khi bot dừng
+                self._p50_tick()
                 # Lệnh chờ 2 đầu (08/12/2026): 1 bên khớp thì hủy bên kia, chạy cả khi bot đang dừng
                 self._ss_tick()
 
@@ -11215,6 +11228,7 @@ class KronosDesktopApp:
                     "kr_basket": "CHỐT LỜI CHÙM LỆNH", "kr_daily": "CHẠM GIỚI HẠN LÃI/LỖ NGÀY",
                     "kr_manual": "ĐÓNG TAY", "kr_all": "ĐÓNG TẤT CẢ (TAY)", "kr_mtp": "CHỐT LỜI LỆNH TAY (USD)",
                     "kr_cpall": "ĐÓNG HẾT / ĐÓNG-HỦY (NÚT TELEGRAM)", "kr_cphalf": "CHỐT 50% COPY KÈO (TELEGRAM)",
+                    "kr_cptp1h": "CHỐT 50% TẠI TP1 (COPY KÈO)", "kr_p50px": "CHỐT 50% THEO GIÁ (TELEGRAM)",
                 }
                 for _k in sorted(_kr_reasons, key=len, reverse=True):
                     if _k in cmt:
@@ -14548,7 +14562,7 @@ class KronosDesktopApp:
                 return
             last = max(outs, key=lambda d: int(getattr(d, "time_msc", 0) or getattr(d, "time", 0) or 0))
             cmt = str(getattr(last, "comment", "") or "")
-            if "KR_CPALL" in cmt.upper():
+            if "KR_CPALL" in cmt.upper() or "KR_CPHALF" in cmt.upper():
                 return
             pnl = sum(float(getattr(d, "profit", 0.0) or 0.0) + float(getattr(d, "commission", 0.0) or 0.0)
                       + float(getattr(d, "swap", 0.0) or 0.0) for d in deals)
@@ -14563,6 +14577,10 @@ class KronosDesktopApp:
                 why = "sàn cắt lệnh (Stop Out)"
             elif "KR_MTP" in cmt.upper():
                 why = "bot chốt lời lệnh tay (đủ USD cài đặt)"
+            elif "KR_CPTP1H" in cmt.upper():
+                why = "bot chốt 50% tại TP1"
+            elif "KR_P50PX" in cmt.upper():
+                why = "chốt 50% theo giá Telegram"
             elif rs in (0, 1, 2):
                 why = "đóng tay trên MT5"
             else:
@@ -15364,7 +15382,12 @@ class KronosDesktopApp:
     # Lệnh copy dùng Magic riêng SIGCOPY_MAGIC: bot AI (lọc Magic hồ sơ) và tab LỆNH TAY (Magic = 0) không đụng tới.
     # Luồng nghe Telegram (nền) chỉ đọc bản sao cài đặt _sigcopy_snap (luồng giao diện cập nhật mỗi giây), không đọc ô Tk.
     SIGCOPY_MAGIC = 20261201
-    SIGCOPY_TP_MODES = {"Theo tin (lệnh 1 TP1, lệnh 2 TP2...)": "each", "Tất cả lệnh lấy TP1": "tp1", "Không đặt TP": "none"}
+    SIGCOPY_TP_MODES = {
+        "Theo tin (lệnh 1 TP1, lệnh 2 TP2...)": "each",
+        "Tất cả lệnh lấy TP1": "tp1",
+        "Chốt 50% tại TP1, còn lại gồng lãi": "half_tp1",
+        "Không đặt TP": "none",
+    }
     # "price" (người dùng yêu cầu 01/12/2026): lệnh nào lãi đủ N giá thì riêng lệnh đó dời SL về Entry + BE+
     SIGCOPY_BE_MODES = {"Khi giá chạm TP1": "tp1", "Khi lãi đạt số giá": "price", "Khi lãi đạt 1R": "1r", "Tắt": "off"}
     # Cách vào (01/12/2026, người dùng muốn vào từng bước theo các mức Entry admin nhắn): lệnh chờ Limit ở từng mức
@@ -15757,8 +15780,11 @@ class KronosDesktopApp:
             if ticket:
                 tp1_map[ticket] = tp1
                 self.__dict__.setdefault("_sigcopy_eno", {})[ticket] = i + 1
+            tp_mode_cur = str(snap.get("tp_mode", "each"))
             tp_txt = f" SL {round(sl, digits):g}" + (f" TP {tp_r:g}" if tp_r > 0 else " không TP")
-            if trailing:
+            if tp_mode_cur == "half_tp1" and tp1 > 0:
+                tp_txt = f" SL {round(sl, digits):g} (chốt 50% tại TP1 {tp1:g}, còn lại gồng tự do - không trượt SL, không TP)"
+            elif trailing:
                 tp_txt += " (trượt SL sau TP, không đặt TP trên sàn)" if tp_r > 0 else " (trượt SL bật)"
             if use_market:
                 fill = float(getattr(res, "price", 0.0) or 0.0) or px
@@ -15997,23 +16023,69 @@ class KronosDesktopApp:
             # Nút Dời BE (01/12/2026): lệnh lãi đủ xa -> dời SL về Entry + BE+; lệnh đang lỗ -> dời TP về Entry + BE+
             return self._sigcopy_be_command(f"{who} bấm Dời BE trên Telegram" if who else "bấm trên Telegram")
         elif data == "cp_half":
+            # Chốt 50% thống nhất cơ cấu (15/12/2026): nhiều lệnh cùng chiều -> đóng ceil(N/2) lệnh Entry xấu nhất
+            # (5 đóng 3, 4 đóng 2, 3 đóng 2, 2 đóng 1); chỉ có 1 lệnh -> cắt 50% lot. Các lệnh đẹp còn lại chuyển gồng tự do
+            # (không trượt SL, xóa TP cứng trên sàn để không quản lý TP nữa).
             step = float(getattr(info, "volume_step", 0.01) or 0.01) if info else 0.01
             vmin = float(getattr(info, "volume_min", step) or step) if info else step
             pnl = 0.0
+            kept_free = []
+            free_set = self._sigcopy_free_run()
+            free_changed = False
+            by_side = {}
             for p in mine:
-                half = round(math.floor(float(p.volume) / 2.0 / step + 1e-9) * step, 8)
-                if half < vmin - 1e-9:
-                    skip.append(f"#{p.ticket} lot {float(p.volume):g} quá nhỏ, không chia đôi được")
-                    continue
-                part = types.SimpleNamespace(ticket=p.ticket, symbol=p.symbol, type=p.type, volume=half,
-                                             magic=p.magic, profit=float(getattr(p, "profit", 0.0) or 0.0))
-                ok, _m = self._close_single_pos(part, reason="CPHALF")
-                if ok:
-                    done.append(f"{self._sigcopy_tk(p.ticket)} ({half:g} lot)")
-                    pnl += part.profit * half / float(p.volume)
+                by_side.setdefault(p.type == mt5.POSITION_TYPE_BUY, []).append(p)
+            for is_buy_g, grp in by_side.items():
+                to_close, to_keep, is_single = self._sigcopy_pick_worst_half(grp, is_buy_g)
+                if not is_single:
+                    for p in to_close:
+                        ok, _m = self._close_single_pos(p, reason="CPHALF")
+                        if ok:
+                            done.append(f"{self._sigcopy_tk(p.ticket)} ({float(p.volume):g} lot @ {float(p.price_open):.{digits}f})")
+                            pnl += float(getattr(p, "profit", 0.0) or 0.0)
+                        else:
+                            skip.append(f"#{p.ticket} MT5 từ chối")
+                    for p in to_keep:
+                        if p.ticket not in free_set:
+                            free_set.add(p.ticket)
+                            free_changed = True
+                        if float(getattr(p, "tp", 0.0) or 0.0) > 0:
+                            try:
+                                self._modify_position_sltp(p, float(getattr(p, "sl", 0.0) or 0.0), 0.0)
+                            except Exception:
+                                pass
+                        kept_free.append(f"{self._sigcopy_tk(p.ticket)} ({float(p.volume):g} lot @ {float(p.price_open):.{digits}f})")
                 else:
-                    skip.append(f"#{p.ticket} MT5 từ chối")
+                    p = to_keep[0]
+                    half = round(math.floor(float(p.volume) / 2.0 / step + 1e-9) * step, 8)
+                    if half < vmin - 1e-9:
+                        skip.append(f"#{p.ticket} lot {float(p.volume):g} quá nhỏ, không chia đôi được")
+                        continue
+                    part = types.SimpleNamespace(ticket=p.ticket, symbol=p.symbol, type=p.type, volume=half,
+                                                 magic=p.magic, profit=float(getattr(p, "profit", 0.0) or 0.0))
+                    ok, _m = self._close_single_pos(part, reason="CPHALF")
+                    if ok:
+                        done.append(f"{self._sigcopy_tk(p.ticket)} (cắt {half:g}/{float(p.volume):g} lot)")
+                        pnl += part.profit * half / float(p.volume)
+                        if p.ticket not in free_set:
+                            free_set.add(p.ticket)
+                            free_changed = True
+                        if float(getattr(p, "tp", 0.0) or 0.0) > 0:
+                            try:
+                                self._modify_position_sltp(p, float(getattr(p, "sl", 0.0) or 0.0), 0.0)
+                            except Exception:
+                                pass
+                        rem_v = max(round(float(p.volume) - half, 8), 0.0)
+                        kept_free.append(f"{self._sigcopy_tk(p.ticket)} (còn {rem_v:g} lot)")
+                    else:
+                        skip.append(f"#{p.ticket} MT5 từ chối")
+            if free_changed:
+                self._sigcopy_free_run_save()
             head = f"Chốt 50%: đã chốt {len(done)}/{len(mine)} lệnh copy (lãi/lỗ khoảng {pnl:+.2f}$)"
+            return (head
+                    + "".join(f"\n- Đóng (Entry xấu): {x}" for x in done)
+                    + (("\n- Giữ gồng tự do (tắt trượt SL, bỏ TP): " + ", ".join(kept_free)) if kept_free else "")
+                    + "".join(f"\n- Bỏ qua {x}" for x in skip))
         else:
             return "Nút không rõ."
         return head + "".join(f"\n- {x}" for x in done) + "".join(f"\n- Bỏ qua {x}" for x in skip)
@@ -16322,6 +16394,17 @@ class KronosDesktopApp:
         anc_map = self.__dict__.setdefault("_sigcopy_anchor", {})
         for t in [t for t in anc_map if t not in open_t]:
             anc_map.pop(t, None)
+        # Chốt 50% tại TP1 & chế độ gồng tự do sau chốt 50% (15/12/2026): không trượt SL, không quản lý TP nữa
+        free_run = self._sigcopy_free_run()
+        free_n0 = len(free_run)
+        free_run.intersection_update(open_t)
+        if len(free_run) != free_n0:
+            self._sigcopy_free_run_save()
+        half_done = self.__dict__.setdefault("_sigcopy_tp1_half_done", set())
+        half_inflight = self.__dict__.setdefault("_sigcopy_tp1_half_inflight", set())
+        half_done.intersection_update(open_t)
+        half_inflight.intersection_update(open_t)
+        half_done.update(free_run)
         # Báo Telegram khi lệnh copy đóng (người dùng yêu cầu 02/12/2026; chỉ khi Copy kèo BẬT)
         self._cm_track_closed("copy", self.__dict__.setdefault("_sigcopy_open_known", {}), mine, act)
         if not mine:
@@ -16332,11 +16415,80 @@ class KronosDesktopApp:
         with self._mt5_lock:
             sym_info = mt5.symbol_info(symbol)
         digits = sym_info.digits if sym_info else 2
+        vol_step = float(getattr(sym_info, "volume_step", 0.01) or 0.01) if sym_info else 0.01
+        vol_min = float(getattr(sym_info, "volume_min", vol_step) or vol_step) if sym_info else vol_step
         be_mode, be_plus = cfg.get("be_mode", "tp1"), float(cfg.get("be_plus", 0.2))
+        tp_mode = str(cfg.get("tp_mode", "each"))
         be_price = float(cfg.get("be_price", 5.0))
         tp1_map = self.__dict__.get("_sigcopy_tp1", {})
         trail = float(cfg.get("trail_price", 0.0) or 0.0)
         is_ui_thread = (threading.current_thread() is threading.main_thread())
+        prot_set = self._cm_protected()
+        # Chốt 50% tại TP1 (15/12/2026): cùng cơ cấu với nút Chốt 50% Telegram:
+        # gom theo từng kèo (chiều, TP1) khi chạm TP1 -> nếu >= 2 lệnh thì đóng ceil(N/2) lệnh Entry xấu nhất (5->3, 3->2, 2->1)
+        # và chuyển các lệnh Entry đẹp còn lại sang gồng tự do (tắt trượt SL, bỏ TP); nếu chỉ 1 lệnh thì cắt 50% lot.
+        half_tp1_just_dispatched = set()
+        if act and tp_mode == "half_tp1":
+            tp1_groups = {}
+            for p_h in mine:
+                if p_h.ticket in prot_set or p_h.ticket in half_done or p_h.ticket in half_inflight:
+                    continue
+                is_buy_h = (p_h.type == mt5.POSITION_TYPE_BUY)
+                mh = re.match(r"KRCP\s+([\d.]+)", str(getattr(p_h, "comment", "") or ""))
+                try:
+                    tp1_h = float(mh.group(1)) if mh else float(tp1_map.get(p_h.ticket, 0.0) or 0.0)
+                except ValueError:
+                    tp1_h = 0.0
+                if tp1_h <= 0:
+                    continue
+                hit_tp1 = (p_h.price_current >= tp1_h - 1e-9) if is_buy_h else (p_h.price_current <= tp1_h + 1e-9)
+                if not hit_tp1:
+                    continue
+                gkey = (is_buy_h, round(tp1_h, digits))
+                tp1_groups.setdefault(gkey, []).append((p_h, tp1_h))
+            free_dirty = False
+            for (is_buy_g, _tp1_r), items in tp1_groups.items():
+                tp1_g = items[0][1]
+                to_close, to_keep, is_single = self._sigcopy_pick_worst_half([x[0] for x in items], is_buy_g)
+                if not is_single:
+                    for p_c in to_close:
+                        half_inflight.add(p_c.ticket)
+                        half_tp1_just_dispatched.add(p_c.ticket)
+                        vol_c = float(getattr(p_c, "volume", 0.0) or 0.0)
+                        if is_ui_thread:
+                            self._dispatch_pos_action_async(
+                                ("SIGCOPY_TP1H", p_c.ticket), self._sigcopy_tp1_half_exec,
+                                p_c, vol_c, tp1_g, digits, True
+                            )
+                        else:
+                            self._sigcopy_tp1_half_exec(p_c, vol_c, tp1_g, digits, True)
+                    for p_k in to_keep:
+                        half_done.add(p_k.ticket)
+                        if p_k.ticket not in free_run:
+                            free_run.add(p_k.ticket)
+                            free_dirty = True
+                else:
+                    p0 = to_keep[0]
+                    vol_h = float(getattr(p0, "volume", 0.0) or 0.0)
+                    half_v = round(math.floor(vol_h / 2.0 / vol_step + 1e-9) * vol_step, 8)
+                    if half_v >= vol_min - 1e-9:
+                        half_inflight.add(p0.ticket)
+                        half_tp1_just_dispatched.add(p0.ticket)
+                        if is_ui_thread:
+                            self._dispatch_pos_action_async(
+                                ("SIGCOPY_TP1H", p0.ticket), self._sigcopy_tp1_half_exec,
+                                p0, half_v, tp1_g, digits, False
+                            )
+                        else:
+                            self._sigcopy_tp1_half_exec(p0, half_v, tp1_g, digits, False)
+                    else:
+                        half_done.add(p0.ticket)
+                        if p0.ticket not in free_run:
+                            free_run.add(p0.ticket)
+                            free_dirty = True
+                        self.log(f"[Copy kèo {symbol}] Chạm TP1 {tp1_g:g}: {self._sigcopy_tk(p0.ticket)} lot {vol_h:g} quá nhỏ không chia đôi được -> giữ gồng tự do")
+            if free_dirty:
+                self._sigcopy_free_run_save()
         rows = []
         for p in mine:
             is_buy = (p.type == mt5.POSITION_TYPE_BUY)
@@ -16359,7 +16511,9 @@ class KronosDesktopApp:
             # Không có mốc -> TP1 của kèo; không có TP1 -> trượt từ Entry (bước 1 về Entry + BE+). Chỉ nhích lên, không lùi.
             cur_tp = float(getattr(p, "tp", 0.0) or 0.0)
             tr_cand, tp_rm, anchor = None, False, 0.0
-            if trail > 0:
+            in_free_run = (p.ticket in free_run)
+            trail_eff = 0.0 if (in_free_run or tp_mode == "half_tp1") else trail
+            if trail_eff > 0:
                 m2 = re.match(r"KRCP\s+[\d.]+\s+([\d.]+)", str(getattr(p, "comment", "") or ""))
                 try:
                     anchor = float(m2.group(1)) if m2 else float(anc_map.get(p.ticket, 0.0) or 0.0)
@@ -16376,20 +16530,26 @@ class KronosDesktopApp:
                 anc_d = ((anchor - p.price_open) if is_buy else (p.price_open - anchor)) if anchor > 0 else 0.0
                 k_step = lock_d = None
                 if anc_d > 0:
-                    if move >= anc_d + trail - 1e-9:
-                        k_step = int((move - anc_d) / trail + 1e-9)
-                        lock_d = anc_d + (k_step - 1) * trail
-                elif move >= trail - 1e-9:
-                    k_step = int(move / trail + 1e-9)
-                    lock_d = max(be_plus, (k_step - 1) * trail)
+                    if move >= anc_d + trail_eff - 1e-9:
+                        k_step = int((move - anc_d) / trail_eff + 1e-9)
+                        lock_d = anc_d + (k_step - 1) * trail_eff
+                elif move >= trail_eff - 1e-9:
+                    k_step = int(move / trail_eff + 1e-9)
+                    lock_d = max(be_plus, (k_step - 1) * trail_eff)
                 if act and k_step:
                     cand = round((p.price_open + lock_d) if is_buy else (p.price_open - lock_d), digits)
                     better = (sl <= 0) or (cand > sl + eps_eq * 0.5 if is_buy else cand < sl - eps_eq * 0.5)
                     room = (cand <= p.price_current - min_stop_d) if is_buy else (cand >= p.price_current + min_stop_d)
                     if better and room:
                         tr_cand = (cand, k_step)
-            if p.ticket in self._cm_protected():
+            if act and cur_tp > 0 and p.ticket not in tp_set and (
+                in_free_run or (tp_mode == "half_tp1" and tp1 > 0 and round(cur_tp, digits) == round(tp1, digits))
+            ):
+                tp_rm = True
+            if p.ticket in prot_set:
                 status = "Lệnh GIỮ: bot không đụng (/bo_giu để bỏ)"
+            elif p.ticket in half_tp1_just_dispatched:
+                status = f"Chạm TP1 {tp1:g}: đang chốt 50%, phần còn lại gồng lãi"
             elif tr_cand is not None:
                 cand, k_step = tr_cand
                 new_tp = 0.0 if tp_rm else cur_tp
@@ -16403,9 +16563,12 @@ class KronosDesktopApp:
                 elif self._modify_position_sltp(p, cand, new_tp):
                     self.log(log_m)
             elif tp_rm:
-                status = f"Trượt SL bật: bỏ TP {cur_tp:g} trên sàn, giữ làm mốc trượt"
+                why_rm = "Đã chốt 50% (gồng tự do)" if in_free_run else (
+                    "Chốt 50% tại TP1 bật" if tp_mode == "half_tp1" else "Trượt SL bật"
+                )
+                status = f"{why_rm}: bỏ TP {cur_tp:g} trên sàn để giữ gồng lãi"
                 log_m = (f"[Copy kèo {symbol}] Bỏ TP {cur_tp:g} trên sàn của lệnh copy {side} {self._sigcopy_tk(p.ticket)} "
-                         f"(trượt SL bật: giá quá TP này mới kéo SL)")
+                         f"({why_rm})")
                 if is_ui_thread:
                     self._dispatch_pos_action_async(("SIGCOPY_TPRM", p.ticket), self._modify_position_sltp, p, sl, 0.0,
                                                     log_msg=log_m)
@@ -16459,15 +16622,347 @@ class KronosDesktopApp:
                             self._dispatch_pos_action_async(("SIGCOPY_BE", p.ticket), self._cm_modify_notify, p, target, p.tp, "copy", tg_m)
                         elif self._cm_modify_notify(p, target, p.tp, "copy", tg_m):
                             st["done"].add(p.ticket)
-            if trail > 0 and tr_cand is None and not tp_rm and p.ticket not in self._cm_protected():
-                status += (f" | Trượt SL mỗi {trail:g} giá sau TP {anchor:g}" if anchor > 0
-                           else f" | Trượt SL mỗi {trail:g} giá từ Entry")
+            if in_free_run and p.ticket not in prot_set and p.ticket not in half_tp1_just_dispatched:
+                status += " | Đã chốt 50% - gồng tự do (không trượt SL, không TP)"
+            elif tp_mode == "half_tp1" and tp1 > 0 and p.ticket not in prot_set and p.ticket not in half_tp1_just_dispatched:
+                status += f" | Chờ TP1 {tp1:g} chốt 50% (sau đó gồng tự do)"
+            if trail_eff > 0 and tr_cand is None and not tp_rm and p.ticket not in prot_set:
+                status += (f" | Trượt SL mỗi {trail_eff:g} giá sau TP {anchor:g}" if anchor > 0
+                           else f" | Trượt SL mỗi {trail_eff:g} giá từ Entry")
             rows.append({"ticket": p.ticket, "symbol": symbol, "time": int(getattr(p, "time", 0) or 0), "type": side,
                          "volume": float(getattr(p, "volume", 0.0) or 0.0), "price_open": p.price_open,
                          "price_current": p.price_current, "sl": sl, "tp": float(getattr(p, "tp", 0.0) or 0.0),
                          "profit": float(getattr(p, "profit", 0.0) or 0.0), "one_r": one_r, "cur_r": cur_r,
                          "status": status, "digits": digits})
         return rows
+
+    @staticmethod
+    def _sigcopy_pick_worst_half(positions: list, is_buy: bool) -> tuple:
+        """Cơ cấu Chốt 50% thống nhất (15/12/2026):
+        - Nhóm >= 2 lệnh: sắp từ Entry xấu nhất (BUY: giá vào cao nhất; SELL: giá vào thấp nhất),
+          đóng nguyên ceil(N/2) = (N+1)//2 lệnh xấu nhất (5->3, 4->2, 3->2, 2->1), giữ phần đẹp nhất gồng tự do.
+        - Nhóm 1 lệnh duy nhất: trả is_single=True để cắt 50% khối lượng."""
+        if len(positions) <= 1:
+            return [], list(positions), True
+        ordered = sorted(
+            positions,
+            key=lambda p: ((-float(getattr(p, "price_open", 0.0) or 0.0)) if is_buy else float(getattr(p, "price_open", 0.0) or 0.0),
+                           int(getattr(p, "ticket", 0) or 0)),
+        )
+        n_close = (len(ordered) + 1) // 2
+        return ordered[:n_close], ordered[n_close:], False
+
+    def _sigcopy_free_run(self) -> set:
+        """Danh sách ticket copy đã chốt 50% -> gồng tự do (tắt trượt SL, bỏ TP) tới khi người dùng tự đóng (15/12/2026)."""
+        st = self.__dict__.get("_sigcopy_free_run_set")
+        if st is None:
+            st = set()
+            path = self.__dict__.get("_sigcopy_free_run_path")
+            if path:
+                try:
+                    with open(path, "r", encoding="utf-8") as f:
+                        st = {int(x) for x in (json.load(f) or [])}
+                except Exception:
+                    st = set()
+            self.__dict__["_sigcopy_free_run_set"] = st
+        return st
+
+    def _sigcopy_free_run_save(self):
+        path = self.__dict__.get("_sigcopy_free_run_path")
+        if not path:
+            return
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            tmp = path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(sorted(self._sigcopy_free_run())[-200:], f)
+            os.replace(tmp, path)
+        except Exception as e:
+            self._write_file_log(f"[COPY KÈO] Không lưu được danh sách gồng tự do: {e}", is_error=True)
+
+    def _sigcopy_tp1_half_exec(self, p, close_vol: float, tp1: float, digits: int, is_full_close: bool = False) -> bool:
+        """Chốt 50% tại TP1 cho 1 lệnh copy kèo (15/12/2026). Kiểm tra lịch sử MT5 trước để tuyệt đối không chốt đúp
+        sau khi khởi động lại app; phần còn lại tự chuyển sang gồng tự do (không trượt SL, không TP)."""
+        half_done = self.__dict__.setdefault("_sigcopy_tp1_half_done", set())
+        half_inflight = self.__dict__.setdefault("_sigcopy_tp1_half_inflight", set())
+        free_run = self._sigcopy_free_run()
+        try:
+            if not is_full_close and MT5_AVAILABLE and getattr(mt5, "history_deals_get", None) is not None:
+                try:
+                    with self._mt5_lock:
+                        deals = mt5.history_deals_get(position=int(p.ticket))
+                    if deals and any(int(getattr(d, "entry", 0) or 0) in (1, 3) for d in deals):
+                        half_done.add(p.ticket)
+                        free_run.add(p.ticket)
+                        self._sigcopy_free_run_save()
+                        return False
+                except Exception:
+                    pass
+            orig_vol = float(getattr(p, "volume", 0.0) or 0.0)
+            part = types.SimpleNamespace(
+                ticket=p.ticket, symbol=p.symbol, type=p.type, volume=close_vol,
+                magic=p.magic, profit=float(getattr(p, "profit", 0.0) or 0.0)
+            )
+            ok, msg = self._close_single_pos(part, reason="CPTP1H")
+            if ok:
+                half_done.add(p.ticket)
+                side = "BUY" if p.type == mt5.POSITION_TYPE_BUY else "SELL"
+                est_pnl = (part.profit * close_vol / orig_vol) if orig_vol > 0 else part.profit
+                rem = max(round(orig_vol - close_vol, 8), 0.0)
+                if is_full_close:
+                    self.log(f"[Copy kèo {p.symbol}] Chốt 50% (Entry xấu) tại TP1 {tp1:.{digits}f}: đóng {side} "
+                             f"{self._sigcopy_tk(p.ticket)} ({close_vol:g} lot @ {float(p.price_open):.{digits}f}, lãi ~{est_pnl:+.2f}$)")
+                else:
+                    free_run.add(p.ticket)
+                    self._sigcopy_free_run_save()
+                    txt = (f"Chốt 50% tại TP1 {tp1:.{digits}f}: lệnh copy {side} {self._sigcopy_tk(p.ticket)}\n"
+                           f"- Đã đóng {close_vol:g} lot (lãi ~{est_pnl:+.2f}$), giữ lại {rem:g} lot gồng tự do (tắt trượt SL, không TP)")
+                    self._cm_notify("copy", txt)
+                return True
+            self.log(f"[Copy kèo {p.symbol}] Không chốt 50% tại TP1 được cho {self._sigcopy_tk(p.ticket)}: {msg}")
+            return False
+        finally:
+            half_inflight.discard(p.ticket)
+
+    # ===== Hẹn chốt 50% theo mức giá qua Telegram: '<ID> chot 50 <giá>' (15/12/2026) — áp dụng cho MỌI lệnh (tay, copy, bot) =====
+    def _p50_lock_obj(self):
+        lk = self.__dict__.get("_p50_lock")
+        if lk is None:
+            lk = self.__dict__["_p50_lock"] = threading.Lock()
+        return lk
+
+    def _p50_targets(self) -> dict:
+        """Từ điển {ticket_int: {ticket, symbol, side, target, dir, digits}} đang hẹn chốt 50% theo giá."""
+        tmap = self.__dict__.get("_p50_map")
+        if tmap is None:
+            tmap = {}
+            path = self.__dict__.get("_p50_path")
+            if path:
+                try:
+                    with open(path, "r", encoding="utf-8") as f:
+                        raw = json.load(f) or {}
+                    for k, v in (raw.items() if isinstance(raw, dict) else []):
+                        if isinstance(v, dict) and v.get("target") is not None:
+                            tk_i = int(v.get("ticket", k))
+                            tmap[tk_i] = {
+                                "ticket": tk_i,
+                                "symbol": str(v.get("symbol", "")),
+                                "side": str(v.get("side", "")),
+                                "target": float(v["target"]),
+                                "dir": ">=" if str(v.get("dir", ">=")) == ">=" else "<=",
+                                "digits": int(v.get("digits", 2) or 2),
+                            }
+                except Exception:
+                    tmap = {}
+            self.__dict__["_p50_map"] = tmap
+        return tmap
+
+    def _p50_save(self):
+        path = self.__dict__.get("_p50_path")
+        if not path:
+            return
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            tmp = path + ".tmp"
+            data = {str(k): v for k, v in self._p50_targets().items()}
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False, indent=2)
+            os.replace(tmp, path)
+        except Exception as e:
+            self._write_file_log(f"[CHỐT 50% GIÁ] Không lưu được danh sách hẹn chốt 50%: {e}", is_error=True)
+
+    def _p50_command(self, norm_txt: str) -> str:
+        """Xử lý lệnh Telegram '<ID> chot 50 <mức giá>', '<ID> huy chot 50', '<ID> chot 50 0', 'chot 50'.
+        Áp dụng chung cho MỌI lệnh đang mở trên MT5 (không phân biệt lệnh tay, copy kèo hay bot)."""
+        s = norm_txt.strip()
+        usage = ("Cú pháp: <ID> chot 50 <mức giá> (vd: 2459523604 chot 50 3720)\n"
+                 "- Hủy hẹn: <ID> huy chot 50 (hoặc <ID> chot 50 0)\n"
+                 "- Xem danh sách đang hẹn: chot 50")
+        if re.match(r"^/?(?:chot|chốt)\s*50%?$", s):
+            with self._p50_lock_obj():
+                items = list(self._p50_targets().values())
+            if not items:
+                return f"Chưa có lệnh nào đang hẹn chốt 50% theo giá.\n{usage}"
+            lines = ["Danh sách hẹn chốt 50% theo giá:"]
+            for it in sorted(items, key=lambda x: x["ticket"]):
+                dg = it.get("digits", 2)
+                arr = "≥" if it["dir"] == ">=" else "≤"
+                lines.append(f"- #{it['ticket']} ({it['side']} {it['symbol']}): giá {arr} {it['target']:.{dg}f}")
+            lines.append(usage)
+            return "\n".join(lines)
+
+        m_can = re.match(r"^[#/]?(\d{5,})\s+(?:huy|hủy)\s+(?:chot|chốt)\s*50%?\s*$", s)
+        if m_can:
+            tk_i = int(m_can.group(1))
+            with self._p50_lock_obj():
+                tmap = self._p50_targets()
+                if tk_i not in tmap:
+                    return f"Lệnh #{tk_i} không có hẹn chốt 50% nào."
+                tmap.pop(tk_i, None)
+                self._p50_save()
+            self.log(f"[Chốt 50% giá] Đã hủy hẹn chốt 50% cho lệnh #{tk_i}")
+            return f"Đã HỦY hẹn chốt 50% theo giá cho lệnh #{tk_i}."
+
+        m = re.match(r"^[#/]?(\d{5,})\s+(?:chot|chốt)\s*50%?\s+([\d.,]+|huy|hủy|xoa|xóa)\s*$", s)
+        if not m:
+            return usage
+        tk_i = int(m.group(1))
+        arg = m.group(2).strip()
+        if arg in ("huy", "hủy", "xoa", "xóa"):
+            return self._p50_command(f"{tk_i} huy chot 50")
+        try:
+            target = float(arg.replace(",", "."))
+        except ValueError:
+            return f"Mức giá '{arg}' không hợp lệ.\n{usage}"
+        if target <= 0:
+            return self._p50_command(f"{tk_i} huy chot 50")
+
+        if not MT5_AVAILABLE:
+            return "Chưa kết nối MT5."
+        pos_list = self._positions_get_checked()
+        if pos_list is None:
+            return "Không đọc được danh sách lệnh từ MT5."
+        pos = next((p for p in pos_list if int(getattr(p, "ticket", 0) or 0) == tk_i), None)
+        if pos is None:
+            return f"Không tìm thấy lệnh #{tk_i} đang mở trên MT5 (hãy kiểm tra lại số ID lệnh)."
+        sym = str(getattr(pos, "symbol", "") or "")
+        with self._mt5_lock:
+            info = mt5.symbol_info(sym) if sym else None
+            tick = mt5.symbol_info_tick(sym) if sym else None
+        digits = int(getattr(info, "digits", 2) or 2) if info else 2
+        step = float(getattr(info, "volume_step", 0.01) or 0.01) if info else 0.01
+        vmin = float(getattr(info, "volume_min", step) or step) if info else step
+        point = float(getattr(info, "point", 0.01) or 0.01) if info else 0.01
+        vol = float(getattr(pos, "volume", 0.0) or 0.0)
+        half = round(math.floor(vol / 2.0 / step + 1e-9) * step, 8)
+        if half < vmin - 1e-9:
+            return f"Lệnh #{tk_i} ({sym}) chỉ có {vol:g} lot, quá nhỏ không chốt 50% được (tối thiểu {vmin:g} lot)."
+        is_buy = (pos.type == mt5.POSITION_TYPE_BUY)
+        side = "BUY" if is_buy else "SELL"
+        cur_px = (float(tick.bid) if is_buy else float(tick.ask)) if tick else float(getattr(pos, "price_current", 0.0) or 0.0)
+        if cur_px > 0 and abs(target - cur_px) <= max(point, 1e-9):
+            # Giá hiện tại đã chạm đúng mức đặt -> chốt 50% ngay lập tức
+            item = {"ticket": tk_i, "symbol": sym, "side": side, "target": target, "dir": ">=", "digits": digits}
+            ok, res_txt = self._p50_exec(pos, item, notify_tg=False)
+            return res_txt if ok else f"Không chốt 50% ngay được cho #{tk_i}: {res_txt}"
+        direction = ">=" if target > cur_px else "<="
+        item = {"ticket": tk_i, "symbol": sym, "side": side, "target": round(target, digits), "dir": direction, "digits": digits}
+        with self._p50_lock_obj():
+            self._p50_targets()[tk_i] = item
+            self._p50_save()
+        arr = "≥" if direction == ">=" else "≤"
+        kind_lbl = "lệnh tay" if getattr(pos, "magic", 0) == 0 else ("copy kèo" if getattr(pos, "magic", 0) == self.SIGCOPY_MAGIC else "bot")
+        self.log(f"[Chốt 50% giá] Đã hẹn chốt 50% ({half:g}/{vol:g} lot) cho #{tk_i} ({side} {sym}, {kind_lbl}) khi giá {arr} {target:.{digits}f}")
+        return (f"Đã hẹn CHỐT 50% cho #{tk_i} ({side} {sym} · {kind_lbl})\n"
+                f"- Mức kích hoạt: giá {arr} {target:.{digits}f} (hiện tại {cur_px:.{digits}f})\n"
+                f"- Khối lượng sẽ chốt: {half:g} / {vol:g} lot (giữ {max(round(vol - half, 8), 0.0):g} lot gồng tiếp)\n"
+                f"- Hủy hẹn: {tk_i} huy chot 50")
+
+    def _p50_exec(self, p, item: dict, notify_tg: bool = True) -> tuple:
+        """Thực thi chốt 50% cho 1 lệnh theo mức giá đã hẹn (<ID> chot 50 <giá>)."""
+        inflight = self.__dict__.setdefault("_p50_inflight", set())
+        tk_i = int(item["ticket"])
+        try:
+            sym = str(getattr(p, "symbol", "") or item.get("symbol", ""))
+            with self._mt5_lock:
+                info = mt5.symbol_info(sym) if sym else None
+            digits = int(getattr(info, "digits", item.get("digits", 2)) or 2) if info else int(item.get("digits", 2))
+            step = float(getattr(info, "volume_step", 0.01) or 0.01) if info else 0.01
+            vmin = float(getattr(info, "volume_min", step) or step) if info else step
+            orig_vol = float(getattr(p, "volume", 0.0) or 0.0)
+            half = round(math.floor(orig_vol / 2.0 / step + 1e-9) * step, 8)
+            if half < vmin - 1e-9:
+                with self._p50_lock_obj():
+                    self._p50_targets().pop(tk_i, None)
+                    self._p50_save()
+                msg = f"Lệnh #{tk_i} ({sym}) còn {orig_vol:g} lot quá nhỏ, không chốt 50% được -> đã hủy hẹn."
+                self.log(f"[Chốt 50% giá] {msg}")
+                return False, msg
+            part = types.SimpleNamespace(
+                ticket=p.ticket, symbol=sym, type=p.type, volume=half,
+                magic=p.magic, profit=float(getattr(p, "profit", 0.0) or 0.0)
+            )
+            ok, err_m = self._close_single_pos(part, reason="P50PX")
+            if not ok:
+                self.log(f"[Chốt 50% giá] Không chốt 50% được cho #{tk_i}: {err_m}")
+                return False, str(err_m)
+            with self._p50_lock_obj():
+                self._p50_targets().pop(tk_i, None)
+                self._p50_save()
+            # Nếu là lệnh copy kèo: chuyển phần còn lại sang gồng tự do (tắt trượt SL, xóa TP)
+            if getattr(p, "magic", None) == self.SIGCOPY_MAGIC:
+                fr = self._sigcopy_free_run()
+                if tk_i not in fr:
+                    fr.add(tk_i)
+                    self._sigcopy_free_run_save()
+                if float(getattr(p, "tp", 0.0) or 0.0) > 0:
+                    try:
+                        self._modify_position_sltp(p, float(getattr(p, "sl", 0.0) or 0.0), 0.0)
+                    except Exception:
+                        pass
+            side = "BUY" if p.type == mt5.POSITION_TYPE_BUY else "SELL"
+            est_pnl = (part.profit * half / orig_vol) if orig_vol > 0 else part.profit
+            rem = max(round(orig_vol - half, 8), 0.0)
+            tk_lbl = self._sigcopy_tk(tk_i) if getattr(p, "magic", None) == self.SIGCOPY_MAGIC else f"#{tk_i}"
+            msg = (f"Chốt 50% tại {item['target']:.{digits}f}: {side} {tk_lbl} ({sym}) "
+                   f"đóng {half:g} lot ({est_pnl:+.2f}$), còn {rem:g} lot gồng tiếp")
+            self.log("[Chốt 50% giá] " + msg)
+            if notify_tg:
+                if getattr(p, "magic", None) == self.SIGCOPY_MAGIC:
+                    self._cm_notify("copy", msg)
+                else:
+                    q = getattr(self, "_telegram_queue", None)
+                    if q is not None and self.__dict__.get("_cm_tg_on", True):
+                        q.put((msg, None))
+            return True, msg
+        finally:
+            inflight.discard(tk_i)
+
+    def _p50_tick(self):
+        """Mỗi giây từ _realtime_tick_loop: kiểm tra các lệnh đã hẹn '<ID> chot 50 <giá>' (chạy cho mọi lệnh tay & kèo)."""
+        try:
+            with self._p50_lock_obj():
+                tmap = self._p50_targets()
+                if not tmap:
+                    return
+                items = list(tmap.values())
+            if not MT5_AVAILABLE:
+                return
+            pos_list = self._positions_get_checked()
+            if pos_list is None:
+                return
+            by_tk = {int(getattr(p, "ticket", 0) or 0): p for p in pos_list}
+            inflight = self.__dict__.setdefault("_p50_inflight", set())
+            is_ui_thread = (threading.current_thread() is threading.main_thread())
+            # Dọn các lệnh đã đóng hẳn
+            stale = [it["ticket"] for it in items if it["ticket"] not in by_tk]
+            if stale:
+                with self._p50_lock_obj():
+                    tmap2 = self._p50_targets()
+                    for t_rm in stale:
+                        tmap2.pop(t_rm, None)
+                    self._p50_save()
+            for it in items:
+                tk_i = it["ticket"]
+                p = by_tk.get(tk_i)
+                if p is None or tk_i in inflight:
+                    continue
+                px = float(getattr(p, "price_current", 0.0) or 0.0)
+                if px <= 0:
+                    continue
+                hit = (px >= it["target"] - 1e-9) if it["dir"] == ">=" else (px <= it["target"] + 1e-9)
+                if not hit:
+                    continue
+                inflight.add(tk_i)
+                if is_ui_thread:
+                    self._dispatch_pos_action_async(("P50PX", tk_i), self._p50_exec, p, dict(it), True)
+                else:
+                    self._p50_exec(p, dict(it), True)
+        except Exception as e:
+            now_m = time.monotonic()
+            if now_m - self.__dict__.get("_p50_err_ts", -1e9) >= 60.0:
+                self.__dict__["_p50_err_ts"] = now_m
+                self._write_file_log(f"[CHỐT 50% GIÁ] Lỗi theo dõi: {e}", is_error=True)
 
     def _sigcopy_tick(self):
         """Mỗi giây từ _realtime_tick_loop (luồng giao diện): cập nhật bản sao cài đặt cho luồng nghe Telegram,
