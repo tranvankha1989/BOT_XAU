@@ -41,17 +41,17 @@ class PaperBroker:
     INVALID_PRICE = 10015
 
     def __init__(self, real, store_path: str = None):
-        self.__dict__["_real"] = real
-        self.__dict__["_store"] = store_path
-        self.__dict__["_lk"] = threading.RLock()
-        self.__dict__["paper_magics"] = set()
-        self.__dict__["positions"] = []
-        self.__dict__["deals"] = []
-        self.__dict__["orders"] = []
-        self.__dict__["pending"] = []
-        self.__dict__["_next"] = TICKET_BASE
-        self.__dict__["_last_ms"] = {}
-        self.__dict__["_csize"] = {}
+        self._real = real
+        self._store = store_path
+        self._lk = threading.RLock()
+        self.paper_magics = set()
+        self.positions = []
+        self.deals = []
+        self.orders = []
+        self.pending = []
+        self._next = TICKET_BASE
+        self._last_ms = {}
+        self._csize = {}
         self._load()
 
     # Mọi thứ không định nghĩa ở đây -> MT5 thật (hằng số, giá, nến, account_info, orders_get...)
@@ -138,7 +138,7 @@ class PaperBroker:
         if pos:
             return is_paper_ticket(pos)
         try:
-            if req.get("action") == self._c("TRADE_ACTION_REMOVE", 8):
+            if req.get("action") in (self._c("TRADE_ACTION_REMOVE", 8), self._c("TRADE_ACTION_MODIFY", 7)):
                 return is_paper_ticket(req.get("order"))
             return (req.get("action") in (self._c("TRADE_ACTION_DEAL", 1), self._c("TRADE_ACTION_PENDING", 5))
                     and int(req.get("magic", 0) or 0) in self.paper_magics)
@@ -175,6 +175,28 @@ class PaperBroker:
             self.orders.append(o)
             self._save()
             return self._result(self.DONE, "Request executed (lệnh ảo)", req, order=o.ticket)
+        if act == self._c("TRADE_ACTION_MODIFY", 7):
+            o = next((x for x in self.pending if int(x.ticket) == int(req.get("order", 0) or 0)), None)
+            if o is None:
+                return self._result(self.INVALID_REQUEST, "Order doesn't exist (lệnh ảo)", req)
+            t = self._tick(o.symbol)
+            if t is None:
+                return self._result(self.MARKET_CLOSED, "Market closed (lệnh ảo: không có giá)", req)
+            bid, ask = float(t.bid), float(t.ask)
+            buy, is_stop = self._pend_kind(o.type) or (True, True)
+            price = float(req.get("price", o.price_open) or 0.0)
+            ok_side = (price > ask if is_stop else price < ask) if buy else (price < bid if is_stop else price > bid)
+            if price <= 0 or not ok_side:
+                return self._result(self.INVALID_PRICE, "Invalid price (lệnh ảo)", req)
+            sl = float(req.get("sl", o.sl) or 0.0) if "sl" in req else float(o.sl or 0.0)
+            tp = float(req.get("tp", o.tp) or 0.0) if "tp" in req else float(o.tp or 0.0)
+            ptype = self._c("POSITION_TYPE_BUY", 0) if buy else self._c("POSITION_TYPE_SELL", 1)
+            if not self._stops_ok(ptype, sl, tp, price, price):
+                return self._result(self.INVALID_STOPS, "Invalid stops (lệnh ảo)", req)
+            o.price_open, o.sl, o.tp = price, sl, tp
+            self._save()
+            return self._result(self.DONE, "Request executed (lệnh ảo)", req, order=o.ticket, price=price,
+                                volume=float(o.volume_initial), bid=bid, ask=ask)
         if act == self._c("TRADE_ACTION_PENDING", 5):
             return self._virtual_pending(req)
         pos_t = req.get("position")
