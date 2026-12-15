@@ -163,8 +163,9 @@ def parse_signal(text: str, max_rel: float = 0.1):
 
 def pick_tp(tps: list, idx: int, mode: str) -> float:
     """TP cho lệnh thứ idx (0 = lệnh đầu). mode: 'each' (lệnh 1 TP1, lệnh 2 TP2..., hết TP thì dùng TP cuối),
-    'tp1' (mọi lệnh TP1), 'none' (không đặt TP). Không có TP hợp lệ -> 0."""
-    if mode == "none" or not tps:
+    'tp1' (mọi lệnh TP1), 'half_tp1' (không đặt TP cứng trên sàn; chạm TP1 bot tự chốt 50%, phần còn lại gồng lãi),
+    'none' (không đặt TP). Không có TP hợp lệ -> 0."""
+    if mode in ("none", "half_tp1") or not tps:
         return 0.0
     if mode == "tp1":
         return float(tps[0])

@@ -501,9 +501,9 @@ class TestRoute(unittest.TestCase):
 
 
 class TestButtons(unittest.TestCase):
-    def pos(self, ticket, typ=0, vol=0.04, open_=3600.0, cur=3605.0, sl=3590.0, profit=20.0, magic=None):
+    def pos(self, ticket, typ=0, vol=0.04, open_=3600.0, cur=3605.0, sl=3590.0, profit=20.0, magic=None, tp=0.0):
         return types.SimpleNamespace(ticket=ticket, symbol="XAUUSDm", type=typ, volume=vol, price_open=open_,
-                                     price_current=cur, sl=sl, tp=0.0, profit=profit,
+                                     price_current=cur, sl=sl, tp=tp, profit=profit,
                                      magic=b.KronosDesktopApp.SIGCOPY_MAGIC if magic is None else magic)
 
     def app(self, positions):
@@ -551,14 +551,40 @@ class TestButtons(unittest.TestCase):
         self.assertEqual(a._sigcopy_be_tp, {1})
 
     def test_chot_50(self):
-        a = self.app([self.pos(1, vol=0.05), self.pos(2, vol=0.01)])
+        # 15/12/2026: nhiều lệnh -> đóng ceil(N/2) lệnh Entry xấu nhất, giữ lệnh Entry đẹp gồng tự do (xóa TP, tắt trượt SL)
+        # 5 lệnh BUY (3700 xấu nhất .. 3696 đẹp nhất) -> đóng 3 lệnh (1, 2, 3), giữ 2 lệnh đẹp (4, 5)
+        ps = [self.pos(i + 1, typ=0, vol=0.2, open_=3700.0 - i, tp=3710.0) for i in range(5)]
+        a = self.app(ps)
         with self.mt5():
             out = a._sigcopy_manual_action("cp_half")
-        a._close_single_pos.assert_called_once()
-        part = a._close_single_pos.call_args[0][0]
-        self.assertEqual((part.ticket, part.volume), (1, 0.02))
-        self.assertEqual(a._close_single_pos.call_args[1]["reason"], "CPHALF")
-        self.assertIn("quá nhỏ", out)
+        closed_tks = [c.args[0].ticket for c in a._close_single_pos.call_args_list]
+        self.assertEqual(closed_tks, [1, 2, 3])
+        self.assertEqual(a._sigcopy_free_run(), {4, 5})
+        self.assertEqual(a._modify_position_sltp.call_count, 2)  # bỏ TP cứng của 2 lệnh giữ lại
+        self.assertIn("Giữ gồng tự do", out)
+
+        # 3 lệnh SELL (3700 xấu nhất, 3701, 3702 đẹp nhất) -> đóng 2 lệnh (11, 12), giữ 1 lệnh đẹp (13)
+        ps_s = [self.pos(11 + i, typ=1, vol=0.2, open_=3700.0 + i, tp=3690.0) for i in range(3)]
+        a2 = self.app(ps_s)
+        with self.mt5():
+            a2._sigcopy_manual_action("cp_half")
+        self.assertEqual([c.args[0].ticket for c in a2._close_single_pos.call_args_list], [11, 12])
+        self.assertEqual(a2._sigcopy_free_run(), {13})
+
+        # Chỉ có 1 lệnh duy nhất -> cắt 50% khối lượng (0.05 -> 0.02); 1 lệnh 0.01 -> báo quá nhỏ
+        a3 = self.app([self.pos(21, vol=0.05)])
+        with self.mt5():
+            a3._sigcopy_manual_action("cp_half")
+        a3._close_single_pos.assert_called_once()
+        self.assertEqual((a3._close_single_pos.call_args[0][0].ticket, a3._close_single_pos.call_args[0][0].volume), (21, 0.02))
+        self.assertEqual(a3._close_single_pos.call_args[1]["reason"], "CPHALF")
+        self.assertIn(21, a3._sigcopy_free_run())
+
+        a4 = self.app([self.pos(22, vol=0.01)])
+        with self.mt5():
+            out4 = a4._sigcopy_manual_action("cp_half")
+        a4._close_single_pos.assert_not_called()
+        self.assertIn("quá nhỏ", out4)
 
     def test_dong_het(self):
         # Đóng hết (13/12/2026): mọi lệnh mọi mã (copy, tay, bot AI), hủy mọi lệnh chờ trước; chỉ chừa lệnh GIỮ
@@ -848,6 +874,165 @@ class TestBeStep(unittest.TestCase):
         self.assertEqual(b.KronosDesktopApp.SIGCOPY_BE_MODES["Khi lãi đạt số giá"], "price")
         self.assertEqual(b.KronosDesktopApp.SIGCOPY_DEFAULTS["be_price"], "5")
         self.assertEqual(b.KronosDesktopApp.SIGCOPY_DEFAULTS["be_mode"], "Khi giá chạm TP1")  # mặc định không đổi
+
+
+class TestHalfTp1(unittest.TestCase):
+    """15/12/2026: Chế độ TP 'Chốt 50% tại TP1, còn lại gồng lãi' (half_tp1)."""
+    def pos(self, ticket, typ, op, cur, sl, tp=0.0, vol=0.2, comment="KRCP 3610.00", profit=20.0):
+        return types.SimpleNamespace(
+            ticket=ticket, symbol="XAUUSDm", type=typ, volume=vol, price_open=op,
+            price_current=cur, sl=sl, tp=tp, profit=profit, time=1000,
+            magic=b.KronosDesktopApp.SIGCOPY_MAGIC, comment=comment
+        )
+
+    def _run(self, app, positions, cfg_over=None, deals=()):
+        app._positions_get_checked = mock.Mock(return_value=positions)
+        if not hasattr(app, "_modify_position_sltp") or not isinstance(app._modify_position_sltp, mock.Mock):
+            app._modify_position_sltp = mock.Mock(return_value=True)
+        if not hasattr(app, "_close_single_pos") or not isinstance(app._close_single_pos, mock.Mock):
+            app._close_single_pos = mock.Mock(return_value=(True, "ok"))
+        app._dispatch_pos_action_async = mock.Mock(side_effect=lambda key, fn, *a, **k: fn(*a))
+        info = types.SimpleNamespace(digits=2, volume_step=0.01, volume_min=0.01)
+        cfg = dict(app._sigcopy_snap, tp_mode="half_tp1", be_mode="off", trail_price=0.0)
+        cfg.update(cfg_over or {})
+        with mock.patch.multiple(b.mt5, create=True, symbol_info=mock.Mock(return_value=info),
+                                 POSITION_TYPE_BUY=0, history_deals_get=mock.Mock(return_value=deals)), \
+                mock.patch.object(b, "MT5_AVAILABLE", True):
+            return app._sigcopy_be_step(cfg, act=True)
+
+    def test_pick_tp_va_dat_lenh_half_tp1(self):
+        self.assertEqual(b.KronosDesktopApp.SIGCOPY_TP_MODES["Chốt 50% tại TP1, còn lại gồng lãi"], "half_tp1")
+        self.assertEqual(pick_tp([3610.0, 3566.0], 0, "half_tp1"), 0.0)
+        app = TestHandle().run_handle(SAMPLE, 3622.0, 3622.2, snap={"tp_mode": "half_tp1", "lot": 0.2})
+        reqs = [c[0][0] for c in app._send_mt5_order_with_retry.call_args_list]
+        self.assertEqual([r["tp"] for r in reqs], [0.0, 0.0])
+        self.assertEqual([r["comment"] for r in reqs], ["KRCP 3610.00", "KRCP 3610.00"])
+
+    def test_chot_50_tai_tp1_khong_chot_dup(self):
+        app = make_app()
+        # Chưa chạm TP1 3610 (SELL vào 3622, hiện 3615) -> chưa chốt
+        p = self.pos(101, 1, 3622.0, 3615.0, 3633.0, 0.0, vol=0.2)
+        rows = self._run(app, [p])
+        app._close_single_pos.assert_not_called()
+        self.assertIn("Chờ TP1 3610 chốt 50%", rows[0]["status"])
+        # Chạm TP1 3610 -> chốt đúng 0.1 lot (50%), reason CPTP1H
+        p.price_current = 3609.8
+        rows = self._run(app, [p])
+        app._close_single_pos.assert_called_once()
+        closed_part = app._close_single_pos.call_args[0][0]
+        self.assertAlmostEqual(closed_part.volume, 0.1)
+        self.assertEqual(app._close_single_pos.call_args[1]["reason"], "CPTP1H")
+        # Tick kế tiếp: còn 0.1 lot đang gồng tự do -> KHÔNG chốt tiếp 50% nữa
+        p.volume = 0.1
+        p.price_current = 3605.0
+        rows = self._run(app, [p])
+        app._close_single_pos.assert_called_once()
+        self.assertIn("gồng tự do (không trượt SL, không TP)", rows[0]["status"])
+
+    def test_chong_chot_dup_khi_mo_lai_app(self):
+        # Sau khi mở lại app, _sigcopy_tp1_half_done trống nhưng MT5 đã có deal OUT -> không chốt lại
+        app = make_app()
+        p = self.pos(202, 0, 3600.0, 3612.0, 3600.2, 0.0, vol=0.1, comment="KRCP 3610.00")
+        prev_deals = [types.SimpleNamespace(entry=0), types.SimpleNamespace(entry=1)]
+        self._run(app, [p], deals=prev_deals)
+        app._close_single_pos.assert_not_called()
+        self.assertIn(202, app._sigcopy_tp1_half_done)
+        self.assertIn(202, app._sigcopy_free_run())
+
+    def test_5_lenh_dong_3_entry_xau_giu_2_entry_dep(self):
+        # 5 lệnh BUY (Entry 3604 xấu nhất .. 3600 đẹp nhất) chạm TP1 3610 -> đóng 3 lệnh (301, 302, 303), giữ 2 lệnh đẹp (304, 305)
+        app = make_app()
+        ps = [self.pos(301 + i, 0, 3604.0 - i, 3610.5, 3590.0, 0.0, vol=0.2, comment="KRCP 3610.00") for i in range(5)]
+        self._run(app, ps)
+        closed_tickets = [c[0][0].ticket for c in app._close_single_pos.call_args_list]
+        self.assertEqual(closed_tickets, [301, 302, 303])
+        self.assertEqual(app._sigcopy_free_run(), {304, 305})
+
+    def test_bo_qua_lenh_giu_va_tat_truot_sl_sau_chot_50(self):
+        # Lệnh /giu -> không chốt 50%
+        app = make_app()
+        app._cm_protected = mock.Mock(return_value={401})
+        p_giu = self.pos(401, 0, 3600.0, 3615.0, 3590.0, 0.0, vol=0.2, comment="KRCP 3610.00")
+        self._run(app, [p_giu])
+        app._close_single_pos.assert_not_called()
+        # Sau khi chốt 50% (trong free_run): kể cả ô trail_price=1.5 đang bật, bot KHÔNG trượt SL nữa và bỏ TP nếu có
+        app2 = make_app()
+        app2._sigcopy_free_run_set = {402}
+        p_run = self.pos(402, 0, 3600.0, 3615.0, 3600.2, 0.0, vol=0.1, comment="KRCP 3610.00")
+        rows = self._run(app2, [p_run], cfg_over={"tp_mode": "each", "trail_price": 1.5})
+        app2._modify_position_sltp.assert_not_called()
+        self.assertIn("không trượt SL, không TP", rows[0]["status"])
+
+
+class TestPartial50ByPrice(unittest.TestCase):
+    """15/12/2026: Lệnh Telegram '<ID> chot 50 <mức giá>' áp dụng cho MỌI lệnh (lệnh tay, copy kèo, bot)."""
+    def _mk(self, tmp_path=None):
+        a = make_app()
+        if tmp_path:
+            a.__dict__["_p50_path"] = tmp_path
+        a._close_single_pos = mock.Mock(return_value=(True, "ok"))
+        a._modify_position_sltp = mock.Mock(return_value=True)
+        a._dispatch_pos_action_async = mock.Mock(side_effect=lambda key, fn, *args, **kw: fn(*args))
+        return a
+
+    def test_lenh_tay_va_copy_chot_50_theo_gia(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            pfile = os.path.join(td, "p50.json")
+            a = self._mk(pfile)
+            # Lệnh tay BUY BTCUSDc #999001 (magic=0), 0.2 lot, hiện 46000 -> hẹn chốt 50% tại 47000
+            p_man = types.SimpleNamespace(
+                ticket=999001, symbol="BTCUSDc", type=0, volume=0.2, price_open=45500.0,
+                price_current=46000.0, sl=45000.0, tp=0.0, profit=10.0, magic=0
+            )
+            # Lệnh copy SELL XAUUSDc #999002, 0.4 lot, hiện 3720 -> hẹn chốt 50% tại 3710
+            p_cp = types.SimpleNamespace(
+                ticket=999002, symbol="XAUUSDc", type=1, volume=0.4, price_open=3725.0,
+                price_current=3720.0, sl=3735.0, tp=3705.0, profit=20.0, magic=b.KronosDesktopApp.SIGCOPY_MAGIC
+            )
+            a._positions_get_checked = mock.Mock(return_value=[p_man, p_cp])
+            info = types.SimpleNamespace(digits=2, volume_step=0.01, volume_min=0.01, point=0.01)
+            tick_btc = types.SimpleNamespace(bid=46000.0, ask=46010.0)
+            tick_xau = types.SimpleNamespace(bid=3719.8, ask=3720.0)
+            with mock.patch.multiple(
+                b.mt5, create=True, POSITION_TYPE_BUY=0,
+                symbol_info=mock.Mock(return_value=info),
+                symbol_info_tick=mock.Mock(side_effect=lambda s: tick_btc if "BTC" in s else tick_xau),
+            ), mock.patch.object(b, "MT5_AVAILABLE", True):
+                r1 = a._p50_command("999001 chot 50 47000")
+                r2 = a._p50_command("#999002 chốt 50% 3710")
+                self.assertIn("lệnh tay", r1)
+                self.assertIn("≥ 47000.00", r1)
+                self.assertIn("copy kèo", r2)
+                self.assertIn("≤ 3710.00", r2)
+                self.assertIn("999001", a._p50_command("chot 50"))
+                # Kiểm tra lưu file sống sót qua khởi động lại app
+                a_reload = self._mk(pfile)
+                self.assertEqual(set(a_reload._p50_targets().keys()), {999001, 999002})
+                # Giá chưa chạm -> chưa đóng
+                a._p50_tick()
+                a._close_single_pos.assert_not_called()
+                # BTC chạm 47005, XAU chạm 3709.5 -> chốt 50% cả 2 lệnh (0.1 và 0.2 lot)
+                p_man.price_current = 47005.0
+                p_cp.price_current = 3709.5
+                a._p50_tick()
+                closed = [(c.args[0].ticket, c.args[0].volume, c.kwargs["reason"]) for c in a._close_single_pos.call_args_list]
+                self.assertEqual(closed, [(999001, 0.1, "P50PX"), (999002, 0.2, "P50PX")])
+                self.assertEqual(a._p50_targets(), {})  # đã xóa sau khi chốt
+                self.assertIn(999002, a._sigcopy_free_run())  # lệnh copy chuyển gồng tự do
+
+    def test_huy_va_kiem_tra_quyen_router(self):
+        a = self._mk()
+        a.__dict__["_p50_map"] = {888001: {"ticket": 888001, "symbol": "XAUUSDc", "side": "BUY", "target": 3750.0, "dir": ">=", "digits": 2}}
+        self.assertIn("Đã HỦY", a._p50_command("888001 huy chot 50"))
+        self.assertEqual(a._p50_targets(), {})
+        # Kiểm tra router Telegram: người lạ bị từ chối
+        a._tg_can_control = mock.Mock(return_value=False)
+        a._tg_deny_control_text = mock.Mock(return_value="DENY")
+        a._telegram_api_call = mock.Mock()
+        a._handle_telegram_command("888001 chot 50 3750", "-1001", "TOK", from_id="999", in_group=True)
+        a._telegram_api_call.assert_called_once()
+        self.assertEqual(a._telegram_api_call.call_args[0][2]["text"], "DENY")
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 {
-  "version": "1.4.10",
+  "version": "1.4.11",
   "name": "Trading AI PRO by Kha Tran Design",
-  "release_date": "2026-12-14",
-  "description": "Phiên bản v1.4.10:\n- Bổ sung mục LỆNH TAY BTC vào Báo cáo toàn diện Telegram (hiển thị lãi ngày và thống kê thắng/thua/hòa của lệnh tay BTC tương tự Vàng và Dầu).\n- Cộng đầy đủ lãi/lỗ lệnh tay BTC đã đóng trong ngày vào dòng Tổng Lãi/Lỗ hôm nay của báo cáo."
+  "release_date": "2026-12-15",
+  "description": "Phiên bản v1.4.11:\n- Copy kèo Telegram: thêm chế độ TP 'Chốt 50% tại TP1, còn lại gồng lãi' và đồng bộ cơ cấu với nút 'Chốt 50%' Telegram — ưu tiên đóng ceil(N/2) lệnh Entry xấu nhất (5 đóng 3, 4 đóng 2, 3 đóng 2, 2 đóng 1; chỉ cắt 50% lot khi còn 1 lệnh duy nhất).\n- Sau khi chốt 50%, các lệnh Entry đẹp giữ lại tự động chuyển gồng tự do (tắt Trượt SL và xóa TP cứng trên MT5, lưu trạng thái sigcopy_free_run.json qua khởi động lại).\n- Thêm lệnh Telegram '<ID> chot 50 <mức giá>' (hủy: '<ID> huy chot 50', xem: 'chot 50') hẹn chốt 50% theo mức giá áp dụng chung cho MỌI lệnh (lệnh tay, copy kèo, bot), lưu bền vững vào partial_close_targets.json và thông báo gọn chuẩn CLAUDE.md."
 }
