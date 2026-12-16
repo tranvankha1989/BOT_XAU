@@ -10978,8 +10978,22 @@ class KronosDesktopApp:
                     spread = tick.ask - tick.bid
                     rem_sec = ana_sec - (int(tick.time) % ana_sec)
                     mins, secs = divmod(rem_sec, 60)
-                    scan_state = f"CANH VÙNG {tf_str}" if self.auto_loop_running else "CHỜ"
+                    ss_ui = self._ss_mode_on(active_pk)  # Buy Sell 2 đầu không canh vùng AI (16/12/2026)
+                    scan_state = ("BUY SELL 2 ĐẦU" if ss_ui else f"CANH VÙNG {tf_str}") if self.auto_loop_running else "CHỜ"
                     tf_clock_tag = f"AI {ana_tf_str}" if ana_tf_str != tf_str else f"Nến {tf_str}"
+                    # Tiêu đề hộp tín hiệu: chế độ 2 đầu không chạy AI nên tiêu đề cũ 'ĐANG TẢI DỮ LIỆU & PHÂN TÍCH AI' đứng mãi
+                    try:
+                        if ss_ui:
+                            t_ss = (f"BOT BUY SELL 2 ĐẦU {'ĐANG CHẠY' if self.auto_loop_running else 'ĐANG DỪNG'} ({symbol}) - không dùng AI")
+                            if self.signal_title_lbl.cget("text") != t_ss:
+                                self.signal_title_lbl.config(text=t_ss, fg=GOLD_ACCENT)
+                            self.__dict__["_ss_title_shown"] = True
+                        elif self.__dict__.pop("_ss_title_shown", False):
+                            self.signal_title_lbl.config(
+                                text=self._sig_title or f"ĐANG TẢI DỮ LIỆU & PHÂN TÍCH AI ({symbol})...",
+                                fg=self._sig_color or GOLD_ACCENT)
+                    except Exception:
+                        pass
                     self.live_clock_lbl.config(
                         text=f"{dot} {now_str} | [{active_pk}] Bid:{tick.bid:.2f} Ask:{tick.ask:.2f} (Spr:{spread:.2f}$) | ⏳{tf_clock_tag}: {mins:02d}p:{secs:02d}s [{scan_state}]"
                     )
@@ -11085,6 +11099,9 @@ class KronosDesktopApp:
             realized = 0.0
             consec_losses = 0
             last_loss_deal = None
+            # Lệnh bot 2 đầu cùng loại thật/ảo (16/12/2026, người dùng duyệt): cộng vào lãi/lỗ ngày để Lãi ngày / Cắt lỗ ngày
+            # dừng được cả Siêu Scalp; KHÔNG tính vào chuỗi thua của AI
+            ss_like = self._ss_magic_like(target_magic)
             for d in deals:
                 if symbol and d.symbol and d.symbol != symbol:
                     continue
@@ -11100,10 +11117,13 @@ class KronosDesktopApp:
                     pos_magic = self._resolve_position_magic(d.position_id, entry_by_pos)
                     if pos_magic is None:
                         continue
-                    if pos_magic != target_magic:
+                    is_ss_deal = (pos_magic == ss_like)
+                    if pos_magic != target_magic and not is_ss_deal:
                         continue
                     net_pnl = float(d.profit + d.swap + d.commission + getattr(d, "fee", 0.0))
                     realized += net_pnl
+                    if is_ss_deal:
+                        continue
                     if net_pnl < -0.05:
                         consec_losses += 1
                         last_loss_deal = d
@@ -12117,6 +12137,9 @@ class KronosDesktopApp:
         is_new_order = is_deal and ("position" not in request)
         is_close_order = is_deal and ("position" in request)
         close_pos_ticket = request.get("position") if is_close_order else None
+        # Đặt lệnh CHỜ mới (16/12/2026): gặp TIMEOUT / CONNECTION / None cũng KHÔNG gửi lại (như lệnh mở mới), tra orders_get
+        # xem lệnh chờ đã lên sàn chưa; trước đây bị gửi lại -> có thể ra 2 lệnh chờ, 1 lệnh bot không theo dõi
+        is_new_pending = (request.get("action") == getattr(mt5, "TRADE_ACTION_PENDING", 5))
 
         # Mã lỗi có thể thử lại an toàn
         safe_retry_codes = {
@@ -12159,6 +12182,17 @@ class KronosDesktopApp:
                     before_tickets = {p.ticket for p in _before_raw}
             else:
                 before_tickets = set()
+            before_orders = None  # ticket lệnh chờ có sẵn (None = không đọc được, không tra lại được sau timeout)
+            if is_new_pending and symbol:
+                try:
+                    _bo = mt5.orders_get(symbol=symbol)
+                    if _bo is not None:
+                        before_orders = {int(o.ticket) for o in _bo}
+                    else:
+                        _e = mt5.last_error()
+                        before_orders = set() if (isinstance(_e, tuple) and _e and _e[0] == 1) else None
+                except Exception:
+                    before_orders = None
 
             last_res = None
             for attempt in range(1, max_retries + 1):
@@ -12244,6 +12278,36 @@ class KronosDesktopApp:
                     # Nếu không tìm thấy position mới -> Trả thất bại, KHÔNG gửi lại để tránh đúp lệnh
                     self._write_file_log(
                         f"[MT5_ORDER_FAILED - {context_tag}] Không tìm thấy lệnh mở mới sau timeout ({symbol}, code={rc}) -> Trả về thất bại an toàn, không gửi lại.",
+                        is_error=True
+                    )
+                    break
+
+                if is_new_pending and (last_res is None or rc in network_uncertain_codes):
+                    time.sleep(0.15)
+                    found_o = None
+                    try:
+                        if before_orders is not None:
+                            r_px = float(request.get("price", 0.0) or 0.0)
+                            for o in (mt5.orders_get(symbol=symbol) or []):
+                                o_vol = float(getattr(o, "volume_initial", 0.0) or getattr(o, "volume_current", 0.0) or 0.0)
+                                if (int(o.ticket) not in before_orders and getattr(o, "magic", None) == request.get("magic")
+                                        and getattr(o, "type", None) == request.get("type")
+                                        and abs(o_vol - float(request.get("volume", 0.0) or 0.0)) < 1e-4
+                                        and abs(float(getattr(o, "price_open", 0.0) or 0.0) - r_px) <= 1.5 * (10 ** -digits)):
+                                    found_o = o
+                                    break
+                    except Exception:
+                        found_o = None
+                    if found_o is not None:
+                        self._write_file_log(
+                            f"[MT5_ORDER_DEDUP - {context_tag}] Lệnh chờ #{found_o.ticket} đã lên sàn dù gặp sự cố mạng ({symbol}, code={rc}) -> coi là thành công."
+                        )
+                        return True, types.SimpleNamespace(retcode=10008, order=int(found_o.ticket), deal=0,
+                                                           price=float(getattr(found_o, "price_open", 0.0) or 0.0),
+                                                           comment="recovered"), ""
+                    self._write_file_log(
+                        f"[MT5_ORDER_FAILED - {context_tag}] Đặt lệnh chờ gặp sự cố mạng ({symbol}, code={rc}), không thấy lệnh chờ mới "
+                        f"-> trả thất bại, KHÔNG gửi lại (tránh đặt đúp). Nếu MT5 vẫn hiện lệnh chờ lạ, hãy tự hủy.",
                         is_error=True
                     )
                     break
@@ -14109,6 +14173,17 @@ class KronosDesktopApp:
             ctx["pending_pullback_order"] = None
             if pk == self.active_profile_key:
                 self.pending_pullback_order = None
+        # Chạm Lãi ngày / Cắt lỗ ngày (16/12/2026, người dùng duyệt): hủy cặp chờ chưa khớp, không đặt cặp mới tới hết ngày;
+        # lệnh 2 đầu đang chạy vẫn được quản lý SL tới khi đóng
+        if self._is_daily_limit_locked(pk):
+            if self._ss_auto_waiting(pk, symbol):
+                self._ss_auto_cleanup(pk, symbol)
+            now_d = time.monotonic()
+            if now_d - ctx.get("_ss_daily_log_ts", -1e9) >= 600.0:
+                ctx["_ss_daily_log_ts"] = now_d
+                self.log(f"[Bot 2 đầu] {symbol}: {ctx.get('daily_limit_reason') or 'chạm giới hạn Lãi/Lỗ ngày'} -> "
+                         "ngừng đặt cặp lệnh chờ mới tới hết ngày (lệnh đang chạy vẫn giữ SL tới khi đóng).")
+            return
         cfg = dict(self._ss_bot_cfg(pk), symbol=symbol)
         is_scalp = (cfg.get("mode") == self.SS_MODE_SCALP)
         bad = None
@@ -14226,6 +14301,28 @@ class KronosDesktopApp:
         except Exception:
             pass
 
+    def _ss_release_ai_model(self):
+        """Chế độ Buy Sell 2 đầu (16/12/2026, người dùng yêu cầu giảm tải): mô hình AI đang nằm trong RAM thì nhả ra.
+        Chỉ khi không hồ sơ nào đang phân tích hoặc đang chạy AUTO bằng AI. Đổi lại 'Phân tích AI' thì lần phân tích đầu tự nạp lại."""
+        try:
+            if not self.__dict__.get("local_cache"):
+                return
+            for p_, c_ in list(self.profile_ctx.items()):
+                if c_.get("is_analyzing") or (c_.get("auto_loop_running") and not self._ss_mode_on(p_)):
+                    return
+            lk = self.__dict__.get("_ai_inference_lock")
+            if lk is None or not lk.acquire(blocking=False):
+                return
+            try:
+                self.local_cache.clear()
+            finally:
+                lk.release()
+            self._cleanup_memory_and_trim_workingset()
+            self.log("[Bot 2 đầu] Chế độ Buy Sell 2 đầu không dùng AI -> đã nhả mô hình AI khỏi RAM "
+                     "(đổi lại Phân tích AI thì lần phân tích đầu sẽ nạp lại, mất vài giây).")
+        except Exception:
+            pass
+
     def _ss_in_candle_rollover(self, symbol: str) -> bool:
         """Tránh đặt cặp Siêu Scalp đúng 2 giây giao nến M1 (:59, :00) trên giờ máy chủ MT5 để né giãn spread mở nến."""
         try:
@@ -14263,7 +14360,11 @@ class KronosDesktopApp:
                 return f"{head}: ô 'SL tự đặt' của {name} đang = 0. Hãy đặt số USD > 0 để lệnh chờ có SL."
             if cfg["lot"] <= 0 or cfg["dist"] < 0 or (cfg["dist"] <= 0 and not tf_key):
                 return f"{head}: ô 'Lot' phải lớn hơn 0; ô 'Khoảng cách' phải lớn hơn 0 (đặt theo nến thì được = 0)."
-        if self.__dict__.get("_ss_busy"):
+        # Khóa nguyên tử (sửa 16/12/2026): trước dùng cờ đọc-rồi-ghi, vòng AUTO + Telegram 'ss' cùng lúc có thể đặt 2 cặp
+        place_lk = self.__dict__.get("_ss_place_lk")
+        if place_lk is None:
+            place_lk = self.__dict__.setdefault("_ss_place_lk", threading.Lock())
+        if not place_lk.acquire(blocking=False):
             return f"{head}: đang đặt cặp lệnh trước, chờ chút."
         self.__dict__["_ss_busy"] = True
         try:
@@ -14284,8 +14385,10 @@ class KronosDesktopApp:
             vol = round(round(cfg["lot"] / step) * step, 8)
             if vol < vmin - 1e-9:
                 return f"{head}: lot {cfg['lot']:g} nhỏ hơn mức tối thiểu {vmin:g} của {sym}."
-            sl_d = 0.0
-            if not is_scalp:
+            # Siêu Scalp (16/12/2026, người dùng duyệt): SL gắn SẴN trên lệnh chờ (trước đây SL = 0, chỉ gắn sau khi khớp
+            # -> app treo / rớt mạng đúng lúc khớp thì lệnh chạy không có SL). Ô SL giá > 0 thì dùng, không thì đổi từ USD.
+            sl_d = sl_p if (is_scalp and sl_p > 0) else 0.0
+            if sl_d <= 0:
                 try:
                     t_size = float(getattr(info, "trade_tick_size", 0.0) or 0.0)
                     t_val = float(getattr(info, "trade_tick_value_loss", 0.0) or 0.0) or float(getattr(info, "trade_tick_value", 0.0) or 0.0)
@@ -14337,7 +14440,8 @@ class KronosDesktopApp:
             if is_scalp:
                 buy_tp = round(buy_px + tp_p, digits) if tp_p > 0 else 0.0
                 sell_tp = round(sell_px - tp_p, digits) if (tp_p > 0 and sell_px - tp_p > 0) else 0.0
-                legs = [(True, buy_px, 0.0, buy_tp), (False, sell_px, 0.0, sell_tp)]
+                legs = [(True, buy_px, round(buy_px - sl_d, digits), buy_tp),
+                        (False, sell_px, round(sell_px + sl_d, digits), sell_tp)]
             else:
                 legs = [(True, buy_px, round(buy_px - sl_d, digits), 0.0), (False, sell_px, round(sell_px + sl_d, digits), 0.0)]
             tickets, lines = [], []
@@ -14364,7 +14468,7 @@ class KronosDesktopApp:
                 # Đăng ký trước là lệnh bot quản lý (SL do bot đặt) để khi khớp không bị coi là lệnh bạn tự đặt SL
                 mg[str(t)] = {"sym": sym, "sl": float(sl), "tp": float(tp), "pend": []}
                 if is_scalp:
-                    lines.append(f"- {side} #{t} ở {px:.{digits}f}" + (f", TP {tp:.{digits}f}" if tp > 0 else ""))
+                    lines.append(f"- {side} #{t} ở {px:.{digits}f}, SL {sl:.{digits}f}" + (f", TP {tp:.{digits}f}" if tp > 0 else ""))
                 else:
                     lines.append(f"- {side} #{t} ở {px:.{digits}f}, SL {sl:.{digits}f}")
             self._mm_managed_save()
@@ -14378,7 +14482,7 @@ class KronosDesktopApp:
                 self._ss_pairs().append(pair_rec)
                 self._ss_save()
             if is_scalp:
-                sl_info = f"SL khi khớp {sl_p:g} giá" if sl_p > 0 else f"SL khi khớp ~{sl_u:g} USD"
+                sl_info = (f"SL {sl_p:g} giá" if sl_p > 0 else f"SL ~{sl_u:g} USD") + " gắn sẵn trên lệnh chờ"
                 tr_p = float(cfg.get("trail_price", 0.0) or 0.0)
                 tr_info = f", trượt SL bám giá {tr_p:g}" if tr_p > 0 else ""
                 msg = (f"{head} ({sym}): đã đặt {vol:g} lot, {base_txt} ({sl_info}{tr_info})\n"
@@ -14393,6 +14497,7 @@ class KronosDesktopApp:
             return f"{head}: lỗi khi đặt lệnh ({e})."
         finally:
             self.__dict__["_ss_busy"] = False
+            place_lk.release()
 
     def _ss_cancel(self, pk: str, cfg: dict, auto_only: bool = False) -> str:
         """Hủy mọi lệnh chờ 2 đầu chưa khớp của mã (luồng nền / luồng nghe Telegram). auto_only: chỉ cặp bot tự đặt."""
@@ -14581,7 +14686,9 @@ class KronosDesktopApp:
                 new_tp = round(target_px - tp_p, digits) if (tp_p > 0 and target_px - tp_p > 0) else 0.0
             if not should_move:
                 continue
-            new_sl = float(getattr(o, "sl", 0.0) or 0.0)
+            # SL gắn sẵn (16/12/2026) dời cùng lệnh chờ, giữ nguyên khoảng cách tới giá vào
+            o_sl = float(getattr(o, "sl", 0.0) or 0.0)
+            new_sl = round(o_sl + (target_px - cur_px), digits) if o_sl > 0 else 0.0
             do_log = (now_m - log_ts.get(t, -1e9) >= 3.0)
             side_txt = "BUY STOP" if is_buy else "SELL STOP"
             dir_txt = "xuống" if is_buy else "lên"
@@ -14928,7 +15035,7 @@ class KronosDesktopApp:
         tp_try_ = st.get("tp_try", {})
         for t in [t for t in tp_try_ if t not in open_t]:
             tp_try_.pop(t, None)
-        for _mp in ("tr_log_ts", "sl_close_try"):
+        for _mp in ("tr_log_ts", "sl_close_try", "tr_send_ts"):
             m_ = st.get(_mp, {})
             for t in [t for t in m_ if t not in open_t]:
                 m_.pop(t, None)
@@ -15158,19 +15265,28 @@ class KronosDesktopApp:
                 tr_log_ts = st.setdefault("tr_log_ts", {})
                 now_tr = time.monotonic()
                 crossed_be = ((sl < p.price_open <= cand) if is_buy else (sl > p.price_open >= cand)) if sl > 0 else (lock_px >= 0)
-                do_log = (sl <= 0) or crossed_be or (now_tr - tr_log_ts.get(p.ticket, -1e9) >= 4.0)
+                # Giới hạn nhịp sửa SL (16/12/2026, người dùng duyệt): mỗi lệnh tối đa ~3 lần/giây (SS_SL_MIN_GAP), tránh gửi sàn
+                # liên tục và giữ khóa MT5 làm chậm việc khác; lệnh chưa có SL thì gắn ngay
+                tr_send = st.setdefault("tr_send_ts", {})
+                throttled = sl > 0 and (now_tr - tr_send.get(p.ticket, -1e9)) < self.SS_SL_MIN_GAP
+                if not throttled:
+                    tr_send[p.ticket] = now_tr
+                do_log = (not throttled) and ((sl <= 0) or crossed_be or (now_tr - tr_log_ts.get(p.ticket, -1e9) >= 4.0))
                 if do_log:
                     tr_log_ts[p.ticket] = now_tr
                 log_m = (f"[{_lbl} {symbol}] Trượt SL bám giá {side} #{p.ticket} -> SL {cand:.{digits}f} "
                          f"({'khóa lãi ' if lock_px >= 0 else 'thu hẹp lỗ '}{lock_px:+.{digits}f} giá)") if do_log else None
-                if sl <= 0:
-                    sl_req.add(p.ticket)
-                self._mm_expect(p.ticket, cand)
-                if is_ui_thread:
-                    self._dispatch_pos_action_async(("MANUAL_TRAIL", p.ticket), self._modify_sltp_fast, p, cand, p.tp,
-                                                    log_msg=log_m)
-                elif self._modify_sltp_fast(p, cand, p.tp) and log_m:
-                    self.log(log_m)
+                if throttled:
+                    pass  # vừa sửa SL chưa tới SS_SL_MIN_GAP giây: nhịp sau tính lại theo giá mới
+                else:
+                    if sl <= 0:
+                        sl_req.add(p.ticket)
+                    self._mm_expect(p.ticket, cand)
+                    if is_ui_thread:
+                        self._dispatch_pos_action_async(("MANUAL_TRAIL", p.ticket), self._modify_sltp_fast, p, cand, p.tp,
+                                                        log_msg=log_m)
+                    elif self._modify_sltp_fast(p, cand, p.tp) and log_m:
+                        self.log(log_m)
             elif tr_target is not None:
                 cand, k_step, lock_d = tr_target[:3]
                 lock_usd = lock_d * vol * usd_per_price_lot
@@ -15434,6 +15550,7 @@ class KronosDesktopApp:
             trail_be_spread=bool(c.get("trail_be_spread")) if is_scalp_ss else False,
         )
 
+    SS_SL_MIN_GAP = 0.3  # giây tối thiểu giữa 2 lần sửa SL bám giá của 1 lệnh Siêu Scalp (~3 lần/giây, người dùng duyệt 16/12/2026)
     SS_FAST_SEC = 0.1  # nhịp luồng nhanh Siêu Scalp khi có lệnh mở hoặc cặp chờ (giây; 16/12/2026: 0.25 -> 0.1 chạy mượt theo tick)
 
     def _ss_tick_sync(self):
@@ -15508,7 +15625,9 @@ class KronosDesktopApp:
                 cache[pk] = (time.monotonic(), rows)
                 busy = busy or bool(rows)
             # Cặp lệnh chờ Siêu Scalp chưa khớp: kéo bám giá + bắt khớp/hủy bên kia ngay ở nhịp nhanh (16/12/2026)
-            if not rows and self._ss_mode_on(pk) and self._ss_auto_waiting(pk, sym_b):
+            # Sửa 16/12/2026: 1 bên vừa khớp (đã có lệnh mở) mà bên kia còn chờ -> vẫn chạy để hủy bên kia ngay; trước đây
+            # chỉ chạy khi chưa có lệnh nên bên kia chờ vòng AUTO 0.5 giây / vòng giao diện 1 giây mới bị hủy (dễ khớp cả 2 bên)
+            if (rows or self._ss_mode_on(pk)) and self._ss_auto_waiting(pk, sym_b):
                 busy = True
                 self._ss_tick_sync()
         return active, busy
@@ -19218,6 +19337,9 @@ class KronosDesktopApp:
 
         status_text = ""
         text_color = "#ffffff"
+        # Buy Sell 2 đầu (16/12/2026): các khóa nghỉ của chế độ AI (SL nhanh, chuỗi thua, chốt chùm, tự chấm AI) không chặn
+        # bot 2 đầu -> không hiện để khỏi hiểu nhầm bot đang nghỉ
+        ai_pauses = not self._ss_mode_on(pk)
 
         # 1. Khóa do chạm giới hạn Lãi ngày / Cắt lỗ ngày
         if self._is_daily_limit_locked(pk):
@@ -19226,7 +19348,7 @@ class KronosDesktopApp:
             text_color = "#ffffff" if "LÃI" in reason.upper() else RED_DOWN
 
         # 2. Tạm nghỉ do lệnh dính SL nhanh (Lỗi / Cắt lỗ -> Màu đỏ)
-        elif fscd is not None and now < fscd:
+        elif ai_pauses and fscd is not None and now < fscd:
             rem_sec = max(0, int((fscd - now).total_seconds()))
             m, s = divmod(rem_sec, 60)
             cfg = self._get_profile_cfg(pk)
@@ -19235,7 +19357,7 @@ class KronosDesktopApp:
             text_color = RED_DOWN
 
         # 3. Tạm nghỉ sau chuỗi thua liên tiếp (Lỗi / Cắt lỗ -> Màu đỏ)
-        elif cd is not None and now < cd:
+        elif ai_pauses and cd is not None and now < cd:
             losses = self.consec_loss_count if pk == self.active_profile_key else ctx.get("consec_loss_count", 0)
             rem_sec = max(0, int((cd - now).total_seconds()))
             m, s = divmod(rem_sec, 60)
@@ -19243,14 +19365,14 @@ class KronosDesktopApp:
             text_color = RED_DOWN
 
         # 4. Tạm nghỉ sau khi chốt lời chùm lệnh (Bình thường sau chốt lời -> Màu trắng)
-        elif bcd is not None and now < bcd:
+        elif ai_pauses and bcd is not None and now < bcd:
             rem_sec = max(0, int((bcd - now).total_seconds()))
             m, s = divmod(rem_sec, 60)
             status_text = f"[{pk}] Tạm ngưng giao dịch do sau chốt chùm [{m:02d}p:{s:02d}s]"
             text_color = "#ffffff"
 
         # 4.5. Tự chấm điểm AI: AI gần đây đoán sai nhiều -> tạm nghỉ vào lệnh mới (Cảnh báo -> Màu cam)
-        elif is_running and ctx.get("_ai_selfcheck_paused") and ctx.get("_ai_selfcheck_msg"):
+        elif ai_pauses and is_running and ctx.get("_ai_selfcheck_paused") and ctx.get("_ai_selfcheck_msg"):
             status_text = f"[{pk}] {ctx.get('_ai_selfcheck_msg')}"
             text_color = "#ff9800"
 
@@ -19373,8 +19495,14 @@ class KronosDesktopApp:
                     self._ss_auto_step(pk, symbol, scalp_tf)
                     if str(cfg.get("ssb_mode", self.SS_MODE_SCALP)).strip() == self.SS_MODE_SCALP:
                         sleep_chunks = 1  # Siêu Scalp 2 đầu: chu kỳ 0.5 giây để kéo lệnh chờ & đặt lại tức thì
-                        ctx["_ss_candle_skip"] = (ctx.get("_ss_candle_skip", 0) + 1) % 4
-                        skip_candle_poll = (ctx["_ss_candle_skip"] != 1)
+                    # Chế độ 2 đầu không dùng AI (16/12/2026, người dùng yêu cầu giảm tải CPU): không đọc nến cho AI mỗi vòng,
+                    # nhả mô hình AI khỏi RAM; dọn bộ nhớ mỗi 60 giây như trước
+                    skip_candle_poll = True
+                    self._ss_release_ai_model()
+                    now_cl = time.monotonic()
+                    if now_cl - ctx.setdefault("_ss_clean_ts", now_cl) >= 60.0:
+                        ctx["_ss_clean_ts"] = now_cl
+                        self._cleanup_memory_and_trim_workingset()
                 else:
                     self._ss_auto_cleanup(pk, symbol)
 
