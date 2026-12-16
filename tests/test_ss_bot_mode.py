@@ -298,14 +298,15 @@ class TestSieuScalp2Dau(unittest.TestCase):
         self.assertIn("spread hiện tại", msg_sp)
         app._sigcopy_send_pending.assert_not_called()
 
-        # Spread bình thường (0.24 <= 0.35) -> đặt BUY STOP = Ask + 1.5, SELL STOP = Bid - 1.5, SL = 0, TP = ±15.0
+        # Spread bình thường (0.24 <= 0.35) -> đặt BUY STOP = Ask + 1.5, SELL STOP = Bid - 1.5, TP = ±15.0
+        # SL gắn sẵn trên lệnh chờ (16/12/2026) = giá chờ ∓ 0.55
         with mock.patch.object(b, "mt5", self._fake_scalp_mt5(bid=4194.14, ask=4194.38)):
             msg = app._ss_place("XAUUSD", cfg, magic=VM, auto=True)
         self.assertIn("đã đặt", msg)
         reqs = [c.args[0] for c in app._sigcopy_send_pending.call_args_list]
         self.assertEqual(
             [(r["type"], r["price"], r["sl"], r["tp"], r["magic"]) for r in reqs],
-            [(4, 4195.88, 0.0, 4210.88, VM), (5, 4192.64, 0.0, 4177.64, VM)],
+            [(4, 4195.88, 4195.33, 4210.88, VM), (5, 4192.64, 4193.19, 4177.64, VM)],
         )
         self.assertTrue(app._ss_pairs()[0].get("scalp"))
 
@@ -349,6 +350,7 @@ class TestSieuScalp2Dau(unittest.TestCase):
         p1 = _pos(701, magic=VM, price_open=4207.28, price_current=4207.10, sl=0.0, tp=4222.28)
         p_ref["p"] = p1
         app = _app([p1])
+        app.SS_SL_MIN_GAP = 0.0  # các bước dưới chạy liền nhau: bỏ giới hạn nhịp sửa SL (có test riêng)
         with mock.patch.object(b, "mt5", fake):
             app._manual_be_step("XAUUSDm", 1e9, 0.2, act=True, trig_price=True, magics=app._ss_magic_set(),
                                 st_key="XAUUSDm|ss", kind="ss", sl_price=0.55, trail_price=0.35)

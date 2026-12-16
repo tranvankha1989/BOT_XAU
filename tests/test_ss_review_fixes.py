@@ -104,5 +104,57 @@ class TestStatusBarSsMode(unittest.TestCase):
         self.assertEqual(self._status(b.TRADE_METHODS[1]), "")
 
 
+from test_ss_bot_mode import TestSieuScalp2Dau, VM, _pos  # noqa: E402
+
+_fake = TestSieuScalp2Dau._fake_scalp_mt5
+
+
+class TestSlGanSanVaNhipSua(unittest.TestCase):
+    def test_sl_usd_khi_o_sl_gia_bang_0(self):
+        app = _app([])
+        app._sigcopy_send_pending = mock.Mock(side_effect=[(True, SimpleNamespace(order=501), ""),
+                                                           (True, SimpleNamespace(order=502), "")])
+        cfg = {"on": True, "symbol": "XAUUSDm", "mode": b.KronosDesktopApp.SS_MODE_SCALP, "dist": 1.5, "lot": 0.01,
+               "sl_price": 0.0, "sl_usd": 1.0, "tp_price": 0.0}
+        with mock.patch.object(b, "mt5", _fake(None, bid=4194.14, ask=4194.38)):
+            app._ss_place("XAUUSD", cfg, magic=VM, auto=True)
+        # 1 USD với 0.01 lot (1 giá = 1 USD/lot -> 100 USD/lot... tick 0.01 = 1 USD) -> cách 1.0 / (0.01 * 100) = 1.0 giá
+        reqs = [c.args[0] for c in app._sigcopy_send_pending.call_args_list]
+        self.assertEqual([r["sl"] for r in reqs], [4194.88, 4193.64])
+
+    def test_keo_lenh_cho_thi_sl_di_theo(self):
+        app = _app([])
+        pcfg = dict(b.DEFAULT_PROFILE_SETTINGS["XAUUSD"], symbol="XAUUSDm")
+        app._get_profile_cfg = mock.Mock(return_value=pcfg)
+        app._ss_modify_pending_order = mock.Mock(return_value=True)
+        pr = {"sym": "XAUUSDm", "buy": 501, "sell": 502, "filled": False, "auto": True, "pk": "XAUUSD", "scalp": True}
+        o_buy = SimpleNamespace(ticket=501, price_open=4195.88, sl=4195.33, tp=4210.88)
+        o_sell = SimpleNamespace(ticket=502, price_open=4192.64, sl=4193.19, tp=4177.64)
+        with mock.patch.object(b, "mt5", _fake(None, bid=4193.60, ask=4193.80)):
+            app._ss_trail_pending_pair(pr, {501: o_buy, 502: o_sell}, sync=True)
+        # BUY STOP 4195.88 -> 4195.30 thì SL 4195.33 -> 4194.75 (vẫn cách 0.55)
+        self.assertEqual(app._ss_modify_pending_order.call_args.args[1:4], (501, 4195.3, 4194.75))
+
+    def test_sua_sl_toi_da_khoang_3_lan_moi_giay(self):
+        p1 = _pos(801, magic=VM, price_open=4207.28, price_current=4207.85, sl=4207.13, tp=4222.28)
+        app = _app([p1])
+
+        def step(bid, t):
+            p1.price_current = bid
+            app._dispatch_pos_action_async.reset_mock()
+            with mock.patch.object(b, "mt5", _fake(None, bid=bid, ask=round(bid + 0.2, 2))), \
+                    mock.patch.object(b.time, "monotonic", return_value=t):
+                app._manual_be_step("XAUUSDm", 1e9, 0.2, act=True, trig_price=True, magics=app._ss_magic_set(),
+                                    st_key="XAUUSDm|ss", kind="ss", sl_price=0.55, trail_price=0.35)
+            c = app._dispatch_pos_action_async.call_args
+            return None if c is None else c.args[3]
+
+        self.assertEqual(step(4207.85, 100.0), 4207.50)
+        p1.sl = 4207.50
+        self.assertIsNone(step(4207.95, 100.1))  # 0.1 giây sau: chưa sửa
+        self.assertIsNone(step(4208.00, 100.25))
+        self.assertEqual(step(4208.05, 100.31), 4207.70)  # đủ 0.3 giây: sửa theo giá mới nhất
+
+
 if __name__ == "__main__":
     unittest.main()
