@@ -15,7 +15,7 @@
 //|   lenh am tu InpTrail -> truot TP cach InpTrail de giam lo.       |
 //+------------------------------------------------------------------+
 #property copyright "Kronos"
-#property version   "1.11"
+#property version   "1.12"
 #property description "Sieu Scalp 2 dau: BUY STOP + SELL STOP (hoac dao chieu SELL LIMIT + BUY LIMIT) bam gia, truot SL tung tick."
 
 #include <Trade\Trade.mqh>
@@ -42,6 +42,21 @@ ulong    g_place_retry_ms = 0;
 ulong    g_mod_block_ms  = 0;
 datetime g_last_bar      = 0;
 string   g_status        = "";
+ulong    g_halt_ms       = 0;        // san tat giao dich tu dong -> ngung gui lenh toi moc nay
+ulong    g_del_block_ms  = 0;        // huy lenh cho bi tu choi -> cho moc nay moi huy lai
+ulong    g_pmod_block_ms = 0;        // keo lenh cho bi tu choi -> cho moc nay moi keo lai
+
+// Sau moi lan gui lenh bi tu choi: san tat giao dich tu dong / qua nhieu yeu cau -> nghi 60 giay
+void NoteFail()
+  {
+   uint rc = trade.ResultRetcode();
+   if(rc == TRADE_RETCODE_SERVER_DISABLES_AT || rc == TRADE_RETCODE_CLIENT_DISABLES_AT || rc == TRADE_RETCODE_TOO_MANY_REQUESTS)
+     {
+      if(GetTickCount64() >= g_halt_ms)
+         Print("San tu choi lenh (", rc, " ", trade.ResultRetcodeDescription(), "): tam ngung gui lenh 60 giay");
+      g_halt_ms = GetTickCount64() + 60000;
+     }
+  }
 
 //--- tien ich gia -----------------------------------------------------
 double Pt()
@@ -122,15 +137,28 @@ int GetPend(ulong &buyT, double &buyPx, ulong &sellT, double &sellPx)
    return n;
   }
 
-void DeleteAllPend()
+void DeleteAllPend(bool force = false)
   {
+   if(!force && GetTickCount64() < g_del_block_ms)
+      return;
    for(int i = OrdersTotal() - 1; i >= 0; i--)
      {
       ulong t = OrderGetTicket(i);
       if(t == 0)
          continue;
-      if(OrderGetString(ORDER_SYMBOL) == _Symbol && OrderGetInteger(ORDER_MAGIC) == InpMagic)
-         trade.OrderDelete(t);
+      if(OrderGetString(ORDER_SYMBOL) != _Symbol || OrderGetInteger(ORDER_MAGIC) != InpMagic)
+         continue;
+      // lenh dang khop / dang xu ly thi chua huy duoc (san tra 'invalid request') -> bo qua, vong sau xet lai
+      ENUM_ORDER_STATE st = (ENUM_ORDER_STATE)OrderGetInteger(ORDER_STATE);
+      if(st != ORDER_STATE_PLACED && st != ORDER_STATE_PARTIAL)
+         continue;
+      if(!trade.OrderDelete(t))
+        {
+         g_del_block_ms = GetTickCount64() + 1000;   // bi tu choi -> 1 giay sau moi huy lai (truoc day huy lai moi tick)
+         NoteFail();
+         if(!force)
+            return;
+        }
      }
   }
 
@@ -218,7 +246,10 @@ void ManagePos(ulong t)
       if(GetTickCount64() < g_mod_block_ms)
          return;
       if(!trade.PositionModify(t, (newSL > 0.0) ? newSL : sl, newTP))
+        {
          g_mod_block_ms = GetTickCount64() + 300;   // san tu choi -> thu lai sau 0.3 giay theo gia moi
+         NoteFail();
+        }
      }
    double lockNow = (newSL > 0.0) ? (isBuy ? newSL - open : open - newSL) : 0.0;
    g_status = StringFormat("Dang co lenh %s #%I64u | SL %s (%+.2f gia so voi Entry) | TP %s",
@@ -226,6 +257,16 @@ void ManagePos(ulong t)
   }
 
 //--- keo lenh cho bam gia 1 chieu --------------------------------------
+void PendModify(ulong t, double px, double sl, double tp, ENUM_ORDER_TYPE_TIME tt, datetime exp)
+  {
+   if(GetTickCount64() < g_pmod_block_ms)
+      return;
+   if(!trade.OrderModify(t, px, sl, tp, tt, exp))
+     {
+      g_pmod_block_ms = GetTickCount64() + 1000;   // bi tu choi -> 1 giay sau moi keo lai
+      NoteFail();
+     }
+  }
 void TrailPend(ulong bT, double bPx, ulong sT, double sPx)
   {
    double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
@@ -262,13 +303,13 @@ void TrailPend(ulong bT, double bPx, ulong sT, double sPx)
         {
          double tgt = Norm(ask - InpDist);   // BUY LIMIT duoi: chi keo LEN
          if(tgt - bPx >= step && tgt < ask - gap)
-            trade.OrderModify(bT, tgt, (slD > 0.0) ? Norm(tgt - slD) : 0.0, (tpD > 0.0) ? Norm(tgt + tpD) : 0.0, ORDER_TIME_GTC, 0);
+            PendModify(bT, tgt, (slD > 0.0) ? Norm(tgt - slD) : 0.0, (tpD > 0.0) ? Norm(tgt + tpD) : 0.0, ORDER_TIME_GTC, 0);
         }
       if(allowSell && sT > 0)
         {
          double tgt = Norm(bid + InpDist);   // SELL LIMIT tren: chi keo XUONG
          if(sPx - tgt >= step && tgt > bid + gap)
-            trade.OrderModify(sT, tgt, (slD > 0.0) ? Norm(tgt + slD) : 0.0, (tpD > 0.0) ? Norm(tgt - tpD) : 0.0, ORDER_TIME_GTC, 0);
+            PendModify(sT, tgt, (slD > 0.0) ? Norm(tgt + slD) : 0.0, (tpD > 0.0) ? Norm(tgt - tpD) : 0.0, ORDER_TIME_GTC, 0);
         }
       g_status = StringFormat("Dang cho: SELL LIMIT %s | BUY LIMIT %s", DoubleToString(sPx, _Digits), DoubleToString(bPx, _Digits));
       return;
@@ -277,13 +318,13 @@ void TrailPend(ulong bT, double bPx, ulong sT, double sPx)
      {
       double tgt = Norm(ask + InpDist);
       if(bPx - tgt >= step && tgt > ask + gap)
-         trade.OrderModify(bT, tgt, Norm(tgt - InpSL), (InpTP > 0.0) ? Norm(tgt + InpTP) : 0.0, ORDER_TIME_GTC, 0);
+         PendModify(bT, tgt, Norm(tgt - InpSL), (InpTP > 0.0) ? Norm(tgt + InpTP) : 0.0, ORDER_TIME_GTC, 0);
      }
    if(allowSell && sT > 0)
      {
       double tgt = Norm(bid - InpDist);
       if(tgt - sPx >= step && tgt < bid - gap)
-         trade.OrderModify(sT, tgt, Norm(tgt + InpSL), (InpTP > 0.0) ? Norm(tgt - InpTP) : 0.0, ORDER_TIME_GTC, 0);
+         PendModify(sT, tgt, Norm(tgt + InpSL), (InpTP > 0.0) ? Norm(tgt - InpTP) : 0.0, ORDER_TIME_GTC, 0);
      }
    g_status = StringFormat("Dang cho: BUY STOP %s | SELL STOP %s", DoubleToString(bPx, _Digits), DoubleToString(sPx, _Digits));
   }
@@ -344,6 +385,7 @@ void PlacePair()
      }
    if(!(okB && okS))
      {
+      NoteFail();
       DeleteAllPend();                 // chi 1 ben dat duoc -> huy, thu lai sau 1.5 giay
       g_place_retry_ms = now + 1500;
       Print("Dat cap lenh cho loi: ", trade.ResultRetcode(), " ", trade.ResultRetcodeDescription());
@@ -358,6 +400,12 @@ void Run()
    if(!TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) || !MQLInfoInteger(MQL_TRADE_ALLOWED))
      {
       Comment("KronosSieuScalp: chua bat Algo Trading");
+      return;
+     }
+   if(GetTickCount64() < g_halt_ms)
+     {
+      Comment(StringFormat("KronosSieuScalp: san dang tat giao dich tu dong, tam ngung gui lenh (con %d giay). Lenh dang mo van giu SL/TP tren san.",
+                           (int)((g_halt_ms - GetTickCount64()) / 1000)));
       return;
      }
    int nPos = 0;
@@ -428,7 +476,7 @@ int OnInit()
 void OnDeinit(const int reason)
   {
    EventKillTimer();
-   DeleteAllPend();                    // EA dung thi khong de lenh cho khong ai quan ly
+   DeleteAllPend(true);                    // EA dung thi khong de lenh cho khong ai quan ly
    Comment("");
   }
 
