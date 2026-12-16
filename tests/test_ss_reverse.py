@@ -153,5 +153,56 @@ class TestCauHinhVaLuatO(unittest.TestCase):
         self.assertTrue(any("ssb_sl_price" in i["keys"] for i in errs))
 
 
+
+from test_manual_be import _pos  # noqa: E402
+
+
+class TestTruotTpKhiAm(unittest.TestCase):
+    """Đánh đảo chiều: không trượt SL khi dương; lệnh âm >= khoảng trượt thì TP bám giá cách khoảng trượt, chỉ đi về phía giá."""
+
+    def _step(self, p, bid, ask, trail_tp=True):
+        app = _app([p])
+        app.SS_SL_MIN_GAP = 0.0
+        with mock.patch.object(b, "mt5", _fake(None, bid=bid, ask=ask)):
+            app._manual_be_step("XAUUSDm", 1e9, 0.2, act=True, trig_price=True, magics=app._ss_magic_set(),
+                                st_key="XAUUSDm|ss", kind="ss", sl_price=15.0, trail_price=0.35, trail_tp=trail_tp)
+        return [c.args for c in app._dispatch_pos_action_async.call_args_list if c.args[0][0] == "MANUAL_TRAIL"]
+
+    def test_buy_am_du_khoang_truot_thi_keo_tp_ve_entry(self):
+        p = _pos(801, magic=VM, price_open=4200.00, price_current=4199.60, sl=4185.00, tp=4200.55)
+        calls = self._step(p, 4199.60, 4199.80)
+        self.assertEqual([(c[3], c[4]) for c in calls], [(4185.0, 4199.95)])  # SL giữ nguyên, TP = Bid + 0.35
+
+    def test_buy_am_chua_du_thi_chua_keo(self):
+        p = _pos(802, magic=VM, price_open=4200.00, price_current=4199.80, sl=4185.00, tp=4200.55)
+        self.assertEqual(self._step(p, 4199.80, 4200.00), [])
+
+    def test_buy_tp_chi_ha_khong_nang(self):
+        p = _pos(803, magic=VM, price_open=4200.00, price_current=4199.70, sl=4185.00, tp=4199.95)
+        self.assertEqual(self._step(p, 4199.70, 4199.90), [])  # TP mới 4200.05 cao hơn TP đang có -> không đụng
+
+    def test_lenh_duong_khong_truot_sl(self):
+        p = _pos(804, magic=VM, price_open=4200.00, price_current=4200.50, sl=4185.00, tp=4200.55)
+        self.assertEqual(self._step(p, 4200.50, 4200.70), [])
+        # Cách cũ (không đảo chiều) vẫn trượt SL khi dương
+        calls = self._step(p, 4200.50, 4200.70, trail_tp=False)
+        self.assertEqual([c[3] for c in calls], [4200.15])
+
+    def test_sell_am_du_khoang_truot_thi_nang_tp(self):
+        p = _pos(805, typ=1, magic=VM, price_open=4200.00, price_current=4200.50, sl=4215.00, tp=4199.45)
+        calls = self._step(p, 4200.30, 4200.50)
+        self.assertEqual([(c[3], c[4]) for c in calls], [(4215.0, 4200.15)])  # TP = Ask - 0.35
+
+    def test_ss_mgr_run_truyen_co_dao_chieu(self):
+        app = _app([])
+        app._manual_be_step = mock.Mock(return_value=[])
+        c = {"mode": SCALP, "be_price": 0.0, "be_plus": 0.2, "sl_usd": 5.0, "tp_usd": 0.0, "trail_usd": 0.0,
+             "sl_price": 15.0, "trail_price": 0.35, "reverse": True}
+        app._ss_mgr_run("XAUUSDm", "XAUUSDm|ss", c)
+        self.assertTrue(app._manual_be_step.call_args.kwargs["trail_tp"])
+        app._ss_mgr_run("XAUUSDm", "XAUUSDm|ss", dict(c, reverse=False))
+        self.assertFalse(app._manual_be_step.call_args.kwargs["trail_tp"])
+
+
 if __name__ == "__main__":
     unittest.main()

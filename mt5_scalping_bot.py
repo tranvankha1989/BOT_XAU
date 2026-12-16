@@ -245,7 +245,7 @@ PARAM_HELP_GUIDE = {
     "ssb_trail_price": {
         "title": "Mục 8: Trượt SL bám giá liên tục (pip)",
         "what_is_it": "Chỉ dùng cho chế độ 'Bám giá liên tục (Siêu Scalp)': ngay từ khi giá bắt đầu đi đúng hướng vượt qua Entry (không cần chờ hòa vốn hay đủ bậc USD), bot kéo SL bám sát sau giá thị trường đúng khoảng cách pip này (BUY: Bid - khoảng trượt; SELL: Ask + khoảng trượt), chỉ tiến không lùi. Giúp thu hẹp lỗ ban đầu rồi khóa lãi từng nhịp sóng.",
-        "how_to_set": "- Mặc định: Vàng 3.5 pip (= 0.35 giá), BTC 35 pip (= 35 giá).\n- 0 = Tắt trượt SL bám giá liên tục."
+        "how_to_set": "- Mặc định: Vàng 3.5 pip (= 0.35 giá), BTC 35 pip (= 35 giá).\n- 0 = Tắt trượt SL bám giá liên tục.\n- Khi tick 'Đánh đảo chiều': ô này thành TRƯỢT TP KHI LỆNH ÂM (lệnh âm đủ số pip này thì TP bám giá cách số pip này để giá hồi là thoát, giảm lỗ); không trượt SL khi lệnh dương."
     },
     "ssb_tp_price": {
         "title": "Mục 8: TP an toàn đặt sẵn (pip)",
@@ -290,7 +290,7 @@ PARAM_HELP_GUIDE = {
     "ssb_reverse": {
         "title": "Mục 8: Đánh đảo chiều (SELL LIMIT trên, BUY LIMIT dưới)",
         "what_is_it": "Chỉ dùng cho chế độ 'Bám giá liên tục (Siêu Scalp)'. BẬT: thay BUY STOP trên + SELL STOP dưới bằng SELL LIMIT = Bid + Khoảng cách Entry (phía trên) và BUY LIMIT = Ask - Khoảng cách Entry (phía dưới): giá vọt lên chạm thì bán, giá rơi xuống chạm thì mua. Hai ô đổi vai: ô 'SL ban đầu khi khớp' thành TP, ô 'TP an toàn đặt sẵn' thành SL (nhãn trên menu đổi theo); SL và TP gắn sẵn trên lệnh chờ. Kéo lệnh chờ vẫn 1 chiều (lệnh trên chỉ kéo xuống, lệnh dưới chỉ kéo lên), 1 bên khớp hủy bên kia, trượt SL như cũ. TẮT: cách cũ.",
-        "how_to_set": "- TẮT (Mặc định) = cách cũ BUY STOP + SELL STOP.\n- Đổi ô thì bot hủy cặp chờ đang có và đặt lại theo kiểu mới sau vài giây.\n- Đánh đảo chiều thua khi giá chạy mạnh 1 mạch (lệnh khớp rồi giá đi tiếp ngược chiều lệnh)."
+        "how_to_set": "- TẮT (Mặc định) = cách cũ BUY STOP + SELL STOP.\n- Ô 'Trượt SL bám giá' thành TRƯỢT TP KHI LỆNH ÂM: không trượt SL khi lệnh dương (lệnh thắng ăn TP cố định); lệnh âm đủ số pip của ô thì TP kéo về cách giá đúng số pip đó (lúc bắt đầu TP nằm ở Entry), giá đi tiếp thì TP đi theo, không lùi; giá hồi lại đủ số pip là thoát để giảm lỗ. Giá rơi 1 mạch thì còn SL chặn.\n- Đổi ô thì bot hủy cặp chờ đang có và đặt lại theo kiểu mới sau vài giây.\n- Đánh đảo chiều thua khi giá chạy mạnh 1 mạch (lệnh khớp rồi giá đi tiếp ngược chiều lệnh)."
     },
     "ssb_trail_usd": {
         "title": "Mục 8: Trượt SL mỗi bậc lãi (USD)",
@@ -14526,7 +14526,7 @@ class KronosDesktopApp:
                 sl_info = (f"SL {sl_p:g} giá" if sl_p > 0 else f"SL ~{sl_u:g} USD") + (
                     " gắn sẵn trên lệnh chờ" if sl_on_pend else " gắn sau khi khớp (nhỏ hơn spread)")
                 tr_p = float(cfg.get("trail_price", 0.0) or 0.0)
-                tr_info = f", trượt SL bám giá {tr_p:g}" if tr_p > 0 else ""
+                tr_info = (f", {'lệnh âm thì trượt TP' if rev else 'trượt SL bám giá'} {tr_p:g}") if tr_p > 0 else ""
                 tp_info = f", TP {tp_p:g} giá" if tp_p > 0 else ", không TP"
                 msg = (f"{head} ({sym}): đã đặt {vol:g} lot, {base_txt} ({sl_info}{tp_info}{tr_info})\n"
                        + "\n".join(lines) + ("\nĐánh đảo chiều: SELL LIMIT trên, BUY LIMIT dưới; " if rev else "\n")
@@ -15069,8 +15069,10 @@ class KronosDesktopApp:
                         tp_usd: float = 0.0, trig_price: bool = False, trail_usd: float = 0.0,
                         cover: bool = False, own_only: bool = False, magics=None, st_key: str = None,
                         kind: str = "manual", sl_price: float = 0.0, trail_price: float = 0.0,
-                        trail_be_spread: bool = False):
-        """magics / st_key / kind (08/12/2026): bot 'Buy Sell 2 đầu' dùng chung hàm cho lệnh Magic SS (trạng thái riêng st_key,
+                        trail_be_spread: bool = False, trail_tp: bool = False):
+        """trail_tp (16/12/2026, Siêu Scalp đánh đảo chiều): KHÔNG trượt SL khi lệnh dương; lệnh âm đạt trail_price thì TRƯỢT TP
+        bám giá cách trail_price (BUY: TP = Bid + trail, chỉ hạ xuống; SELL: TP = Ask - trail, chỉ nâng lên) để giá hồi là thoát, giảm lỗ.
+        magics / st_key / kind (08/12/2026): bot 'Buy Sell 2 đầu' dùng chung hàm cho lệnh Magic SS (trạng thái riêng st_key,
         thông số Mục 8). Mặc định: lệnh vào tay (Magic = 0, cùng symbol) CÓ SL: lãi đạt trig x 1R (1R = |Entry - SL đầu tiên thấy ở vùng lỗ);
         trig_price=True (Vàng, 04/12/2026): lãi đạt trig GIÁ tính từ Entry, không cần 1R
         -> dời SL về Entry + be_plus (giữ TP). Mỗi lệnh chỉ dời 1 lần: SL đã ở Entry trở lên (bot dời hoặc người dùng tự dời)
@@ -15257,7 +15259,7 @@ class KronosDesktopApp:
             )
             # Siêu Scalp 2 đầu: trượt SL bám giá liên tục ngay từ lúc giá đi thuận vượt Entry (không chờ hòa vốn hay bậc USD)
             scalp_tr_target = None
-            if act and trail_price > 0 and not (sl <= 0 and p.ticket in sl_done) and move_now > 0:
+            if act and trail_price > 0 and not trail_tp and not (sl <= 0 and p.ticket in sl_done) and move_now > 0:
                 cand_p = round((px_now - trail_price) if is_buy else (px_now + trail_price), digits)
                 if sl <= 0 and sl_dist > 0:
                     init_p = round((p.price_open - sl_dist) if is_buy else (p.price_open + sl_dist), digits)
@@ -15274,6 +15276,17 @@ class KronosDesktopApp:
                 room_p = (cand_p <= px_now - broker_stop_d + 1e-9) if is_buy else (cand_p >= px_now + broker_stop_d - 1e-9)
                 if better_p and room_p:
                     scalp_tr_target = cand_p
+            # Siêu Scalp đảo chiều (16/12/2026, người dùng duyệt): lệnh âm từ trail_price trở lên -> TP bám giá cách trail_price,
+            # chỉ đi về phía giá (BUY hạ, SELL nâng), không bao giờ lùi; lúc kích hoạt TP nằm đúng Entry. Lệnh chưa có SL thì để
+            # nhánh gắn SL ban đầu chạy trước.
+            scalp_tp_target = None
+            if act and trail_tp and trail_price > 0 and sl > 0 and move_now <= -trail_price + 1e-9:
+                cand_t = round((px_now + trail_price) if is_buy else (px_now - trail_price), digits)
+                cur_tp = float(getattr(p, "tp", 0.0) or 0.0)
+                better_t = (cur_tp <= 0) or (cand_t <= cur_tp - scalp_step_d + 1e-9 if is_buy else cand_t >= cur_tp + scalp_step_d - 1e-9)
+                room_t = (cand_t >= px_now + broker_stop_d - 1e-9) if is_buy else (0 < cand_t <= px_now - broker_stop_d + 1e-9)
+                if better_t and room_t:
+                    scalp_tp_target = cand_t
             # Trượt SL theo lãi USD (người dùng yêu cầu 06/12/2026): mỗi bậc trail_usd USD -> bậc 1 SL về Entry + BE+,
             # bậc k >= 2 SL khóa (k - 1) x trail_usd USD; chỉ nhích theo chiều có lãi, không lùi; tính theo giá (không tính phí/swap)
             tr_target = None
@@ -15322,6 +15335,25 @@ class KronosDesktopApp:
                         ok, msg = self._close_single_pos(p, "MTP")
                         if ok:
                             self.log(f"{log_pre}{msg}")
+            elif scalp_tp_target is not None:
+                cand_t = scalp_tp_target
+                off_t = (cand_t - p.price_open) if is_buy else (p.price_open - cand_t)
+                status = f"Trượt TP giảm lỗ: TP {cand_t:.{digits}f} ({off_t:+.{digits}f} giá so với Entry)"
+                tr_log_ts = st.setdefault("tr_log_ts", {})
+                tr_send = st.setdefault("tr_send_ts", {})
+                now_tr = time.monotonic()
+                if now_tr - tr_send.get(p.ticket, -1e9) >= self.SS_SL_MIN_GAP:
+                    tr_send[p.ticket] = now_tr
+                    do_log = now_tr - tr_log_ts.get(p.ticket, -1e9) >= 4.0
+                    if do_log:
+                        tr_log_ts[p.ticket] = now_tr
+                    log_m = (f"[{_lbl} {symbol}] Trượt TP giảm lỗ {side} #{p.ticket} -> TP {cand_t:.{digits}f} "
+                             f"({off_t:+.{digits}f} giá so với Entry)") if do_log else None
+                    if is_ui_thread:
+                        self._dispatch_pos_action_async(("MANUAL_TRAIL", p.ticket), self._modify_sltp_fast, p, p.sl, cand_t,
+                                                        log_msg=log_m)
+                    elif self._modify_sltp_fast(p, p.sl, cand_t) and log_m:
+                        self.log(log_m)
             elif scalp_tr_target is not None:
                 cand = scalp_tr_target
                 lock_px = (cand - p.price_open) if is_buy else (p.price_open - cand)
@@ -15612,6 +15644,7 @@ class KronosDesktopApp:
             sl_price=c.get("sl_price", 0.0) if is_scalp_ss else 0.0,
             trail_price=c.get("trail_price", 0.0) if is_scalp_ss else 0.0,
             trail_be_spread=bool(c.get("trail_be_spread")) if is_scalp_ss else False,
+            trail_tp=bool(c.get("reverse")) if is_scalp_ss else False,
         )
 
     SS_SL_MIN_GAP = 0.3  # giây tối thiểu giữa 2 lần sửa SL bám giá của 1 lệnh Siêu Scalp (~3 lần/giây, người dùng duyệt 16/12/2026)
@@ -15777,7 +15810,9 @@ class KronosDesktopApp:
             except Exception:
                 rv = False
             pairs = ((self.ssb_sl_price_var, "TP khi khớp - đảo chiều (pip, 0=Tắt):" if rv else "SL ban đầu khi khớp (pip):"),
-                     (self.ssb_tp_price_var, "SL đặt sẵn - đảo chiều (pip):" if rv else "TP an toàn đặt sẵn (pip, 0=Tắt):"))
+                     (self.ssb_tp_price_var, "SL đặt sẵn - đảo chiều (pip):" if rv else "TP an toàn đặt sẵn (pip, 0=Tắt):"),
+                     (self.ssb_trail_price_var, "Trượt TP khi lệnh âm - đảo chiều (pip, 0=Tắt):" if rv
+                      else "Trượt SL bám giá liên tục (pip, 0=Tắt):"))
             for v, txt in pairs:
                 try:
                     wrap = self.__dict__.get("_param_rows", {})[str(v)][0]
