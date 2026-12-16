@@ -169,17 +169,25 @@ class TestTruotTpKhiAm(unittest.TestCase):
         return [c.args for c in app._dispatch_pos_action_async.call_args_list if c.args[0][0] == "MANUAL_TRAIL"]
 
     def test_buy_am_du_khoang_truot_thi_keo_tp_ve_entry(self):
-        p = _pos(801, magic=VM, price_open=4200.00, price_current=4199.60, sl=4185.00, tp=4200.55)
-        calls = self._step(p, 4199.60, 4199.80)
-        self.assertEqual([(c[3], c[4]) for c in calls], [(4185.0, 4199.95)])  # SL giữ nguyên, TP = Bid + 0.35
+        # Mức âm đo theo Ask (đã trừ spread): Ask 4199.65 = âm 0.35 -> TP = Ask + 0.35 = đúng Entry, SL giữ nguyên
+        p = _pos(801, magic=VM, price_open=4200.00, price_current=4199.45, sl=4185.00, tp=4200.55)
+        calls = self._step(p, 4199.45, 4199.65)
+        self.assertEqual([(c[3], c[4]) for c in calls], [(4185.0, 4200.0)])
+
+    def test_spread_gian_luc_khop_khong_tu_kich_hoat(self):
+        # Bid âm 0.40 nhưng chỉ do spread giãn 0.50 (Ask mới âm -0.10 so với Entry) -> chưa kéo TP
+        p = _pos(806, magic=VM, price_open=4200.00, price_current=4199.60, sl=4185.00, tp=4200.55)
+        self.assertEqual(self._step(p, 4199.60, 4199.90), [])
+        p2 = _pos(807, typ=1, magic=VM, price_open=4200.00, price_current=4200.50, sl=4215.00, tp=4199.45)
+        self.assertEqual(self._step(p2, 4200.10, 4200.50), [])
 
     def test_buy_am_chua_du_thi_chua_keo(self):
         p = _pos(802, magic=VM, price_open=4200.00, price_current=4199.80, sl=4185.00, tp=4200.55)
         self.assertEqual(self._step(p, 4199.80, 4200.00), [])
 
     def test_buy_tp_chi_ha_khong_nang(self):
-        p = _pos(803, magic=VM, price_open=4200.00, price_current=4199.70, sl=4185.00, tp=4199.95)
-        self.assertEqual(self._step(p, 4199.70, 4199.90), [])  # TP mới 4200.05 cao hơn TP đang có -> không đụng
+        p = _pos(803, magic=VM, price_open=4200.00, price_current=4199.40, sl=4185.00, tp=4199.95)
+        self.assertEqual(self._step(p, 4199.40, 4199.60), [])  # TP mới = Ask 4199.60 + 0.35 = TP đang có -> không đụng
 
     def test_lenh_duong_khong_truot_sl(self):
         p = _pos(804, magic=VM, price_open=4200.00, price_current=4200.50, sl=4185.00, tp=4200.55)
@@ -189,9 +197,9 @@ class TestTruotTpKhiAm(unittest.TestCase):
         self.assertEqual([c[3] for c in calls], [4200.15])
 
     def test_sell_am_du_khoang_truot_thi_nang_tp(self):
-        p = _pos(805, typ=1, magic=VM, price_open=4200.00, price_current=4200.50, sl=4215.00, tp=4199.45)
-        calls = self._step(p, 4200.30, 4200.50)
-        self.assertEqual([(c[3], c[4]) for c in calls], [(4215.0, 4200.15)])  # TP = Ask - 0.35
+        p = _pos(805, typ=1, magic=VM, price_open=4200.00, price_current=4200.55, sl=4215.00, tp=4199.45)
+        calls = self._step(p, 4200.35, 4200.55)
+        self.assertEqual([(c[3], c[4]) for c in calls], [(4215.0, 4200.0)])  # đo theo Bid: TP = Bid - 0.35 = Entry
 
     def test_ss_mgr_run_truyen_co_dao_chieu(self):
         app = _app([])
