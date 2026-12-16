@@ -14906,6 +14906,15 @@ class KronosDesktopApp:
         pt_sym = float(getattr(sym_info, "point", 0.0) or 0.0) or (10 ** -digits)
         broker_stop_d = max(float(getattr(sym_info, "trade_stops_level", 0) or 0) * pt_sym, pt_sym)
         scalp_step_d = max(eps_eq, pt_sym)
+        # Siêu Scalp (16/12/2026, người dùng duyệt): tính SL theo tick MỚI NHẤT (BUY theo Bid, SELL theo Ask) ngay trước khi gửi,
+        # không theo giá trong ảnh chụp lệnh (có thể cũ 1-2 giây) -> sàn ít từ chối 'bad stops / Invalid stops'
+        ss_tick = None
+        if kind == "ss" and (trail_price > 0 or sl_price > 0):
+            try:
+                with self._mt5_lock:
+                    ss_tick = mt5.symbol_info_tick(symbol)
+            except Exception:
+                ss_tick = None
         # USD lãi/lỗ khi giá đi 1 đơn vị giá với 1 lot (vàng Exness: 100 USD); 0 = không đọc được
         try:
             t_size = float(getattr(sym_info, "trade_tick_size", 0.0) or 0.0)
@@ -15017,6 +15026,13 @@ class KronosDesktopApp:
                 one_r = r_map[p.ticket] = abs(p.price_open - sl)
             move = (p.price_current - p.price_open) if is_buy else (p.price_open - p.price_current)
             cur_r = (move / one_r) if one_r else None
+            px_now = p.price_current  # giá đóng lệnh mới nhất (chỉ khác ảnh chụp khi là lệnh Siêu Scalp có ss_tick)
+            if ss_tick is not None:
+                _tb = float(getattr(ss_tick, "bid", 0.0) or 0.0)
+                _ta = float(getattr(ss_tick, "ask", 0.0) or 0.0)
+                if _tb > 0 and _ta > 0:
+                    px_now = _tb if is_buy else _ta
+            move_now = (px_now - p.price_open) if is_buy else (p.price_open - px_now)
             target = round((p.price_open + be_plus) if is_buy else (p.price_open - be_plus), digits)
             side = "BUY" if is_buy else "SELL"
             if sl > 0 and p.ticket in sl_req:
@@ -15029,13 +15045,13 @@ class KronosDesktopApp:
             )
             # Siêu Scalp 2 đầu: trượt SL bám giá liên tục ngay từ lúc giá đi thuận vượt Entry (không chờ hòa vốn hay bậc USD)
             scalp_tr_target = None
-            if act and trail_price > 0 and not (sl <= 0 and p.ticket in sl_done) and move > 0:
-                cand_p = round((p.price_current - trail_price) if is_buy else (p.price_current + trail_price), digits)
+            if act and trail_price > 0 and not (sl <= 0 and p.ticket in sl_done) and move_now > 0:
+                cand_p = round((px_now - trail_price) if is_buy else (px_now + trail_price), digits)
                 if sl <= 0 and sl_dist > 0:
                     init_p = round((p.price_open - sl_dist) if is_buy else (p.price_open + sl_dist), digits)
                     cand_p = max(init_p, cand_p) if is_buy else min(init_p, cand_p)
                 better_p = (sl <= 0) or (cand_p >= sl + scalp_step_d - 1e-9 if is_buy else cand_p <= sl - scalp_step_d + 1e-9)
-                room_p = (cand_p <= p.price_current - broker_stop_d + 1e-9) if is_buy else (cand_p >= p.price_current + broker_stop_d - 1e-9)
+                room_p = (cand_p <= px_now - broker_stop_d + 1e-9) if is_buy else (cand_p >= px_now + broker_stop_d - 1e-9)
                 if better_p and room_p:
                     scalp_tr_target = cand_p
             # Trượt SL theo lãi USD (người dùng yêu cầu 06/12/2026): mỗi bậc trail_usd USD -> bậc 1 SL về Entry + BE+,
@@ -15102,9 +15118,9 @@ class KronosDesktopApp:
                     sl_req.add(p.ticket)
                 self._mm_expect(p.ticket, cand)
                 if is_ui_thread:
-                    self._dispatch_pos_action_async(("MANUAL_TRAIL", p.ticket), self._modify_position_sltp, p, cand, p.tp,
+                    self._dispatch_pos_action_async(("MANUAL_TRAIL", p.ticket), self._modify_sltp_fast, p, cand, p.tp,
                                                     log_msg=log_m)
-                elif self._modify_position_sltp(p, cand, p.tp) and log_m:
+                elif self._modify_sltp_fast(p, cand, p.tp) and log_m:
                     self.log(log_m)
             elif tr_target is not None:
                 cand, k_step, lock_d = tr_target[:3]
@@ -15134,7 +15150,7 @@ class KronosDesktopApp:
                 elif not act:
                     status = "Không có SL - mã đang TẮT"
                 elif sl_price > 0:
-                    breached = (p.price_current <= sl_target) if is_buy else (p.price_current >= sl_target)
+                    breached = (px_now <= sl_target) if is_buy else (px_now >= sl_target)
                     if breached:
                         status = f"Giá giật qua SL ban đầu ({sl_target:.{digits}f}) -> đóng cắt lỗ ngay"
                         sl_try = st.setdefault("sl_close_try", {})
@@ -15150,10 +15166,10 @@ class KronosDesktopApp:
                                 if ok:
                                     self.log(f"{log_pre}{msg}")
                     else:
-                        if is_buy and sl_target > p.price_current - broker_stop_d:
-                            sl_set = round(p.price_current - broker_stop_d, digits)
-                        elif (not is_buy) and sl_target < p.price_current + broker_stop_d:
-                            sl_set = round(p.price_current + broker_stop_d, digits)
+                        if is_buy and sl_target > px_now - broker_stop_d:
+                            sl_set = round(px_now - broker_stop_d, digits)
+                        elif (not is_buy) and sl_target < px_now + broker_stop_d:
+                            sl_set = round(px_now + broker_stop_d, digits)
                         else:
                             sl_set = sl_target
                         log_m = (f"[{_lbl} {symbol}] Gắn SL sát ngay khi khớp {side} #{p.ticket}: "
@@ -15162,9 +15178,9 @@ class KronosDesktopApp:
                         self._mm_expect(p.ticket, sl_set)
                         status = f"Vừa khớp -> gắn SL sát {sl_set:.{digits}f}"
                         if is_ui_thread:
-                            self._dispatch_pos_action_async(("MANUAL_SL", p.ticket), self._modify_position_sltp, p, sl_set, p.tp,
+                            self._dispatch_pos_action_async(("MANUAL_SL", p.ticket), self._modify_sltp_fast, p, sl_set, p.tp,
                                                             log_msg=log_m)
-                        elif self._modify_position_sltp(p, sl_set, p.tp):
+                        elif self._modify_sltp_fast(p, sl_set, p.tp):
                             self.log(log_m)
                 elif sl_usd <= 0:
                     status = "Không có SL - bot bỏ qua (SL tự đặt = 0)"
@@ -15228,7 +15244,25 @@ class KronosDesktopApp:
                          "status": status, "digits": digits})
         return rows
 
+    def _mbs_lock(self):
+        """Khóa chung cho _manual_be_step (16/12/2026): luồng nhanh Siêu Scalp và vòng lệnh tay (luồng giao diện) dùng chung
+        trạng thái (_manual_be_state, danh sách lệnh bot quản lý) -> chạy lần lượt, không chạy chồng."""
+        lk = self.__dict__.get("_mbs_lk")
+        if lk is None:
+            lk = self.__dict__.setdefault("_mbs_lk", threading.RLock())
+        return lk
+
     def _manual_mgr_tick(self):
+        """Luồng giao diện mỗi giây: chờ tối đa 0.3 giây nếu luồng nhanh Siêu Scalp đang quản lý lệnh, quá thì để nhịp sau."""
+        lk = self._mbs_lock()
+        if not lk.acquire(timeout=0.3):
+            return
+        try:
+            self._manual_mgr_tick_body()
+        finally:
+            lk.release()
+
+    def _manual_mgr_tick_body(self):
         """Mỗi giây từ _realtime_tick_loop (luồng giao diện). Mã đang tắt và không mở xem tab -> không đọc MT5 cho mã đó."""
         try:
             if not hasattr(self, "manual_mgr_vars"):
@@ -15295,25 +15329,19 @@ class KronosDesktopApp:
                     # thông số lúc khớp (bản chụp), hết lệnh mới dùng thông số mới.
                     c = self._ss_mgr_cfg(pk, st_key)
                     is_scalp_ss = (c.get("mode") == self.SS_MODE_SCALP)
-                    rows = self._manual_be_step(
-                        sym_b,
-                        c["be_price"] if (not is_scalp_ss and c["be_price"] > 0) else 1e9,
-                        c["be_plus"],
-                        act=True,
-                        sl_usd=c["sl_usd"],
-                        tp_usd=0.0 if is_scalp_ss else c["tp_usd"],
-                        trig_price=True,
-                        trail_usd=0.0 if is_scalp_ss else c["trail_usd"],
-                        magics=self._ss_magic_set(),
-                        st_key=st_key,
-                        kind="ss",
-                        sl_price=c.get("sl_price", 0.0) if is_scalp_ss else 0.0,
-                        trail_price=c.get("trail_price", 0.0) if is_scalp_ss else 0.0,
-                    )
-                    self._ss_mgr_cfg(pk, st_key, rows=rows, used=c)
+                    # Siêu Scalp (16/12/2026): luồng nhanh _ss_fast_loop quản lý SL mỗi ~0.25 giây; vòng này chỉ lấy bảng nó vừa tính
+                    fast = (self.__dict__.get("_ss_fast_rows") or {}).get(pk) if is_scalp_ss else None
+                    if is_scalp_ss:
+                        self._ss_fast_ensure()
+                    if fast is not None and time.monotonic() - fast[0] < 2.0:
+                        rows = fast[1]
+                    else:
+                        rows = self._ss_mgr_run(sym_b, st_key, c)
+                        self._ss_mgr_cfg(pk, st_key, rows=rows, used=c)
                     if rows == [] and not has_pair and not self._ss_mode_on(pk):
                         self.__dict__["_ss_has_active"] = False
                     for r in (rows or []):
+                        r = dict(r)
                         r["status"] = "Bot 2 đầu: " + str(r.get("status", ""))
                         all_rows.append(r)
                 except Exception as e_ss:
@@ -15334,6 +15362,88 @@ class KronosDesktopApp:
             if now_m - self.__dict__.get("_manual_be_err_ts", -1e9) >= 60.0:
                 self.__dict__["_manual_be_err_ts"] = now_m
                 self._write_file_log(f"[LỆNH TAY] Lỗi quản lý lệnh vào tay: {e}", is_error=True)
+
+    def _ss_mgr_run(self, sym_b: str, st_key: str, c: dict):
+        """Quản lý lệnh bot 2 đầu đang mở của 1 mã theo thông số c (Mục 8). Gọi khi đang giữ _mbs_lock."""
+        is_scalp_ss = (c.get("mode") == self.SS_MODE_SCALP)
+        return self._manual_be_step(
+            sym_b,
+            c["be_price"] if (not is_scalp_ss and c["be_price"] > 0) else 1e9,
+            c["be_plus"],
+            act=True,
+            sl_usd=c["sl_usd"],
+            tp_usd=0.0 if is_scalp_ss else c["tp_usd"],
+            trig_price=True,
+            trail_usd=0.0 if is_scalp_ss else c["trail_usd"],
+            magics=self._ss_magic_set(),
+            st_key=st_key,
+            kind="ss",
+            sl_price=c.get("sl_price", 0.0) if is_scalp_ss else 0.0,
+            trail_price=c.get("trail_price", 0.0) if is_scalp_ss else 0.0,
+        )
+
+    SS_FAST_SEC = 0.25  # nhịp luồng nhanh Siêu Scalp khi đang có lệnh mở (giây)
+
+    def _ss_fast_ensure(self):
+        """Bật luồng nhanh Siêu Scalp nếu chưa chạy (chỉ app thật: replay / test không có _ss_path)."""
+        if not self.__dict__.get("_ss_path") or getattr(self, "_app_closing", False):
+            return
+        th = self.__dict__.get("_ss_fast_th")
+        if th is not None and th.is_alive():
+            return
+        th = threading.Thread(target=self._ss_fast_loop, name="ss_fast", daemon=True)
+        self.__dict__["_ss_fast_th"] = th
+        th.start()
+
+    def _ss_fast_loop(self):
+        """Luồng nền (16/12/2026, người dùng duyệt): có lệnh Siêu Scalp mở thì mỗi ~0.25 giây gắn SL / trượt SL bám giá,
+        không chờ vòng 1 giây của giao diện. Không gọi Tk. Hết lệnh và hết chế độ Siêu Scalp 30 giây thì tự dừng."""
+        idle_since = None
+        while not getattr(self, "_app_closing", False):
+            active = busy = False
+            try:
+                active, busy = self._ss_fast_pass()
+            except Exception as e:
+                now_e = time.monotonic()
+                if now_e - self.__dict__.get("_ss_fast_err_ts", -1e9) >= 60.0:
+                    self.__dict__["_ss_fast_err_ts"] = now_e
+                    self._write_file_log(f"[LỆNH CHỜ 2 ĐẦU] Lỗi luồng nhanh Siêu Scalp: {e}", is_error=True)
+            now_m = time.monotonic()
+            if active:
+                idle_since = None
+            elif idle_since is None:
+                idle_since = now_m
+            elif now_m - idle_since > 30.0:
+                break
+            time.sleep(self.SS_FAST_SEC if busy else 0.5)
+
+    def _ss_fast_pass(self) -> tuple:
+        """1 nhịp luồng nhanh. Trả (có mã đang Siêu Scalp, có lệnh đang mở)."""
+        active = busy = False
+        cache = self.__dict__.setdefault("_ss_fast_rows", {})
+        for pk in ("XAUUSD", "BTCUSD"):
+            sym_b = str(self._get_profile_cfg(pk).get("symbol", "")).strip()
+            if not sym_b:
+                continue
+            st_key = sym_b + "|ss"
+            c = self._ss_mgr_cfg(pk, st_key)
+            known = ((self.__dict__.get("_manual_be_state") or {}).get(st_key) or {}).get("known")
+            if c.get("mode") != self.SS_MODE_SCALP or (not self._ss_mode_on(pk) and not known):
+                cache.pop(pk, None)
+                continue
+            active = True
+            lk = self._mbs_lock()
+            if not lk.acquire(timeout=1.0):
+                continue
+            try:
+                rows = self._ss_mgr_run(sym_b, st_key, c)
+                self._ss_mgr_cfg(pk, st_key, rows=rows, used=c)
+            finally:
+                lk.release()
+            if rows is not None:
+                cache[pk] = (time.monotonic(), rows)
+                busy = busy or bool(rows)
+        return active, busy
 
     def _manual_mgr_on_change(self, *_a):
         """Bấm ô bật/tắt hoặc sửa ô số trên tab LỆNH TAY: lưu cài đặt và vẽ lại bảng ngay."""
@@ -17987,7 +18097,9 @@ class KronosDesktopApp:
         except Exception:
             return 0.0
 
-    def _modify_position_sltp(self, pos, new_sl: float, new_tp: float, allow_widen_sl: bool = False) -> bool:
+    def _modify_position_sltp(self, pos, new_sl: float, new_tp: float, allow_widen_sl: bool = False,
+                              fail_backoff: float = 15.0) -> bool:
+        # fail_backoff (16/12/2026): số giây nghỉ sau khi sàn từ chối sửa SL/TP; lệnh Siêu Scalp dùng 0.5 giây (_modify_sltp_fast)
         with self._mt5_lock:
             sym_info = mt5.symbol_info(pos.symbol)
             digits = sym_info.digits if sym_info else 2
@@ -17998,7 +18110,7 @@ class KronosDesktopApp:
             if r_sl == cur_sl and r_tp == cur_tp:
                 self._modify_fail_until.pop(pos.ticket, None)
                 return True
-            # Backoff: ticket vừa sửa SL/TP thất bại -> bỏ qua, không gửi MT5 trong 15 giây
+            # Backoff: ticket vừa sửa SL/TP thất bại -> bỏ qua, không gửi MT5 trong fail_backoff giây (mặc định 15)
             if time.monotonic() < self._modify_fail_until.get(pos.ticket, 0.0):
                 return False
             # A37: đọc lại vị thế mới nhất theo ticket; snapshot `pos` có thể cũ (SL đã dời BE/trailing)
@@ -18040,11 +18152,16 @@ class KronosDesktopApp:
                 self._modify_fail_log_ts.pop(pos.ticket, None)
             else:
                 now_m = time.monotonic()
-                self._modify_fail_until[pos.ticket] = now_m + 15.0
+                self._modify_fail_until[pos.ticket] = now_m + max(float(fail_backoff), 0.0)
                 if now_m - self._modify_fail_log_ts.get(pos.ticket, -1e9) >= 15.0:
                     self._modify_fail_log_ts[pos.ticket] = now_m
-                    self.log(f"⚠️ [MODIFY_SLTP] Sửa SL/TP #{pos.ticket} thất bại -> tạm nghỉ 15 giây rồi mới thử lại.")
+                    self.log(f"⚠️ [MODIFY_SLTP] Sửa SL/TP #{pos.ticket} thất bại -> tạm nghỉ {float(fail_backoff):g} giây rồi mới thử lại.")
             return ok
+
+    def _modify_sltp_fast(self, pos, new_sl: float, new_tp: float) -> bool:
+        """Sửa SL lệnh Siêu Scalp (16/12/2026, người dùng duyệt): sàn từ chối thì chỉ nghỉ 0.5 giây (không 15 giây) rồi thử lại
+        theo giá mới, để SL bám giá liên tục và lệnh vừa khớp không chạy lâu mà không có SL."""
+        return self._modify_position_sltp(pos, new_sl, new_tp, fail_backoff=0.5)
 
     def _close_single_pos(self, pos, reason: str = None) -> tuple:
         """Đóng 1 lệnh. reason: mã lý do ngắn (TIME, BE, GOV, REV...) ghi vào comment MT5 dạng KR_<mã> để tra lại."""

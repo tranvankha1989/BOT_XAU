@@ -14,7 +14,7 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 import mt5_scalping_bot as b  # noqa: E402
 from trading_modules.paper_broker import PaperBroker, is_paper_ticket  # noqa: E402
-from test_manual_be import _app, _pos  # noqa: E402
+from test_manual_be import _app, _pos, _vars as test_manual_be_vars  # noqa: E402
 from test_paper_broker import real_mt5  # noqa: E402
 
 VM = 920261208  # magic ảo của SS_MAGIC 20261208
@@ -340,9 +340,14 @@ class TestSieuScalp2Dau(unittest.TestCase):
         self.assertEqual((mod_req2["action"], mod_req2["order"], mod_req2["price"], mod_req2["tp"]), (7, 502, 4193.3, 4178.3))
 
     def test_gan_sl_sat_va_truot_sl_bam_gia_lien_tuc_tu_entry(self):
+        # Từ 16/12/2026 SL Siêu Scalp tính theo tick mới nhất (BUY theo Bid): tick giả lấy Bid = price_current của lệnh
+        p_ref = {}
         fake = self._fake_scalp_mt5()
+        fake.symbol_info_tick = lambda s: types.SimpleNamespace(bid=p_ref["p"].price_current,
+                                                                 ask=p_ref["p"].price_current + 0.2, time=1_700_000_020)
         # 1. Vừa khớp BUY ở 4207.28, Bid hiện tại 4207.10 (move = -0.18 <= 0), sl = 0 -> gắn ngay SL ban đầu = 4207.28 - 0.55 = 4206.73
         p1 = _pos(701, magic=VM, price_open=4207.28, price_current=4207.10, sl=0.0, tp=4222.28)
+        p_ref["p"] = p1
         app = _app([p1])
         with mock.patch.object(b, "mt5", fake):
             app._manual_be_step("XAUUSDm", 1e9, 0.2, act=True, trig_price=True, magics=app._ss_magic_set(),
@@ -379,6 +384,66 @@ class TestSieuScalp2Dau(unittest.TestCase):
                                 st_key="XAUUSDm|ss", kind="ss", sl_price=0.55, trail_price=0.35)
         c4 = app._dispatch_pos_action_async.call_args
         self.assertEqual((c4.args[0], c4.args[3]), (("MANUAL_TRAIL", 701), 4208.71))
+
+    def test_truot_sl_theo_tick_moi_nhat_khong_theo_anh_chup_cu(self):
+        # 16/12/2026: ảnh chụp lệnh còn giá cũ 4209.06 nhưng tick mới nhất Bid = 4207.48 -> SL = 4207.48 - 0.35 = 4207.13
+        # (theo giá cũ sẽ ra 4208.71, cao hơn Bid -> sàn từ chối 'bad stops'); gửi bằng _modify_sltp_fast
+        p1 = _pos(702, magic=VM, price_open=4207.28, price_current=4209.06, sl=4206.73, tp=4222.28)
+        app = _app([p1])
+        with mock.patch.object(b, "mt5", self._fake_scalp_mt5(bid=4207.48, ask=4207.68)):
+            app._manual_be_step("XAUUSDm", 1e9, 0.2, act=True, trig_price=True, magics=app._ss_magic_set(),
+                                st_key="XAUUSDm|ss", kind="ss", sl_price=0.55, trail_price=0.35)
+        c = app._dispatch_pos_action_async.call_args
+        self.assertEqual((c.args[0], c.args[3]), (("MANUAL_TRAIL", 702), 4207.13))
+        self.assertEqual(c.args[1], app._modify_sltp_fast)
+
+    def test_sua_sl_scalp_bi_tu_choi_chi_nghi_nua_giay(self):
+        pos_a = _pos(703, magic=VM, price_open=4207.28, sl=0.0, tp=0.0)
+        pos_b = _pos(704, magic=VM, price_open=4207.28, sl=0.0, tp=0.0)
+        app = _app([])
+        del app._modify_position_sltp  # dùng hàm thật
+        app._modify_fail_until, app._modify_fail_log_ts = {}, {}
+        app._positions_get_checked = mock.Mock(side_effect=lambda ticket=None, symbol=None: [pos_a if ticket == 703 else pos_b])
+        app._send_mt5_order_with_retry = mock.Mock(return_value=(False, None, "bad stops"))
+        with mock.patch.object(b, "mt5", self._fake_scalp_mt5()), mock.patch.object(b.time, "monotonic", return_value=1000.0):
+            self.assertFalse(app._modify_sltp_fast(pos_a, 4206.73, 0.0))
+            self.assertFalse(app._modify_position_sltp(pos_b, 4206.73, 0.0))
+        self.assertAlmostEqual(app._modify_fail_until[703], 1000.5)  # Siêu Scalp: thử lại sau 0.5 giây
+        self.assertAlmostEqual(app._modify_fail_until[704], 1015.0)  # lệnh khác giữ 15 giây như cũ
+
+    def test_luong_nhanh_quan_ly_lenh_sieu_scalp(self):
+        app = _app([])
+        pcfg = dict(b.DEFAULT_PROFILE_SETTINGS["XAUUSD"], symbol="XAUUSDm", trade_method=b.TRADE_METHODS[1])
+        app._get_profile_cfg = mock.Mock(side_effect=lambda pk=None: pcfg if pk == "XAUUSD" else {"symbol": ""})
+        app._ss_mgr_run = mock.Mock(return_value=[{"ticket": 9, "status": "x"}])
+        self.assertEqual(app._ss_fast_pass(), (True, True))
+        self.assertEqual(app._ss_mgr_run.call_args.args[:2], ("XAUUSDm", "XAUUSDm|ss"))
+        self.assertEqual(app._ss_fast_rows["XAUUSD"][1], [{"ticket": 9, "status": "x"}])
+        lk = app._mbs_lock()
+        self.assertTrue(lk.acquire(blocking=False))  # đã nhả khóa
+        lk.release()
+        # Không ở chế độ Buy Sell 2 đầu và không còn lệnh: không quản lý, xóa bảng cũ
+        pcfg["trade_method"] = b.TRADE_METHODS[0]
+        app._ss_mgr_run.reset_mock()
+        self.assertEqual(app._ss_fast_pass(), (False, False))
+        app._ss_mgr_run.assert_not_called()
+        self.assertNotIn("XAUUSD", app._ss_fast_rows)
+
+    def test_vong_giao_dien_dung_bang_cua_luong_nhanh(self):
+        import time as _t
+        app = _app([])
+        app.manual_mgr_vars = test_manual_be_vars(False, False)
+        app._manual_tab_visible = mock.Mock(return_value=True)
+        app._manual_tab_render = mock.Mock()
+        app.profile_settings["XAUUSD"]["trade_method"] = b.TRADE_METHODS[1]
+        app._ss_mgr_run = mock.Mock(return_value=[])
+        app._ss_fast_rows = {"XAUUSD": (_t.monotonic(), [{"ticket": 9, "symbol": "XAUUSDm", "status": "x"}])}
+        with mock.patch.object(b, "mt5", self._fake_scalp_mt5()):
+            app._manual_mgr_tick()
+            app._manual_mgr_tick()
+        app._ss_mgr_run.assert_not_called()  # luồng nhanh vừa quản lý -> giao diện không quản lý chồng
+        rows = app._manual_tab_render.call_args.args[0]
+        self.assertEqual([r["status"] for r in rows if r["ticket"] == 9], ["Bot 2 đầu: x"])
 
     def test_nghi_cooldown_va_tranh_giay_giao_nen_sau_khi_dong(self):
         app = _app([_pos(701, magic=VM)])
