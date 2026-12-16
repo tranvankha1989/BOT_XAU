@@ -256,7 +256,7 @@ class TestSsModeConfig(unittest.TestCase):
         keys = b.KronosDesktopApp.SETTINGS_SECTION_MAP[8][1]
         for k in keys:
             self.assertIn(k, b.PARAM_HELP_GUIDE)
-            if k not in ("ssb_mode", "ssb_trail_be_spread", "ssb_pend_candle", "ssb_reverse"):  # ô tích không có luật ô số
+            if k not in ("ssb_mode", "ssb_trail_be_spread", "ssb_pend_candle", "ssb_reverse", "ssb_bar_reset"):  # ô tích không có luật ô số
                 self.assertIn(k, param_rules.NUMERIC_RULES)
 
 
@@ -559,6 +559,52 @@ class TestSieuScalp2Dau(unittest.TestCase):
         with mock.patch.object(b, "mt5", self._fake_scalp_mt5(tick_time=1_700_000_042)):
             app._ss_auto_step("XAUUSD", "XAUUSDm", "M5")
         app._ss_place.assert_called_once()
+
+    def _bar_reset_app(self, on: bool):
+        app = _app([])
+        app.profile_ctx = {"XAUUSD": {}}
+        pcfg = dict(b.DEFAULT_PROFILE_SETTINGS["XAUUSD"], symbol="XAUUSDm", ssb_cooldown_sec="0", ssb_bar_reset=on)
+        app._get_profile_cfg = mock.Mock(return_value=pcfg)
+        st = {"w": True}
+        app._ss_auto_waiting = mock.Mock(side_effect=lambda pk, sym: st["w"])
+        app._ss_cancel = mock.Mock(side_effect=lambda *a, **k: st.update(w=False) or "đã hủy")
+        app._ss_place = mock.Mock(return_value="đã đặt")
+        app._ss_tick_sync = mock.Mock()
+        return app
+
+    def _step_bar(self, app, bar_t):
+        fm = self._fake_scalp_mt5(tick_time=1_700_000_030)
+        fm.TIMEFRAME_M1 = 1
+        fm.copy_rates_from_pos = lambda sym, tf, pos, n: [{"time": bar_t, "open": 1.0, "close": 1.0}]
+        with mock.patch.object(b, "mt5", fm):
+            app._ss_auto_step("XAUUSD", "XAUUSDm", "M5")
+
+    def test_dat_lai_cap_cho_moi_nen_m1(self):
+        app = self._bar_reset_app(True)
+        # Vòng 1-2: cùng nến M1 -> chỉ kéo lệnh chờ, không hủy
+        self._step_bar(app, 1_700_000_000)
+        self._step_bar(app, 1_700_000_000)
+        app._ss_cancel.assert_not_called()
+        self.assertEqual(app._ss_tick_sync.call_count, 2)
+        # Vòng 3: nến M1 mới đóng, cặp chưa khớp -> hủy cặp (chỉ cặp auto) rồi đặt cặp mới ngay
+        self._step_bar(app, 1_700_000_060)
+        app._ss_cancel.assert_called_once()
+        self.assertTrue(app._ss_cancel.call_args.kwargs["auto_only"])
+        app._ss_place.assert_called_once()
+
+    def test_khong_tich_thi_cap_cho_dung_qua_nen(self):
+        app = self._bar_reset_app(False)
+        self._step_bar(app, 1_700_000_000)
+        self._step_bar(app, 1_700_000_060)
+        self._step_bar(app, 1_700_000_120)
+        app._ss_cancel.assert_not_called()
+        app._ss_place.assert_not_called()
+
+    def test_dat_lai_moi_nen_dang_ky_du_cho(self):
+        self.assertFalse(b.DEFAULT_PROFILE_SETTINGS["XAUUSD"]["ssb_bar_reset"])
+        self.assertFalse(b.DEFAULT_PROFILE_SETTINGS["BTCUSD"]["ssb_bar_reset"])
+        self.assertIn("ssb_bar_reset", b.PARAM_HELP_GUIDE)
+        self.assertIn("ssb_bar_reset", b.KronosDesktopApp.SETTINGS_SECTION_MAP[8][1])
 
 
 if __name__ == "__main__":
