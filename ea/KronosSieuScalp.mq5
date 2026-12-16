@@ -9,10 +9,13 @@
 //| - 1 ben khop -> huy ngay ben kia. SL sat, truot SL bam gia        |
 //|   tung tick. Dong lenh xong nghi vai giay roi dat cap moi.        |
 //| Chi dung lenh co dung Magic Number + dung ma cua bieu do.         |
+//| InpReverse = true (16/12/2026): danh DAO CHIEU, SELL LIMIT tren   |
+//|   (Bid + khoang cach) + BUY LIMIT duoi (Ask - khoang cach);       |
+//|   SL lenh = InpTP, TP lenh = InpSL (2 o doi vai).                 |
 //+------------------------------------------------------------------+
 #property copyright "Kronos"
-#property version   "1.00"
-#property description "Sieu Scalp 2 dau: BUY STOP + SELL STOP bam gia, SL sat, truot SL tung tick."
+#property version   "1.10"
+#property description "Sieu Scalp 2 dau: BUY STOP + SELL STOP (hoac dao chieu SELL LIMIT + BUY LIMIT) bam gia, truot SL tung tick."
 
 #include <Trade\Trade.mqh>
 
@@ -20,11 +23,12 @@ input long   InpMagic         = 20261216; // Magic Number (khac 0 va khac Magic 
 input double InpLot           = 0.01;     // Lot moi lenh
 input double InpDist          = 1.5;      // Khoang cach lenh cho tu gia (gia)
 input double InpPendStep      = 0.0;      // Buoc keo lenh cho (gia, 0 = keo theo tung tick)
-input double InpSL            = 0.55;     // SL ban dau tinh tu gia khop (gia)
+input double InpSL            = 0.55;     // SL ban dau tinh tu gia khop (gia); dao chieu = TP (0 = khong TP)
 input double InpTrail         = 0.35;     // Truot SL bam gia (gia, 0 = tat)
+input bool   InpReverse       = false;    // Danh dao chieu: SELL LIMIT tren + BUY LIMIT duoi (SL = InpTP, TP = InpSL)
 input bool   InpTrailBESpread = false;    // Chi truot SL khi SL moi da qua Entry + spread
-input bool   InpPendByCandle  = false;    // Keo lenh cho theo mau nen M1 (do keo BUY, xanh keo SELL)
-input double InpTP            = 15.0;     // TP an toan dat san (gia, 0 = khong dat)
+input bool   InpPendByCandle  = false;    // Keo lenh cho theo mau nen M1 (do keo lenh tren xuong, xanh keo lenh duoi len)
+input double InpTP            = 15.0;     // TP an toan dat san (gia, 0 = khong dat); dao chieu = SL (phai > 0)
 input int    InpCooldownSec   = 3;        // Nghi sau khi dong lenh (giay)
 input double InpMaxSpread     = 0.5;      // Spread toi da de dat cap moi (gia, 0 = khong loc)
 input bool   InpAvoidRollover = true;     // Khong dat cap moi trong 2 giay quanh luc doi nen M1
@@ -74,6 +78,16 @@ double NormLot(double lot)
    return MathMax(mn, MathMin(mx, NormalizeDouble(lot, 2)));
   }
 
+double SlDist()
+  {
+   return InpReverse ? InpTP : InpSL;
+  }
+
+double TpDist()
+  {
+   return InpReverse ? InpSL : InpTP;
+  }
+
 bool IsMine()
   {
    return (PositionGetString(POSITION_SYMBOL) == _Symbol && PositionGetInteger(POSITION_MAGIC) == InpMagic);
@@ -93,12 +107,12 @@ int GetPend(ulong &buyT, double &buyPx, ulong &sellT, double &sellPx)
          continue;
       n++;
       ENUM_ORDER_TYPE ty = (ENUM_ORDER_TYPE)OrderGetInteger(ORDER_TYPE);
-      if(ty == ORDER_TYPE_BUY_STOP)
+      if(ty == (InpReverse ? ORDER_TYPE_BUY_LIMIT : ORDER_TYPE_BUY_STOP))
         {
          buyT = t;
          buyPx = OrderGetDouble(ORDER_PRICE_OPEN);
         }
-      else if(ty == ORDER_TYPE_SELL_STOP)
+      else if(ty == (InpReverse ? ORDER_TYPE_SELL_LIMIT : ORDER_TYPE_SELL_STOP))
         {
          sellT = t;
          sellPx = OrderGetDouble(ORDER_PRICE_OPEN);
@@ -137,9 +151,10 @@ void ManagePos(ulong t)
    double newSL = sl;
 
    // Chua co SL (lenh cho dat khong kip SL, hoac nguoi dung xoa): gan SL ban dau; gia da vuot qua -> cat lo ngay
-   if(sl <= 0.0 && InpSL > 0.0)
+   double slD = SlDist();
+   if(sl <= 0.0 && slD > 0.0)
      {
-      double init = Norm(isBuy ? open - InpSL : open + InpSL);
+      double init = Norm(isBuy ? open - slD : open + slD);
       if(isBuy ? (px <= init) : (px >= init))
         {
          if(trade.PositionClose(t, InpDeviation))
@@ -205,12 +220,36 @@ void TrailPend(ulong bT, double bPx, ulong sT, double sPx)
          return;
       g_last_bar = bt;
       double o = iOpen(_Symbol, PERIOD_M1, 1), c = iClose(_Symbol, PERIOD_M1, 1);
+      // nen xanh -> chi keo lenh duoi len; nen do -> chi keo lenh tren xuong
+      // (thuan: tren = BUY STOP, duoi = SELL STOP; dao chieu: tren = SELL LIMIT, duoi = BUY LIMIT)
       if(c > o)
-         allowBuy = false;       // nen xanh -> chi keo SELL STOP
+        {
+         if(InpReverse) allowSell = false; else allowBuy = false;
+        }
       else if(c < o)
-         allowSell = false;      // nen do -> chi keo BUY STOP
+        {
+         if(InpReverse) allowBuy = false; else allowSell = false;
+        }
       else
          return;
+     }
+   double slD = SlDist(), tpD = TpDist();
+   if(InpReverse)
+     {
+      if(allowBuy && bT > 0)
+        {
+         double tgt = Norm(ask - InpDist);   // BUY LIMIT duoi: chi keo LEN
+         if(tgt - bPx >= step && tgt < ask - gap)
+            trade.OrderModify(bT, tgt, (slD > 0.0) ? Norm(tgt - slD) : 0.0, (tpD > 0.0) ? Norm(tgt + tpD) : 0.0, ORDER_TIME_GTC, 0);
+        }
+      if(allowSell && sT > 0)
+        {
+         double tgt = Norm(bid + InpDist);   // SELL LIMIT tren: chi keo XUONG
+         if(sPx - tgt >= step && tgt > bid + gap)
+            trade.OrderModify(sT, tgt, (slD > 0.0) ? Norm(tgt + slD) : 0.0, (tpD > 0.0) ? Norm(tgt - tpD) : 0.0, ORDER_TIME_GTC, 0);
+        }
+      g_status = StringFormat("Dang cho: SELL LIMIT %s | BUY LIMIT %s", DoubleToString(sPx, _Digits), DoubleToString(bPx, _Digits));
+      return;
      }
    if(allowBuy && bT > 0)
      {
@@ -255,20 +294,32 @@ void PlacePair()
          return;
      }
    double gap = StopGap();
-   double bp = Norm(ask + InpDist), sp = Norm(bid - InpDist);
-   if(bp <= ask + gap || sp >= bid - gap)
+   double bp = InpReverse ? Norm(ask - InpDist) : Norm(ask + InpDist);
+   double sp = InpReverse ? Norm(bid + InpDist) : Norm(bid - InpDist);
+   bool tooClose = InpReverse ? (bp >= ask - gap || sp <= bid + gap) : (bp <= ask + gap || sp >= bid - gap);
+   if(tooClose)
      {
       g_status = "Khoang cach nho hon muc toi thieu cua san";
       g_place_retry_ms = now + 5000;
       return;
      }
    double lot = NormLot(InpLot);
-   double btp = (InpTP > 0.0) ? Norm(bp + InpTP) : 0.0;
-   double stp = (InpTP > 0.0) ? Norm(sp - InpTP) : 0.0;
-   double bsl = (InpSL > 0.0) ? Norm(bp - InpSL) : 0.0;
-   double ssl = (InpSL > 0.0) ? Norm(sp + InpSL) : 0.0;
-   bool okB = trade.BuyStop(lot, bp, _Symbol, bsl, btp, ORDER_TIME_GTC, 0, "KR_EA_SS");
-   bool okS = trade.SellStop(lot, sp, _Symbol, ssl, stp, ORDER_TIME_GTC, 0, "KR_EA_SS");
+   double slD = SlDist(), tpD = TpDist();
+   double btp = (tpD > 0.0) ? Norm(bp + tpD) : 0.0;
+   double stp = (tpD > 0.0) ? Norm(sp - tpD) : 0.0;
+   double bsl = (slD > 0.0) ? Norm(bp - slD) : 0.0;
+   double ssl = (slD > 0.0) ? Norm(sp + slD) : 0.0;
+   bool okB, okS;
+   if(InpReverse)
+     {
+      okB = trade.BuyLimit(lot, bp, _Symbol, bsl, btp, ORDER_TIME_GTC, 0, "KR_EA_SS");
+      okS = okB && trade.SellLimit(lot, sp, _Symbol, ssl, stp, ORDER_TIME_GTC, 0, "KR_EA_SS");
+     }
+   else
+     {
+      okB = trade.BuyStop(lot, bp, _Symbol, bsl, btp, ORDER_TIME_GTC, 0, "KR_EA_SS");
+      okS = trade.SellStop(lot, sp, _Symbol, ssl, stp, ORDER_TIME_GTC, 0, "KR_EA_SS");
+     }
    if(!(okB && okS))
      {
       DeleteAllPend();                 // chi 1 ben dat duoc -> huy, thu lai sau 1.5 giay
@@ -335,14 +386,20 @@ int OnInit()
       Print("Khoang cach va Lot phai > 0.");
       return INIT_PARAMETERS_INCORRECT;
      }
+   if(InpReverse && InpTP <= 0.0)
+     {
+      Print("Danh dao chieu: InpTP la SL cua lenh, phai > 0.");
+      return INIT_PARAMETERS_INCORRECT;
+     }
    trade.SetExpertMagicNumber((ulong)InpMagic);
    trade.SetDeviationInPoints(InpDeviation);
    trade.SetTypeFillingBySymbol(_Symbol);
    trade.SetAsyncMode(false);
    trade.LogLevel(LOG_LEVEL_ERRORS);
    EventSetMillisecondTimer(250);      // khong co tick van kiem tra (het thoi gian nghi, dat cap moi)
-   Print("KronosSieuScalp chay tren ", _Symbol, " | Magic ", InpMagic, " | cach ", InpDist,
-         " | SL ", InpSL, " | truot ", InpTrail, " | TP ", InpTP);
+   Print("KronosSieuScalp chay tren ", _Symbol, " | Magic ", InpMagic, " | ",
+         InpReverse ? "DAO CHIEU (SELL LIMIT tren, BUY LIMIT duoi)" : "THUAN (BUY STOP tren, SELL STOP duoi)",
+         " | cach ", InpDist, " | SL ", SlDist(), " | truot ", InpTrail, " | TP ", TpDist());
    return INIT_SUCCEEDED;
   }
 
