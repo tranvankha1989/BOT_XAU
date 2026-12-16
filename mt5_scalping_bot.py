@@ -287,6 +287,11 @@ PARAM_HELP_GUIDE = {
         "what_is_it": "Chỉ dùng cho chế độ 'Bám giá liên tục (Siêu Scalp)'. BẬT: lệnh chờ KHÔNG kéo liên tục theo từng nhịp giá; mỗi khi 1 nến M1 đóng: nến ĐỎ -> kéo BUY STOP xuống sát giá (Ask + khoảng cách), nến XANH -> kéo SELL STOP lên sát giá (Bid - khoảng cách), nến không đổi giá thì để yên. Vẫn chỉ kéo 1 chiều và theo Bước kéo lệnh chờ. TẮT: kéo liên tục như cũ.",
         "how_to_set": "- TẮT (Mặc định).\n- BẬT: vào ít lệnh hơn. Chạy thử trên 4 ngày tick (16/12/2026): lãi/lỗ trung bình mỗi lệnh không tốt hơn, lệnh lỗ nặng nhất lớn hơn (lệnh chờ đứng xa lâu rồi khớp lúc giá giật)."
     },
+    "ssb_bar_reset": {
+        "title": "Mục 8: Đặt lại cặp lệnh chờ mỗi nến M1",
+        "what_is_it": "Chỉ dùng cho chế độ 'Bám giá liên tục (Siêu Scalp)'. BẬT: mỗi khi 1 nến M1 đóng mà cặp lệnh chờ vẫn chưa khớp, bot hủy cả cặp rồi đặt cặp mới quanh giá hiện tại (theo Khoảng cách Entry và các ô SL/TP). Giữa 2 lần đóng nến, lệnh chờ vẫn được kéo như cũ. Đang có lệnh 2 đầu chạy thì không làm gì; đóng lệnh xong đặt cặp mới như thường. TẮT: cặp lệnh chờ đứng tới khi khớp (cách cũ).",
+        "how_to_set": "- TẮT (Mặc định).\n- BẬT: cặp chờ luôn được đặt lại sát giá mỗi phút. Mỗi lần đặt lại tốn 4 yêu cầu gửi sàn (hủy 2, đặt 2); cặp mới đặt sau giây giao nến (cùng chốt tránh giây giao nến của ô Nghỉ sau khi đóng lệnh)."
+    },
     "ssb_reverse": {
         "title": "Mục 8: Đánh đảo chiều (SELL LIMIT trên, BUY LIMIT dưới)",
         "what_is_it": "Chỉ dùng cho chế độ 'Bám giá liên tục (Siêu Scalp)'. BẬT: thay BUY STOP trên + SELL STOP dưới bằng SELL LIMIT = Bid + Khoảng cách Entry (phía trên) và BUY LIMIT = Ask - Khoảng cách Entry (phía dưới): giá vọt lên chạm thì bán, giá rơi xuống chạm thì mua. Hai ô đổi vai: ô 'SL ban đầu khi khớp' thành TP, ô 'TP an toàn đặt sẵn' thành SL (nhãn trên menu đổi theo); SL và TP gắn sẵn trên lệnh chờ. Kéo lệnh chờ vẫn 1 chiều (lệnh trên chỉ kéo xuống, lệnh dưới chỉ kéo lên), 1 bên khớp hủy bên kia, trượt SL như cũ. TẮT: cách cũ.",
@@ -855,6 +860,7 @@ DEFAULT_PROFILE_SETTINGS = {
         "ssb_trail_be_spread": False,
         "ssb_pend_candle": False,
         "ssb_reverse": False,
+        "ssb_bar_reset": False,
         "scenarios": "8",
         "consensus": "75",
         "max_dispersion": "2.5",
@@ -951,6 +957,7 @@ DEFAULT_PROFILE_SETTINGS = {
         "ssb_trail_be_spread": False,
         "ssb_pend_candle": False,
         "ssb_reverse": False,
+        "ssb_bar_reset": False,
         "scenarios": "8",
         "consensus": "75",
         "max_dispersion": "2.5",
@@ -7110,6 +7117,7 @@ class KronosDesktopApp:
             "ssb_trail_be_spread": self.ssb_trail_be_spread_var,
             "ssb_pend_candle": self.ssb_pend_candle_var,
             "ssb_reverse": self.ssb_reverse_var,
+            "ssb_bar_reset": self.ssb_bar_reset_var,
             "scenarios": self.scenarios_var,
             "consensus": self.consensus_var,
             "max_dispersion": self.max_dispersion_var,
@@ -7765,7 +7773,7 @@ class KronosDesktopApp:
         3: ("Mục 3: Quản lý lệnh & Chốt lời", ["auto_be", "be_trigger_r", "auto_trail", "trail_dist_r", "auto_rev_close", "rev_consensus", "rev_be_consensus", "rev_min_move", "be_plus_price", "rev_loss_mode", "basket_tp_usd", "basket_cooldown_mins", "max_hold_mins", "max_hold_action", "daily_tp_usd", "daily_sl_usd", "max_consec_loss", "cooldown_mins", "fast_sl_cooldown_candles", "fast_sl_same_dir", "sl_dir_pause_mins", "recovery_close", "stack_half_be", "recovery_mode", "ai_selfcheck_n", "ai_selfcheck_candles", "ai_selfcheck_min_pct"]),
         4: ("Mục 4: Phân tích AI & Mô hình", ["engine", "model", "hf_space", "hf_token", "lookback", "pred_len", "ai_temperature", "debug_trace"]),
         5: ("Mục 5: Thông báo & Điều khiển Telegram", ["telegram_enabled", "telegram_bot_token", "telegram_chat_id", "telegram_admin_ids", "telegram_notify_open", "telegram_notify_close"]),
-        8: ("Mục 8: Buy Sell 2 đầu", ["ssb_mode", "ssb_dist", "ssb_pend_step", "ssb_lot", "ssb_sl_price", "ssb_trail_price", "ssb_tp_price", "ssb_cooldown_sec", "ssb_sl_usd", "ssb_tp_usd", "ssb_be_price", "ssb_be_plus", "ssb_trail_usd", "ssb_trail_be_spread", "ssb_pend_candle", "ssb_reverse"]),
+        8: ("Mục 8: Buy Sell 2 đầu", ["ssb_mode", "ssb_dist", "ssb_pend_step", "ssb_lot", "ssb_sl_price", "ssb_trail_price", "ssb_tp_price", "ssb_cooldown_sec", "ssb_sl_usd", "ssb_tp_usd", "ssb_be_price", "ssb_be_plus", "ssb_trail_usd", "ssb_trail_be_spread", "ssb_pend_candle", "ssb_reverse", "ssb_bar_reset"]),
     }
 
     def _get_effective_defaults(self, pk: str) -> dict:
@@ -14247,6 +14255,26 @@ class KronosDesktopApp:
                 return
             if ctx.pop("_ss_had_open", False):
                 ctx["_ss_last_close_ts"] = now_m
+            # Ô "Đặt lại cặp lệnh chờ mỗi khi đóng nến M1" (16/12/2026, người dùng yêu cầu): nhớ nến M1 đã đóng lúc thấy cặp chờ;
+            # có nến M1 mới đóng mà cặp vẫn chưa khớp -> hủy cặp, vòng sau đặt cặp mới quanh giá hiện tại
+            if cfg.get("bar_reset") and self._ss_auto_waiting(pk, symbol):
+                with self._mt5_lock:
+                    m1 = mt5.copy_rates_from_pos(symbol, mt5.TIMEFRAME_M1, 1, 1)
+                if m1 is not None and len(m1) > 0:
+                    bt = int(m1[0]["time"])
+                    prev_bt = ctx.get("_ss_bar_t")
+                    ctx["_ss_bar_t"] = bt
+                    if prev_bt is not None and prev_bt != bt:
+                        ctx["_ss_force_rearm"] = True
+                        try:
+                            if now_m - ctx.get("_ss_bar_log_ts", -1e9) >= 600.0:
+                                ctx["_ss_bar_log_ts"] = now_m
+                                self.log(f"[Bot 2 đầu] {symbol}: nến M1 đóng, cặp chờ chưa khớp -> hủy và đặt lại cặp mới "
+                                         "(ô Đặt lại cặp lệnh chờ mỗi khi đóng nến M1; nhật ký này 10 phút ghi 1 lần).")
+                        except Exception:
+                            pass
+            else:
+                ctx.pop("_ss_bar_t", None)
             if ctx.get("_ss_force_rearm"):
                 if self._ss_auto_waiting(pk, symbol):
                     self._ss_cancel(pk, cfg, auto_only=True)
@@ -15797,6 +15825,10 @@ class KronosDesktopApp:
         self.ssb_pend_candle_var = tk.BooleanVar(value=False)
         self._add_checkbutton(scalp_frame, "   Kéo lệnh chờ theo màu nến M1 (đỏ kéo lệnh trên xuống, xanh kéo lệnh dưới lên)", self.ssb_pend_candle_var,
                               help_key="ssb_pend_candle")
+        # 16/12/2026 (người dùng yêu cầu, mặc định TẮT): mỗi nến M1 đóng mà cặp chờ chưa khớp -> hủy và đặt lại cặp mới
+        self.ssb_bar_reset_var = tk.BooleanVar(value=False)
+        self._add_checkbutton(scalp_frame, "   Đặt lại cặp lệnh chờ mỗi khi đóng nến M1", self.ssb_bar_reset_var,
+                              help_key="ssb_bar_reset")
         try:
             self._bind_param_children(self.ssb_trail_price_var, [self.ssb_trail_be_spread_var], numeric=True)
             self._bind_param_children(self.ssb_pend_step_var, [self.ssb_pend_candle_var], numeric=True)
@@ -15958,7 +15990,8 @@ class KronosDesktopApp:
                 "sl_usd": _f("ssb_sl_usd"), "tp_usd": _f("ssb_tp_usd"),
                 "be_price": _f("ssb_be_price"), "be_plus": _f("ssb_be_plus"), "trail_usd": _f("ssb_trail_usd"),
                 "trail_be_spread": self._cfg_flag(cfg, "ssb_trail_be_spread"),
-                "pend_candle": self._cfg_flag(cfg, "ssb_pend_candle")}
+                "pend_candle": self._cfg_flag(cfg, "ssb_pend_candle"),
+                "bar_reset": self._cfg_flag(cfg, "ssb_bar_reset")}
 
     def _build_menu_manual_sigcopy(self, menu_body):
         """Menu trái Mục 6 (Lệnh tay) và Mục 7 (Copy kèo): ô cài đặt chuyển từ 2 tab dưới lên menu (người dùng yêu cầu

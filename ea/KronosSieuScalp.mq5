@@ -15,7 +15,7 @@
 //|   lenh am tu InpTrail -> truot TP cach InpTrail de giam lo.       |
 //+------------------------------------------------------------------+
 #property copyright "Kronos"
-#property version   "1.12"
+#property version   "1.13"
 #property description "Sieu Scalp 2 dau: BUY STOP + SELL STOP (hoac dao chieu SELL LIMIT + BUY LIMIT) bam gia, truot SL tung tick."
 
 #include <Trade\Trade.mqh>
@@ -28,6 +28,7 @@ input double InpSL            = 0.55;     // SL ban dau tinh tu gia khop (gia); 
 input double InpTrail         = 0.35;     // Truot SL bam gia (gia, 0 = tat); dao chieu = truot TP khi lenh am tu muc nay
 input bool   InpReverse       = false;    // Danh dao chieu: SELL LIMIT tren + BUY LIMIT duoi (SL = InpTP, TP = InpSL)
 input bool   InpTrailBESpread = false;    // Chi truot SL khi SL moi da qua Entry + spread
+input bool   InpBarReset      = false;    // Moi nen M1 dong ma cap cho chua khop: huy ca cap va dat lai quanh gia hien tai
 input bool   InpPendByCandle  = false;    // Keo lenh cho theo mau nen M1 (do keo lenh tren xuong, xanh keo lenh duoi len)
 input double InpTP            = 15.0;     // TP an toan dat san (gia, 0 = khong dat); dao chieu = SL (phai > 0)
 input int    InpCooldownSec   = 3;        // Nghi sau khi dong lenh (giay)
@@ -44,7 +45,8 @@ datetime g_last_bar      = 0;
 string   g_status        = "";
 ulong    g_halt_ms       = 0;        // san tat giao dich tu dong -> ngung gui lenh toi moc nay
 ulong    g_del_block_ms  = 0;        // huy lenh cho bi tu choi -> cho moc nay moi huy lai
-ulong    g_pmod_block_ms = 0;        // keo lenh cho bi tu choi -> cho moc nay moi keo lai
+ulong    g_pmod_block_ms = 0;
+datetime g_pair_bar      = 0;        // nen M1 da dong luc thay cap cho (cho InpBarReset)        // keo lenh cho bi tu choi -> cho moc nay moi keo lai
 
 // Sau moi lan gui lenh bi tu choi: san tat giao dich tu dong / qua nhieu yeu cau -> nghi 60 giay
 void NoteFail()
@@ -435,6 +437,22 @@ void Run()
    ulong bT, sT;
    double bPx, sPx;
    int n = GetPend(bT, bPx, sT, sPx);
+   if(InpBarReset && n > 0)
+     {
+      datetime bar = iTime(_Symbol, PERIOD_M1, 1);
+      if(g_pair_bar == 0)
+         g_pair_bar = bar;
+      else if(bar != 0 && bar != g_pair_bar)
+        {
+         DeleteAllPend();              // nen M1 moi dong, cap chua khop -> huy, vong sau dat cap moi
+         if(GetPend(bT, bPx, sT, sPx) == 0)
+            g_pair_bar = 0;
+         Comment("KronosSieuScalp | Nen M1 dong: dat lai cap cho");
+         return;
+        }
+     }
+   else
+      g_pair_bar = 0;
    if(n == 2 && bT > 0 && sT > 0)
       TrailPend(bT, bPx, sT, sPx);
    else if(n > 0)
