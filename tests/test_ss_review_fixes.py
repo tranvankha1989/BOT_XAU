@@ -122,6 +122,20 @@ class TestSlGanSanVaNhipSua(unittest.TestCase):
         reqs = [c.args[0] for c in app._sigcopy_send_pending.call_args_list]
         self.assertEqual([r["sl"] for r in reqs], [4194.88, 4193.64])
 
+    def test_sl_nho_hon_spread_thi_khong_gan_san_tren_lenh_cho(self):
+        # Máy 2 (16/12): SL 0.055 giá < spread 0.24 -> sàn hủy lệnh chờ khi chạm; bot đặt lệnh chờ không SL như v1.4.14
+        app = _app([])
+        app._sigcopy_send_pending = mock.Mock(side_effect=[(True, SimpleNamespace(order=501), ""),
+                                                           (True, SimpleNamespace(order=502), "")])
+        cfg = {"on": True, "symbol": "XAUUSDm", "mode": b.KronosDesktopApp.SS_MODE_SCALP, "dist": 1.5, "lot": 0.01,
+               "sl_price": 0.055, "tp_price": 15.0}
+        with mock.patch.object(b, "mt5", _fake(None, bid=4194.14, ask=4194.38)):
+            msg = app._ss_place("XAUUSD", cfg, magic=VM, auto=True)
+        self.assertIn("gắn sau khi khớp", msg)
+        reqs = [c.args[0] for c in app._sigcopy_send_pending.call_args_list]
+        self.assertEqual([r["sl"] for r in reqs], [0.0, 0.0])
+        self.assertTrue(any("nhỏ hơn spread" in c.args[0] for c in app.log.call_args_list))
+
     def test_keo_lenh_cho_thi_sl_di_theo(self):
         app = _app([])
         pcfg = dict(b.DEFAULT_PROFILE_SETTINGS["XAUUSD"], symbol="XAUUSDm")

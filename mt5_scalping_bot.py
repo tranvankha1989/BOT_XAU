@@ -14437,11 +14437,23 @@ class KronosDesktopApp:
             else:
                 buy_px = round(float(tick.ask) + dist, digits)
                 sell_px = round(float(tick.bid) - dist, digits)
+            sl_on_pend = True
             if is_scalp:
                 buy_tp = round(buy_px + tp_p, digits) if tp_p > 0 else 0.0
                 sell_tp = round(sell_px - tp_p, digits) if (tp_p > 0 and sell_px - tp_p > 0) else 0.0
-                legs = [(True, buy_px, round(buy_px - sl_d, digits), buy_tp),
-                        (False, sell_px, round(sell_px + sl_d, digits), sell_tp)]
+                # SL gắn sẵn không được sát hơn spread (sửa 16/12/2026): lúc lệnh chờ khớp, SL đó đã nằm sai phía giá đóng lệnh
+                # -> sàn HỦY lệnh chờ không khớp (máy 2: SL 0.055 giá). Khi đó đặt lệnh chờ không SL như v1.4.14, bot gắn SL sau khớp
+                pt_i = float(getattr(info, "point", 0.0) or 0.0) or (10 ** -digits)
+                if sl_d <= (float(tick.ask) - float(tick.bid)) + max(stops, pt_i):
+                    sl_on_pend = False
+                    now_w = time.monotonic()
+                    if now_w - self.__dict__.get("_ss_tiny_sl_warn", -1e9) >= 300.0:
+                        self.__dict__["_ss_tiny_sl_warn"] = now_w
+                        self.log(f"⚠️ [Bot 2 đầu] {sym}: SL ban đầu {sl_d:g} giá nhỏ hơn spread hiện tại "
+                                 f"({float(tick.ask) - float(tick.bid):.{digits}f}) -> không gắn SL sẵn trên lệnh chờ (sàn sẽ hủy lệnh "
+                                 "khi chạm), bot gắn SL ngay sau khi khớp. Ô SL ở Mục 8 đang tính theo PIP: muốn 0.55 giá thì nhập 5.5 pip.")
+                legs = [(True, buy_px, round(buy_px - sl_d, digits) if sl_on_pend else 0.0, buy_tp),
+                        (False, sell_px, round(sell_px + sl_d, digits) if sl_on_pend else 0.0, sell_tp)]
             else:
                 legs = [(True, buy_px, round(buy_px - sl_d, digits), 0.0), (False, sell_px, round(sell_px + sl_d, digits), 0.0)]
             tickets, lines = [], []
@@ -14468,7 +14480,8 @@ class KronosDesktopApp:
                 # Đăng ký trước là lệnh bot quản lý (SL do bot đặt) để khi khớp không bị coi là lệnh bạn tự đặt SL
                 mg[str(t)] = {"sym": sym, "sl": float(sl), "tp": float(tp), "pend": []}
                 if is_scalp:
-                    lines.append(f"- {side} #{t} ở {px:.{digits}f}, SL {sl:.{digits}f}" + (f", TP {tp:.{digits}f}" if tp > 0 else ""))
+                    lines.append(f"- {side} #{t} ở {px:.{digits}f}" + (f", SL {sl:.{digits}f}" if sl > 0 else "")
+                                 + (f", TP {tp:.{digits}f}" if tp > 0 else ""))
                 else:
                     lines.append(f"- {side} #{t} ở {px:.{digits}f}, SL {sl:.{digits}f}")
             self._mm_managed_save()
@@ -14482,7 +14495,8 @@ class KronosDesktopApp:
                 self._ss_pairs().append(pair_rec)
                 self._ss_save()
             if is_scalp:
-                sl_info = (f"SL {sl_p:g} giá" if sl_p > 0 else f"SL ~{sl_u:g} USD") + " gắn sẵn trên lệnh chờ"
+                sl_info = (f"SL {sl_p:g} giá" if sl_p > 0 else f"SL ~{sl_u:g} USD") + (
+                    " gắn sẵn trên lệnh chờ" if sl_on_pend else " gắn sau khi khớp (nhỏ hơn spread)")
                 tr_p = float(cfg.get("trail_price", 0.0) or 0.0)
                 tr_info = f", trượt SL bám giá {tr_p:g}" if tr_p > 0 else ""
                 msg = (f"{head} ({sym}): đã đặt {vol:g} lot, {base_txt} ({sl_info}{tr_info})\n"
