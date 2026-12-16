@@ -212,5 +212,35 @@ class TestTruotTpKhiAm(unittest.TestCase):
         self.assertFalse(app._manual_be_step.call_args.kwargs["trail_tp"])
 
 
+class TestTpDoiAmLaThua(unittest.TestCase):
+    """Lịch sử lệnh (16/12/2026): chạm TP mà vẫn lỗ (TP đã bị kéo dưới Entry) phải là LOSS, không phải WIN."""
+
+    def _classify(self, close_px, profit, comment):
+        import time as _t
+        t0 = int(_t.time()) - 120
+        ein = SimpleNamespace(entry=0, type=0, price=4200.0, time=t0, position_id=1, symbol="XAUUSDm", volume=0.1,
+                              profit=0.0, swap=0.0, commission=0.0, fee=0.0, comment="KR_EA_SS", magic=VM)
+        eout = SimpleNamespace(entry=1, type=1, price=close_px, time=t0 + 5, position_id=1, symbol="XAUUSDm", volume=0.1,
+                               profit=profit, swap=0.0, commission=0.0, fee=0.0, comment=comment, magic=VM)
+        order = SimpleNamespace(position_id=1, sl=4198.20, tp=4201.50)
+        fm = SimpleNamespace(DEAL_ENTRY_IN=0, DEAL_ENTRY_OUT=1, DEAL_ENTRY_INOUT=2, DEAL_ENTRY_OUT_BY=3, DEAL_TYPE_BUY=0,
+                             DEAL_TYPE_SELL=1, history_deals_get=lambda *a, **k: [ein, eout],
+                             history_orders_get=lambda *a, **k: [order], last_error=lambda: (1, "Success"))
+        app = _app([])
+        with mock.patch.object(b, "mt5", fm), mock.patch.object(b, "MT5_AVAILABLE", True):
+            res = app._get_closed_deals_by_range(symbol="XAUUSDm", use_cache=False, magic_scope="ALL", store_cache=False)
+        self.assertEqual(len(res), 1)
+        return res[0]
+
+    def test_cham_tp_ma_lo_la_thua(self):
+        cd = self._classify(4199.97, -0.30, "[tp 4199.97]")
+        self.assertEqual(cd["category"], "LOSS")
+        self.assertIn("TP ĐÃ DỜI - ĐÓNG LỖ", cd["status"])
+
+    def test_cham_tp_co_lai_van_la_thang(self):
+        cd = self._classify(4201.50, 15.0, "[tp 4201.50]")
+        self.assertEqual(cd["category"], "WIN")
+
+
 if __name__ == "__main__":
     unittest.main()

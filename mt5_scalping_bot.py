@@ -11289,10 +11289,15 @@ class KronosDesktopApp:
                 # Lệnh thoát quanh hòa vốn (lỗ rất nhỏ >= -0.1R, ví dụ đã dời BE/TP về hòa rồi đóng lệch do spread)
                 # được xếp BE+ (không tính là lệnh thua trong Win Rate)
                 is_be_small_loss = (net_pnl < -0.05) and (one_r > 0.001) and (r_ratio >= -0.1)
-                if net_pnl < -0.05 and not is_be_small_loss:
+                # Chạm TP mà vẫn lỗ = TP đã bị kéo xuống dưới Entry (vd Siêu Scalp đảo chiều trượt TP khi âm) -> là lệnh THUA,
+                # không xếp WIN/BE+ dù lỗ nhỏ (16/12/2026, người dùng yêu cầu)
+                tp_neg = ("[tp" in cmt) and (net_pnl < -0.05)
+                if (net_pnl < -0.05 and not is_be_small_loss) or tp_neg:
                     category = "LOSS"
                     if "[sl" in cmt:
                         status = f"ĐÃ CẮT LỖ SL ({close_t})"
+                    elif tp_neg:
+                        status = f"TP ĐÃ DỜI - ĐÓNG LỖ ({close_t})"
                     else:
                         status = f"ĐÃ ĐÓNG LỖ ({close_t})"
                 elif ("[tp" in cmt) or (r_ratio >= 1.0) or (net_pnl >= one_r):
