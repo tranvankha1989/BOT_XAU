@@ -15,7 +15,7 @@
 //|   lenh am tu InpTrail -> truot TP cach InpTrail de giam lo.       |
 //+------------------------------------------------------------------+
 #property copyright "Kronos"
-#property version   "1.13"
+#property version   "1.14"
 #property description "Sieu Scalp 2 dau: BUY STOP + SELL STOP (hoac dao chieu SELL LIMIT + BUY LIMIT) bam gia, truot SL tung tick."
 
 #include <Trade\Trade.mqh>
@@ -197,13 +197,15 @@ void ManagePos(ulong t)
      }
 
    // Danh dao chieu: KHONG truot SL khi lenh duong; lenh am tu InpTrail tro len -> TRUOT TP bam gia cach InpTrail
-   // (BUY: TP = Bid + InpTrail chi ha xuong; SELL: TP = Ask - InpTrail chi nang len) de gia hoi la thoat, giam lo
+   // (BUY: TP = Ask + InpTrail chi ha xuong; SELL: TP = Bid - InpTrail chi nang len) de gia hoi la thoat, giam lo.
+   // Do muc am theo gia phia mo lenh (BUY Ask, SELL Bid) = da tru spread: spread gian luc khop khong tu kich hoat (v1.14)
    if(InpReverse && InpTrail > 0.0 && newSL > 0.0)
      {
-      double mvT = isBuy ? (px - open) : (open - px);
+      double pxRef = isBuy ? ask : bid;
+      double mvT = isBuy ? (pxRef - open) : (open - pxRef);
       if(mvT <= -InpTrail + Pt() * 0.5)
         {
-         double candT = Norm(isBuy ? px + InpTrail : px - InpTrail);
+         double candT = Norm(isBuy ? pxRef + InpTrail : pxRef - InpTrail);
          if(isBuy && candT < px + gap)
             candT = Norm(px + gap);
          if(!isBuy && candT > px - gap)

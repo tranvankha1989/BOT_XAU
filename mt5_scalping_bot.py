@@ -245,7 +245,7 @@ PARAM_HELP_GUIDE = {
     "ssb_trail_price": {
         "title": "Mục 8: Trượt SL bám giá liên tục (pip)",
         "what_is_it": "Chỉ dùng cho chế độ 'Bám giá liên tục (Siêu Scalp)': ngay từ khi giá bắt đầu đi đúng hướng vượt qua Entry (không cần chờ hòa vốn hay đủ bậc USD), bot kéo SL bám sát sau giá thị trường đúng khoảng cách pip này (BUY: Bid - khoảng trượt; SELL: Ask + khoảng trượt), chỉ tiến không lùi. Giúp thu hẹp lỗ ban đầu rồi khóa lãi từng nhịp sóng.",
-        "how_to_set": "- Mặc định: Vàng 3.5 pip (= 0.35 giá), BTC 35 pip (= 35 giá).\n- 0 = Tắt trượt SL bám giá liên tục.\n- Khi tick 'Đánh đảo chiều': ô này thành TRƯỢT TP KHI LỆNH ÂM (lệnh âm đủ số pip này thì TP bám giá cách số pip này để giá hồi là thoát, giảm lỗ); không trượt SL khi lệnh dương."
+        "how_to_set": "- Mặc định: Vàng 3.5 pip (= 0.35 giá), BTC 35 pip (= 35 giá).\n- 0 = Tắt trượt SL bám giá liên tục.\n- Khi tick 'Đánh đảo chiều': ô này thành TRƯỢT TP KHI LỆNH ÂM (lệnh âm đủ số pip này thì TP bám giá cách số pip này để giá hồi là thoát, giảm lỗ; mức âm tính đã trừ spread nên spread giãn lúc khớp không tự kích hoạt); không trượt SL khi lệnh dương."
     },
     "ssb_tp_price": {
         "title": "Mục 8: TP an toàn đặt sẵn (pip)",
@@ -295,7 +295,7 @@ PARAM_HELP_GUIDE = {
     "ssb_reverse": {
         "title": "Mục 8: Đánh đảo chiều (SELL LIMIT trên, BUY LIMIT dưới)",
         "what_is_it": "Chỉ dùng cho chế độ 'Bám giá liên tục (Siêu Scalp)'. BẬT: thay BUY STOP trên + SELL STOP dưới bằng SELL LIMIT = Bid + Khoảng cách Entry (phía trên) và BUY LIMIT = Ask - Khoảng cách Entry (phía dưới): giá vọt lên chạm thì bán, giá rơi xuống chạm thì mua. Hai ô đổi vai: ô 'SL ban đầu khi khớp' thành TP, ô 'TP an toàn đặt sẵn' thành SL (nhãn trên menu đổi theo); SL và TP gắn sẵn trên lệnh chờ. Kéo lệnh chờ vẫn 1 chiều (lệnh trên chỉ kéo xuống, lệnh dưới chỉ kéo lên), 1 bên khớp hủy bên kia, trượt SL như cũ. TẮT: cách cũ.",
-        "how_to_set": "- TẮT (Mặc định) = cách cũ BUY STOP + SELL STOP.\n- Ô 'Trượt SL bám giá' thành TRƯỢT TP KHI LỆNH ÂM: không trượt SL khi lệnh dương (lệnh thắng ăn TP cố định); lệnh âm đủ số pip của ô thì TP kéo về cách giá đúng số pip đó (lúc bắt đầu TP nằm ở Entry), giá đi tiếp thì TP đi theo, không lùi; giá hồi lại đủ số pip là thoát để giảm lỗ. Giá rơi 1 mạch thì còn SL chặn.\n- Đổi ô thì bot hủy cặp chờ đang có và đặt lại theo kiểu mới sau vài giây.\n- Đánh đảo chiều thua khi giá chạy mạnh 1 mạch (lệnh khớp rồi giá đi tiếp ngược chiều lệnh)."
+        "how_to_set": "- TẮT (Mặc định) = cách cũ BUY STOP + SELL STOP.\n- Ô 'Trượt SL bám giá' thành TRƯỢT TP KHI LỆNH ÂM: không trượt SL khi lệnh dương (lệnh thắng ăn TP cố định); lệnh âm đủ số pip của ô (tính đã trừ spread: BUY theo giá Ask, SELL theo giá Bid) thì TP kéo về cách giá đúng số pip đó (lúc bắt đầu TP nằm ở Entry), giá đi tiếp thì TP đi theo, không lùi; giá hồi lại đủ số pip là thoát để giảm lỗ. Giá rơi 1 mạch thì còn SL chặn.\n- Đổi ô thì bot hủy cặp chờ đang có và đặt lại theo kiểu mới sau vài giây.\n- Đánh đảo chiều thua khi giá chạy mạnh 1 mạch (lệnh khớp rồi giá đi tiếp ngược chiều lệnh)."
     },
     "ssb_trail_usd": {
         "title": "Mục 8: Trượt SL mỗi bậc lãi (USD)",
@@ -15269,11 +15269,13 @@ class KronosDesktopApp:
             move = (p.price_current - p.price_open) if is_buy else (p.price_open - p.price_current)
             cur_r = (move / one_r) if one_r else None
             px_now = p.price_current  # giá đóng lệnh mới nhất (chỉ khác ảnh chụp khi là lệnh Siêu Scalp có ss_tick)
+            px_open_side = None  # giá phía mở lệnh (BUY Ask, SELL Bid) = giá đã trừ spread, cho trượt TP khi âm
             if ss_tick is not None:
                 _tb = float(getattr(ss_tick, "bid", 0.0) or 0.0)
                 _ta = float(getattr(ss_tick, "ask", 0.0) or 0.0)
                 if _tb > 0 and _ta > 0:
                     px_now = _tb if is_buy else _ta
+                    px_open_side = _ta if is_buy else _tb
             move_now = (px_now - p.price_open) if is_buy else (p.price_open - px_now)
             target = round((p.price_open + be_plus) if is_buy else (p.price_open - be_plus), digits)
             side = "BUY" if is_buy else "SELL"
@@ -15307,9 +15309,13 @@ class KronosDesktopApp:
             # Siêu Scalp đảo chiều (16/12/2026, người dùng duyệt): lệnh âm từ trail_price trở lên -> TP bám giá cách trail_price,
             # chỉ đi về phía giá (BUY hạ, SELL nâng), không bao giờ lùi; lúc kích hoạt TP nằm đúng Entry. Lệnh chưa có SL thì để
             # nhánh gắn SL ban đầu chạy trước.
+            # Đo mức âm theo giá phía mở lệnh (BUY Ask, SELL Bid) = đã trừ spread (16/12/2026, người dùng yêu cầu): spread giãn
+            # lúc khớp không còn tự kích hoạt; TP = giá đó ± trail nên lúc kích hoạt TP vẫn nằm đúng Entry
             scalp_tp_target = None
-            if act and trail_tp and trail_price > 0 and sl > 0 and move_now <= -trail_price + 1e-9:
-                cand_t = round((px_now + trail_price) if is_buy else (px_now - trail_price), digits)
+            px_ref = px_open_side if px_open_side is not None else px_now
+            move_ref = (px_ref - p.price_open) if is_buy else (p.price_open - px_ref)
+            if act and trail_tp and trail_price > 0 and sl > 0 and move_ref <= -trail_price + 1e-9:
+                cand_t = round((px_ref + trail_price) if is_buy else (px_ref - trail_price), digits)
                 cur_tp = float(getattr(p, "tp", 0.0) or 0.0)
                 better_t = (cur_tp <= 0) or (cand_t <= cur_tp - scalp_step_d + 1e-9 if is_buy else cand_t >= cur_tp + scalp_step_d - 1e-9)
                 room_t = (cand_t >= px_now + broker_stop_d - 1e-9) if is_buy else (0 < cand_t <= px_now - broker_stop_d + 1e-9)
