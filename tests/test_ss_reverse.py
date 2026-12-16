@@ -242,5 +242,81 @@ class TestTpDoiAmLaThua(unittest.TestCase):
         self.assertEqual(cd["category"], "WIN")
 
 
+class TestGoVon(unittest.TestCase):
+    """Ô Gỡ vốn Mục 8 (16/12/2026): sổ lỗ trong ngày còn lỗ -> cặp mới đặt TP = % TP cài đặt; gỡ xong TP như cài đặt."""
+
+    @staticmethod
+    def _deals(rows):
+        import time as _t
+        t0 = int(_t.time()) - 600
+        out = []
+        for i, (magic, pnl) in enumerate(rows):
+            pid = 100 + i
+            out.append(SimpleNamespace(entry=0, type=0, price=4200.0, time=t0 + i * 10, position_id=pid, symbol="XAUUSDm",
+                                       volume=0.1, profit=0.0, swap=0.0, commission=0.0, fee=0.0, magic=magic, ticket=pid * 2))
+            out.append(SimpleNamespace(entry=1, type=1, price=4200.0, time=t0 + i * 10 + 5, position_id=pid, symbol="XAUUSDm",
+                                       volume=0.1, profit=pnl, swap=0.0, commission=0.0, fee=0.0, magic=magic, ticket=pid * 2 + 1))
+        return out
+
+    def _debt(self, rows):
+        app = _app([])
+        fm = SimpleNamespace(DEAL_ENTRY_IN=0, DEAL_ENTRY_OUT=1, DEAL_ENTRY_INOUT=2, DEAL_ENTRY_OUT_BY=3,
+                             history_deals_get=lambda *a, **k: self._deals(rows), last_error=lambda: (1, "Success"))
+        with mock.patch.object(b, "mt5", fm):
+            return app._ss_recover_debt("XAUUSDm")
+
+    def test_so_lo_cong_thua_tru_thang_khong_am(self):
+        # Thắng 2$ trước (sổ vẫn 0), thua 3$ -> 3, thắng 1$ -> 2; lệnh Magic khác (lỗ 10$) không tính
+        self.assertAlmostEqual(self._debt([(VM, 2.0), (VM, -3.0), (12345, -10.0), (VM, 1.0)]), 2.0)
+        self.assertAlmostEqual(self._debt([(VM, -3.0), (VM, 5.0)]), 0.0)
+
+    def _cfg_app(self, debt):
+        app = _app([])
+        app.profile_ctx = {"XAUUSD": {}}
+        app._ss_recover_debt = mock.Mock(return_value=debt)
+        return app
+
+    def test_con_lo_thi_tp_giam_theo_phan_tram(self):
+        app = self._cfg_app(2.0)
+        out = app._ss_recover_cfg("XAUUSD", "XAUUSDm", _cfg(True, tp_price=1.5, recover=True, recover_pct=50.0))
+        self.assertAlmostEqual(out["tp_price"], 0.75)
+
+    def test_go_xong_hoac_tat_thi_tp_nhu_cai_dat(self):
+        app = self._cfg_app(0.0)
+        out = app._ss_recover_cfg("XAUUSD", "XAUUSDm", _cfg(True, tp_price=1.5, recover=True, recover_pct=50.0))
+        self.assertEqual(out["tp_price"], 1.5)
+        app = self._cfg_app(5.0)
+        out = app._ss_recover_cfg("XAUUSD", "XAUUSDm", _cfg(True, tp_price=1.5, recover=False, recover_pct=50.0))
+        self.assertEqual(out["tp_price"], 1.5)
+        app._ss_recover_debt.assert_not_called()
+
+    def test_keo_lenh_cho_giu_tp_da_ha(self):
+        app = _app([])
+        pcfg = dict(b.DEFAULT_PROFILE_SETTINGS["XAUUSD"], symbol="XAUUSDm")
+        app._get_profile_cfg = mock.Mock(return_value=pcfg)
+        app._ss_modify_pending_order = mock.Mock(return_value=True)
+        pr = {"sym": "XAUUSDm", "buy": 601, "sell": 602, "filled": False, "auto": True, "pk": "XAUUSD", "scalp": True}
+        pend = {601: SimpleNamespace(ticket=601, price_open=4196.00, sl=4195.45, tp=4203.50),
+                602: SimpleNamespace(ticket=602, price_open=4190.00, sl=4190.55, tp=4182.50)}
+        with mock.patch.object(b, "mt5", _fake(None, bid=4193.80, ask=4194.00)):
+            app._ss_trail_pending_pair(pr, pend, sync=True)
+        calls = [c.args[1:] for c in app._ss_modify_pending_order.call_args_list]
+        # BUY STOP 4196.00 -> 4195.50 (Ask + 1.5), SELL STOP 4190.00 -> 4192.30 (Bid - 1.5); TP giữ khoảng 7.5 đã hạ (không trả về 15)
+        self.assertEqual(calls, [(601, 4195.5, 4194.95, 4203.0), (602, 4192.3, 4192.85, 4184.8)])
+
+    def test_dang_ky_du_cho(self):
+        for pk in ("XAUUSD", "BTCUSD"):
+            self.assertFalse(b.DEFAULT_PROFILE_SETTINGS[pk]["ssb_recover"])
+            self.assertEqual(b.DEFAULT_PROFILE_SETTINGS[pk]["ssb_recover_pct"], "50")
+        for k in ("ssb_recover", "ssb_recover_pct"):
+            self.assertIn(k, b.PARAM_HELP_GUIDE)
+            self.assertIn(k, b.KronosDesktopApp.SETTINGS_SECTION_MAP[8][1])
+        self.assertEqual(param_rules.PARENT_OF["ssb_recover_pct"], "ssb_recover")
+        bad = param_rules.validate_param_values({"ssb_recover": True, "ssb_recover_pct": "150"})
+        self.assertTrue(any("ssb_recover_pct" in i["keys"] for i in bad))
+        # Cha tắt -> ô con không kiểm tra
+        self.assertFalse(param_rules.validate_param_values({"ssb_recover": False, "ssb_recover_pct": "150"}))
+
+
 if __name__ == "__main__":
     unittest.main()

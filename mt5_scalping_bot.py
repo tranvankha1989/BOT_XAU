@@ -287,6 +287,16 @@ PARAM_HELP_GUIDE = {
         "what_is_it": "Chỉ dùng cho chế độ 'Bám giá liên tục (Siêu Scalp)'. BẬT: lệnh chờ KHÔNG kéo liên tục theo từng nhịp giá; mỗi khi 1 nến M1 đóng: nến ĐỎ -> kéo BUY STOP xuống sát giá (Ask + khoảng cách), nến XANH -> kéo SELL STOP lên sát giá (Bid - khoảng cách), nến không đổi giá thì để yên. Vẫn chỉ kéo 1 chiều và theo Bước kéo lệnh chờ. TẮT: kéo liên tục như cũ.",
         "how_to_set": "- TẮT (Mặc định).\n- BẬT: vào ít lệnh hơn. Chạy thử trên 4 ngày tick (16/12/2026): lãi/lỗ trung bình mỗi lệnh không tốt hơn, lệnh lỗ nặng nhất lớn hơn (lệnh chờ đứng xa lâu rồi khớp lúc giá giật)."
     },
+    "ssb_recover": {
+        "title": "Mục 8: Gỡ vốn (còn lỗ trong ngày thì hạ TP)",
+        "what_is_it": "Chỉ dùng cho chế độ 'Bám giá liên tục (Siêu Scalp)'. BẬT: bot giữ 1 sổ lỗ trong ngày của lệnh bot 2 đầu: lệnh thua cộng tiền lỗ vào sổ, lệnh thắng trừ ra (sổ không xuống dưới 0). Sổ còn lỗ thì cặp lệnh chờ mới đặt TP bằng ô 'TP khi đang gỡ vốn' (% TP cài đặt); sổ về 0 thì TP trở lại như cài đặt. Sang ngày mới (giờ Việt Nam) sổ tự về 0. Đảo chiều: TP là ô 'TP khi khớp - đảo chiều'. TẮT: TP luôn như cài đặt.",
+        "how_to_set": "- TẮT (Mặc định).\n- TP nhỏ hơn thì lệnh dễ chạm TP hơn nhưng mỗi lệnh thắng ăn ít hơn, spread chiếm phần lớn hơn: tỉ lệ thắng tăng chưa chắc tiền về nhanh hơn. Nên thử bằng Lệnh ảo trước.\n- Chỉ đổi TP lúc đặt cặp lệnh chờ mới; lệnh đang chạy giữ TP đã đặt."
+    },
+    "ssb_recover_pct": {
+        "title": "Mục 8: TP khi đang gỡ vốn (% TP cài đặt)",
+        "what_is_it": "Khi ô Gỡ vốn bật và sổ lỗ trong ngày còn lỗ: TP của cặp lệnh chờ mới = TP cài đặt x số % này. Ví dụ TP 15 pip, ô 50 -> TP 7.5 pip cho tới khi gỡ xong.",
+        "how_to_set": "- Mặc định: 50 (= 1/2 TP).\n- Từ 1 tới 100; 100 = không đổi TP."
+    },
     "ssb_bar_reset": {
         "title": "Mục 8: Đặt lại cặp lệnh chờ mỗi nến M1",
         "what_is_it": "Chỉ dùng cho chế độ 'Bám giá liên tục (Siêu Scalp)'. BẬT: mỗi khi 1 nến M1 đóng mà cặp lệnh chờ vẫn chưa khớp, bot hủy cả cặp rồi đặt cặp mới quanh giá hiện tại (theo Khoảng cách Entry và các ô SL/TP). Giữa 2 lần đóng nến, lệnh chờ vẫn được kéo như cũ. Đang có lệnh 2 đầu chạy thì không làm gì; đóng lệnh xong đặt cặp mới như thường. TẮT: cặp lệnh chờ đứng tới khi khớp (cách cũ).",
@@ -861,6 +871,8 @@ DEFAULT_PROFILE_SETTINGS = {
         "ssb_pend_candle": False,
         "ssb_reverse": False,
         "ssb_bar_reset": False,
+        "ssb_recover": False,
+        "ssb_recover_pct": "50",
         "scenarios": "8",
         "consensus": "75",
         "max_dispersion": "2.5",
@@ -958,6 +970,8 @@ DEFAULT_PROFILE_SETTINGS = {
         "ssb_pend_candle": False,
         "ssb_reverse": False,
         "ssb_bar_reset": False,
+        "ssb_recover": False,
+        "ssb_recover_pct": "50",
         "scenarios": "8",
         "consensus": "75",
         "max_dispersion": "2.5",
@@ -7118,6 +7132,8 @@ class KronosDesktopApp:
             "ssb_pend_candle": self.ssb_pend_candle_var,
             "ssb_reverse": self.ssb_reverse_var,
             "ssb_bar_reset": self.ssb_bar_reset_var,
+            "ssb_recover": self.ssb_recover_var,
+            "ssb_recover_pct": self.ssb_recover_pct_var,
             "scenarios": self.scenarios_var,
             "consensus": self.consensus_var,
             "max_dispersion": self.max_dispersion_var,
@@ -7773,7 +7789,7 @@ class KronosDesktopApp:
         3: ("Mục 3: Quản lý lệnh & Chốt lời", ["auto_be", "be_trigger_r", "auto_trail", "trail_dist_r", "auto_rev_close", "rev_consensus", "rev_be_consensus", "rev_min_move", "be_plus_price", "rev_loss_mode", "basket_tp_usd", "basket_cooldown_mins", "max_hold_mins", "max_hold_action", "daily_tp_usd", "daily_sl_usd", "max_consec_loss", "cooldown_mins", "fast_sl_cooldown_candles", "fast_sl_same_dir", "sl_dir_pause_mins", "recovery_close", "stack_half_be", "recovery_mode", "ai_selfcheck_n", "ai_selfcheck_candles", "ai_selfcheck_min_pct"]),
         4: ("Mục 4: Phân tích AI & Mô hình", ["engine", "model", "hf_space", "hf_token", "lookback", "pred_len", "ai_temperature", "debug_trace"]),
         5: ("Mục 5: Thông báo & Điều khiển Telegram", ["telegram_enabled", "telegram_bot_token", "telegram_chat_id", "telegram_admin_ids", "telegram_notify_open", "telegram_notify_close"]),
-        8: ("Mục 8: Buy Sell 2 đầu", ["ssb_mode", "ssb_dist", "ssb_pend_step", "ssb_lot", "ssb_sl_price", "ssb_trail_price", "ssb_tp_price", "ssb_cooldown_sec", "ssb_sl_usd", "ssb_tp_usd", "ssb_be_price", "ssb_be_plus", "ssb_trail_usd", "ssb_trail_be_spread", "ssb_pend_candle", "ssb_reverse", "ssb_bar_reset"]),
+        8: ("Mục 8: Buy Sell 2 đầu", ["ssb_mode", "ssb_dist", "ssb_pend_step", "ssb_lot", "ssb_sl_price", "ssb_trail_price", "ssb_tp_price", "ssb_cooldown_sec", "ssb_sl_usd", "ssb_tp_usd", "ssb_be_price", "ssb_be_plus", "ssb_trail_usd", "ssb_trail_be_spread", "ssb_pend_candle", "ssb_reverse", "ssb_bar_reset", "ssb_recover", "ssb_recover_pct"]),
     }
 
     def _get_effective_defaults(self, pk: str) -> dict:
@@ -8909,6 +8925,46 @@ class KronosDesktopApp:
                     "reply_markup": self._get_telegram_inline_keyboard()
                 })
 
+    def _tg_pause_cancel(self):
+        """Hủy hẹn giờ tự chạy lại của lệnh Telegram 'dung N' (khi gõ /pause, /resume hoặc 'dung' mới)."""
+        t = self.__dict__.get("_tg_pause_timer")
+        if t is not None:
+            try:
+                t.cancel()
+            except Exception:
+                pass
+        self._tg_pause_timer = None
+
+    def _tg_timed_pause(self, mins: int, pks: list):
+        """Lệnh Telegram 'dung N' (16/12/2026, người dùng yêu cầu): dừng AUTO các hồ sơ đang chạy, sau N phút tự bật lại đúng các hồ sơ đó.
+        Chỉ hẹn giờ trong bộ nhớ (tắt app thì mất hẹn). Gọi từ luồng Telegram: đổi giao diện qua _ui_after."""
+        self._tg_pause_cancel()
+        pks = list(pks)
+        for pk in pks:
+            self._ui_after(0, lambda p=pk: self.stop_auto_scan(p))
+
+        def _resume():
+            if self.__dict__.get("_tg_pause_timer") is not t:
+                return
+            self._tg_pause_timer = None
+            for pk in pks:
+                self._ui_after(0, lambda p=pk: self.start_auto_scan(p))
+            try:
+                self.log(f"[Telegram] Hết {mins} phút tạm dừng (lệnh 'dung {mins}') -> bot chạy lại.")
+                self._telegram_queue.put((f"[TRADING AI PRO] Hết {mins} phút tạm dừng: bot đã chạy lại "
+                                          f"({datetime.now(tz=VN_TZ).strftime('%H:%M:%S')}).", None))
+            except Exception:
+                pass
+
+        t = threading.Timer(mins * 60.0, _resume)
+        t.daemon = True
+        self._tg_pause_timer = t
+        t.start()
+        try:
+            self.log(f"[Telegram] Tạm dừng bot {mins} phút theo lệnh 'dung {mins}', hết giờ tự chạy lại.")
+        except Exception:
+            pass
+
     def _handle_telegram_command(self, text: str, chat_id: str, token: str, from_id: str = None, in_group: bool = False):
         """Xử lý lệnh từ điện thoại gửi về qua tin nhắn văn bản.
         from_id: ID người gửi (None = gọi cũ, coi như chủ chat riêng). in_group: tin trong nhóm."""
@@ -8942,7 +8998,9 @@ class KronosDesktopApp:
             or re.match(r"^[#/]?\d{5,}\s+(?:huy|hủy)\s+(?:chot|chốt)\s*50%?(?:\s|$)", norm_txt)
             or re.match(r"^/?(?:chot|chốt)\s*50%?$", norm_txt)
         )
-        if (norm_txt in control_cmds or is_protect or is_mm_set or is_pa or is_ss or is_p50) and not self._tg_can_control(chat_id, from_id):
+        # 'dung 30' / 'dừng 30' / '/pause 30': tạm dừng bot N phút rồi tự chạy lại (người dùng yêu cầu 16/12/2026)
+        m_pause = re.match(r"^/?(?:dung|dừng|tạm dừng|tam dung|pause|stop)\s*(\d{1,5})\s*(?:p|ph|phút|phut|m|min)?$", norm_txt)
+        if (norm_txt in control_cmds or is_protect or is_mm_set or is_pa or is_ss or is_p50 or m_pause) and not self._tg_can_control(chat_id, from_id):
             self._telegram_api_call(token, "sendMessage", {"chat_id": chat_id, "text": self._tg_deny_control_text(chat_id)})
             return
 
@@ -8974,7 +9032,25 @@ class KronosDesktopApp:
         elif norm_txt in ("/ai", "phân tích", "phân tích ai"):
             self._telegram_send_ai_report(token, chat_id)
 
+        elif m_pause:
+            mins = int(m_pause.group(1))
+            running = [pk for pk in ("XAUUSD", "BTCUSD") if (self.profile_ctx.get(pk) or {}).get("auto_loop_running")]
+            if not (1 <= mins <= 1440):
+                resp = "Số phút tạm dừng phải từ 1 tới 1440 (24 giờ). Ví dụ: dung 30"
+            elif not running:
+                resp = "Bot đang không chạy AUTO nên không có gì để tạm dừng. Gõ /resume để bật bot."
+            else:
+                self._tg_timed_pause(mins, running)
+                back = datetime.fromtimestamp(time.time() + mins * 60, tz=VN_TZ).strftime("%H:%M")
+                names = " & ".join("Vàng" if pk == "XAUUSD" else "Bitcoin" for pk in running)
+                resp = (f"[TRADING AI PRO] ĐÃ TẠM DỪNG BOT {mins} PHÚT ({names})\n"
+                        f"Thời gian: {now_str}, tự chạy lại lúc {back}.\n"
+                        "Lệnh chờ chưa khớp của bot đã hủy; lệnh đang mở vẫn được quản lý SL/TP bình thường.\n"
+                        "Gõ /resume để chạy lại ngay, /pause để dừng hẳn.")
+            self._telegram_send_with_keyboard(token, chat_id, resp)
+
         elif norm_txt in ("tạm dừng", "/pause", "/stop"):
+            self._tg_pause_cancel()
             self.root.after(0, lambda: self.stop_auto_scan("XAUUSD"))
             self.root.after(0, lambda: self.stop_auto_scan("BTCUSD"))
             resp = (
@@ -8986,6 +9062,7 @@ class KronosDesktopApp:
             self._telegram_send_with_keyboard(token, chat_id, resp)
 
         elif norm_txt in ("bật bot", "chạy", "/resume", "/run", "/start_bot"):
+            self._tg_pause_cancel()
             self.root.after(0, lambda: self.start_auto_scan("XAUUSD"))
             self.root.after(0, lambda: self.start_auto_scan("BTCUSD"))
             resp = (
@@ -9041,7 +9118,7 @@ class KronosDesktopApp:
             # Tin nhắn thường (không phải đúng một lệnh): KHÔNG kích hoạt gì, chỉ gợi ý lệnh hợp lệ (trong nhóm thì im lặng, tránh spam)
             self._telegram_api_call(token, "sendMessage", {
                 "chat_id": chat_id,
-                "text": "ℹ️ Lệnh hợp lệ (gõ đúng nguyên lệnh): /menu, /stats (hoặc 'thống kê'), /ai (hoặc 'phân tích'), /pause (hoặc 'tạm dừng'), /resume (hoặc 'bật bot', 'chạy'), /copy_on, /copy_off, /copy, /copy_cancel (copy kèo), /giu <số lệnh> (bot không đụng lệnh đó), /bo_giu <số lệnh>, /quanly <số lệnh> (bot nhận quản lý lệnh tay đó), <ID> chot 50 <giá> / chot 50 (hẹn chốt 50% theo giá cho mọi lệnh tay & kèo), set sl10 / set be3 / set tp5 / set tr2 / set gop on / set rieng on / set bao dong / set on / set off (lệnh tay Vàng; BTC / Dầu: set btc ... / set dau ...; gõ 'set' để xem), cb xau 4000 / cb xau off / cb (cảnh báo giá: xau, btc, dau/usoi/oil, eth, gu/gbp, nas100/ustec, usd/cad, xag/bac, euro/eu, dxy).",
+                "text": "ℹ️ Lệnh hợp lệ (gõ đúng nguyên lệnh): /menu, /stats (hoặc 'thống kê'), /ai (hoặc 'phân tích'), /pause (hoặc 'tạm dừng'), dung 30 (tạm dừng 30 phút rồi tự chạy lại), /resume (hoặc 'bật bot', 'chạy'), /copy_on, /copy_off, /copy, /copy_cancel (copy kèo), /giu <số lệnh> (bot không đụng lệnh đó), /bo_giu <số lệnh>, /quanly <số lệnh> (bot nhận quản lý lệnh tay đó), <ID> chot 50 <giá> / chot 50 (hẹn chốt 50% theo giá cho mọi lệnh tay & kèo), set sl10 / set be3 / set tp5 / set tr2 / set gop on / set rieng on / set bao dong / set on / set off (lệnh tay Vàng; BTC / Dầu: set btc ... / set dau ...; gõ 'set' để xem), cb xau 4000 / cb xau off / cb (cảnh báo giá: xau, btc, dau/usoi/oil, eth, gu/gbp, nas100/ustec, usd/cad, xag/bac, euro/eu, dxy).",
             })
         elif in_group:
             self._tg_diag("ignore_group", f"Tin trong nhóm không phải lệnh hợp lệ nên bot im lặng: '{text[:30]}' (gõ đúng nguyên lệnh: /menu /stats /ai /pause /resume).", 60.0)
@@ -14298,6 +14375,7 @@ class KronosDesktopApp:
                 return
             if now_m - ctx.get("_ss_place_retry_ts", -1e9) < 1.5:
                 return
+            cfg = self._ss_recover_cfg(pk, symbol, cfg)
             msg = self._ss_place(pk, cfg, magic=self._ss_magic(pk), auto=True)
             if msg and "đã đặt" not in msg:
                 ctx["_ss_place_retry_ts"] = now_m
@@ -14342,6 +14420,57 @@ class KronosDesktopApp:
                 self.log(f"⚠️ [Bot 2 đầu] {msg}")
         except Exception:
             pass
+
+    def _ss_recover_debt(self, symbol: str):
+        """Sổ gỡ vốn (16/12/2026, người dùng yêu cầu): lỗ chưa gỡ HÔM NAY (ngày giờ VN) của lệnh bot 2 đầu (Magic SS thật/ảo) trên mã này.
+        Đi theo thứ tự đóng lệnh: lệnh thua cộng tiền lỗ, lệnh thắng trừ ra, sổ không xuống dưới 0. None = không đọc được lịch sử."""
+        vn_now = datetime.now(tz=VN_TZ)
+        day0 = datetime(vn_now.year, vn_now.month, vn_now.day, tzinfo=VN_TZ)
+        q_from = datetime.fromtimestamp(int(day0.timestamp()) - 86400)
+        q_to = datetime.fromtimestamp(int(time.time()) + 86400)
+        with self._mt5_lock:
+            deals = mt5.history_deals_get(q_from, q_to)
+        if deals is None:
+            return None
+        e_in = getattr(mt5, "DEAL_ENTRY_IN", 0)
+        outs_e = (getattr(mt5, "DEAL_ENTRY_OUT", 1), getattr(mt5, "DEAL_ENTRY_INOUT", 2), getattr(mt5, "DEAL_ENTRY_OUT_BY", 3))
+        entry_by_pos = {d.position_id: d for d in deals if d.entry == e_in}
+        mg = self._ss_magic_set()
+        debt = 0.0
+        for d in sorted((d for d in deals if d.entry in outs_e and d.symbol == symbol), key=lambda x: (int(x.time), int(x.ticket))):
+            if datetime.fromtimestamp(int(d.time), tz=VN_TZ).date() != vn_now.date():
+                continue
+            if self._resolve_position_magic(d.position_id, entry_by_pos) not in mg:
+                continue
+            pnl = float(d.profit) + float(getattr(d, "swap", 0.0) or 0.0) + float(getattr(d, "commission", 0.0) or 0.0) \
+                + float(getattr(d, "fee", 0.0) or 0.0)
+            debt = max(0.0, debt - pnl)
+        return debt
+
+    def _ss_recover_cfg(self, pk: str, symbol: str, cfg: dict) -> dict:
+        """Ô Gỡ vốn Mục 8: sổ lỗ trong ngày còn lỗ -> trả cfg với TP = TP cài đặt x % ô 'TP khi đang gỡ vốn'; không thì giữ nguyên.
+        Chỉ dùng lúc đặt cặp lệnh chờ mới (chế độ Siêu Scalp)."""
+        try:
+            tp0 = float(cfg.get("tp_price", 0.0) or 0.0)
+            if not cfg.get("recover") or tp0 <= 0:
+                return cfg
+            pct = float(cfg.get("recover_pct", 0.0) or 0.0)
+            if pct <= 0 or pct >= 100:
+                return cfg
+            debt = self._ss_recover_debt(symbol)
+            ctx = self.profile_ctx[pk]
+            on = bool(debt and debt > 0.005)
+            if on != bool(ctx.get("_ss_rec_on")):
+                ctx["_ss_rec_on"] = on
+                self.log(f"[Bot 2 đầu] {symbol}: " + (f"Gỡ vốn: sổ lỗ hôm nay còn {debt:.2f}$ -> cặp mới đặt TP {pct:g}% "
+                                                     f"({tp0 * pct / 100.0:g} thay vì {tp0:g} giá)." if on else
+                                                     "Gỡ vốn: đã gỡ xong lỗ hôm nay -> TP trở lại như cài đặt."))
+            if not on:
+                return cfg
+            return dict(cfg, tp_price=tp0 * pct / 100.0)
+        except Exception as e:
+            self.log_error("SS_RECOVER", e, show_in_ui=False)
+            return cfg
 
     def _ss_release_ai_model(self):
         """Chế độ Buy Sell 2 đầu (16/12/2026, người dùng yêu cầu giảm tải): mô hình AI đang nằm trong RAM thì nhả ra.
@@ -14775,9 +14904,10 @@ class KronosDesktopApp:
                 new_tp = round(target_px - tp_p, digits) if (tp_p > 0 and target_px - tp_p > 0) else 0.0
             if not should_move:
                 continue
-            if rev:
-                # TP gắn sẵn dời cùng lệnh chờ, giữ nguyên khoảng cách tới giá vào
-                o_tp = float(getattr(o, "tp", 0.0) or 0.0)
+            o_tp = float(getattr(o, "tp", 0.0) or 0.0)
+            if rev or o_tp > 0:
+                # TP gắn sẵn dời cùng lệnh chờ, giữ nguyên khoảng cách tới giá vào (16/12: cả cách thường, để TP đã hạ khi
+                # Gỡ vốn không bị trả về TP cài đặt; không gỡ vốn thì khoảng cách này đúng bằng TP cài đặt như trước)
                 new_tp = round(o_tp + (target_px - cur_px), digits) if o_tp > 0 else 0.0
             # SL gắn sẵn (16/12/2026) dời cùng lệnh chờ, giữ nguyên khoảng cách tới giá vào
             o_sl = float(getattr(o, "sl", 0.0) or 0.0)
@@ -15840,6 +15970,17 @@ class KronosDesktopApp:
         self.ssb_bar_reset_var = tk.BooleanVar(value=False)
         self._add_checkbutton(scalp_frame, "   Đặt lại cặp lệnh chờ mỗi khi đóng nến M1", self.ssb_bar_reset_var,
                               help_key="ssb_bar_reset")
+        # 16/12/2026 (người dùng yêu cầu, mặc định TẮT): gỡ vốn - sổ lỗ trong ngày còn lỗ thì cặp mới đặt TP = % TP cài đặt
+        self.ssb_recover_var = tk.BooleanVar(value=False)
+        self._add_checkbutton(scalp_frame, "Gỡ vốn: còn lỗ trong ngày thì hạ TP, gỡ xong TP như cài đặt", self.ssb_recover_var,
+                              help_key="ssb_recover")
+        self.ssb_recover_pct_var = self._add_labeled_entry(
+            scalp_frame, "TP khi đang gỡ vốn (% TP cài đặt):", "50", help_key="ssb_recover_pct"
+        )
+        try:
+            self._bind_param_children(self.ssb_recover_var, [self.ssb_recover_pct_var])
+        except Exception:
+            pass
         try:
             self._bind_param_children(self.ssb_trail_price_var, [self.ssb_trail_be_spread_var], numeric=True)
             self._bind_param_children(self.ssb_pend_step_var, [self.ssb_pend_candle_var], numeric=True)
@@ -16002,7 +16143,8 @@ class KronosDesktopApp:
                 "be_price": _f("ssb_be_price"), "be_plus": _f("ssb_be_plus"), "trail_usd": _f("ssb_trail_usd"),
                 "trail_be_spread": self._cfg_flag(cfg, "ssb_trail_be_spread"),
                 "pend_candle": self._cfg_flag(cfg, "ssb_pend_candle"),
-                "bar_reset": self._cfg_flag(cfg, "ssb_bar_reset")}
+                "bar_reset": self._cfg_flag(cfg, "ssb_bar_reset"),
+                "recover": self._cfg_flag(cfg, "ssb_recover"), "recover_pct": _f("ssb_recover_pct")}
 
     def _build_menu_manual_sigcopy(self, menu_body):
         """Menu trái Mục 6 (Lệnh tay) và Mục 7 (Copy kèo): ô cài đặt chuyển từ 2 tab dưới lên menu (người dùng yêu cầu

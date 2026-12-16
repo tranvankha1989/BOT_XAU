@@ -15,7 +15,7 @@
 //|   lenh am tu InpTrail -> truot TP cach InpTrail de giam lo.       |
 //+------------------------------------------------------------------+
 #property copyright "Kronos"
-#property version   "1.14"
+#property version   "1.15"
 #property description "Sieu Scalp 2 dau: BUY STOP + SELL STOP (hoac dao chieu SELL LIMIT + BUY LIMIT) bam gia, truot SL tung tick."
 
 #include <Trade\Trade.mqh>
@@ -29,6 +29,8 @@ input double InpTrail         = 0.35;     // Truot SL bam gia (gia, 0 = tat); da
 input bool   InpReverse       = false;    // Danh dao chieu: SELL LIMIT tren + BUY LIMIT duoi (SL = InpTP, TP = InpSL)
 input bool   InpTrailBESpread = false;    // Chi truot SL khi SL moi da qua Entry + spread
 input bool   InpBarReset      = false;    // Moi nen M1 dong ma cap cho chua khop: huy ca cap va dat lai quanh gia hien tai
+input bool   InpRecover       = false;    // Go von: so lo trong ngay con lo thi cap moi dat TP = InpRecoverPct % TP cai dat
+input double InpRecoverPct    = 50.0;     // TP khi dang go von (% TP cai dat, 1-99)
 input bool   InpPendByCandle  = false;    // Keo lenh cho theo mau nen M1 (do keo lenh tren xuong, xanh keo lenh duoi len)
 input double InpTP            = 15.0;     // TP an toan dat san (gia, 0 = khong dat); dao chieu = SL (phai > 0)
 input int    InpCooldownSec   = 3;        // Nghi sau khi dong lenh (giay)
@@ -261,6 +263,18 @@ void ManagePos(ulong t)
   }
 
 //--- keo lenh cho bam gia 1 chieu --------------------------------------
+// TP moi khi keo lenh cho: giu khoang cach TP dang co (TP da ha khi go von khong bi tra ve TP cai dat)
+double KeepTP(ulong t, double oldPx, double newPx, double dflt)
+  {
+   if(OrderSelect(t))
+     {
+      double otp = OrderGetDouble(ORDER_TP);
+      if(otp > 0.0)
+         return Norm(otp + (newPx - oldPx));
+     }
+   return dflt;
+  }
+
 void PendModify(ulong t, double px, double sl, double tp, ENUM_ORDER_TYPE_TIME tt, datetime exp)
   {
    if(GetTickCount64() < g_pmod_block_ms)
@@ -307,13 +321,13 @@ void TrailPend(ulong bT, double bPx, ulong sT, double sPx)
         {
          double tgt = Norm(ask - InpDist);   // BUY LIMIT duoi: chi keo LEN
          if(tgt - bPx >= step && tgt < ask - gap)
-            PendModify(bT, tgt, (slD > 0.0) ? Norm(tgt - slD) : 0.0, (tpD > 0.0) ? Norm(tgt + tpD) : 0.0, ORDER_TIME_GTC, 0);
+            PendModify(bT, tgt, (slD > 0.0) ? Norm(tgt - slD) : 0.0, KeepTP(bT, bPx, tgt, (tpD > 0.0) ? Norm(tgt + tpD) : 0.0), ORDER_TIME_GTC, 0);
         }
       if(allowSell && sT > 0)
         {
          double tgt = Norm(bid + InpDist);   // SELL LIMIT tren: chi keo XUONG
          if(sPx - tgt >= step && tgt > bid + gap)
-            PendModify(sT, tgt, (slD > 0.0) ? Norm(tgt + slD) : 0.0, (tpD > 0.0) ? Norm(tgt - tpD) : 0.0, ORDER_TIME_GTC, 0);
+            PendModify(sT, tgt, (slD > 0.0) ? Norm(tgt + slD) : 0.0, KeepTP(sT, sPx, tgt, (tpD > 0.0) ? Norm(tgt - tpD) : 0.0), ORDER_TIME_GTC, 0);
         }
       g_status = StringFormat("Dang cho: SELL LIMIT %s | BUY LIMIT %s", DoubleToString(sPx, _Digits), DoubleToString(bPx, _Digits));
       return;
@@ -322,15 +336,62 @@ void TrailPend(ulong bT, double bPx, ulong sT, double sPx)
      {
       double tgt = Norm(ask + InpDist);
       if(bPx - tgt >= step && tgt > ask + gap)
-         PendModify(bT, tgt, Norm(tgt - InpSL), (InpTP > 0.0) ? Norm(tgt + InpTP) : 0.0, ORDER_TIME_GTC, 0);
+         PendModify(bT, tgt, Norm(tgt - InpSL), KeepTP(bT, bPx, tgt, (InpTP > 0.0) ? Norm(tgt + InpTP) : 0.0), ORDER_TIME_GTC, 0);
      }
    if(allowSell && sT > 0)
      {
       double tgt = Norm(bid - InpDist);
       if(tgt - sPx >= step && tgt < bid - gap)
-         PendModify(sT, tgt, Norm(tgt + InpSL), (InpTP > 0.0) ? Norm(tgt - InpTP) : 0.0, ORDER_TIME_GTC, 0);
+         PendModify(sT, tgt, Norm(tgt + InpSL), KeepTP(sT, sPx, tgt, (InpTP > 0.0) ? Norm(tgt - InpTP) : 0.0), ORDER_TIME_GTC, 0);
      }
    g_status = StringFormat("Dang cho: BUY STOP %s | SELL STOP %s", DoubleToString(bPx, _Digits), DoubleToString(sPx, _Digits));
+  }
+
+//--- go von: so lo hom nay (ngay theo gio may tinh) cua lenh EA ---------
+double RecoverDebt()
+  {
+   datetime lt = TimeLocal();
+   MqlDateTime m;
+   TimeToStruct(lt, m);
+   m.hour = 0; m.min = 0; m.sec = 0;
+   datetime day0 = TimeCurrent() - (lt - StructToTime(m));   // dau ngay (gio may) doi sang gio san
+   if(!HistorySelect(day0 - 86400, TimeCurrent() + 86400))
+      return 0.0;
+   int total = HistoryDealsTotal();
+   ulong mine[];
+   int nm = 0;
+   for(int i = 0; i < total; i++)
+     {
+      ulong d = HistoryDealGetTicket(i);
+      if(d == 0 || HistoryDealGetInteger(d, DEAL_ENTRY) != DEAL_ENTRY_IN)
+         continue;
+      if(HistoryDealGetInteger(d, DEAL_MAGIC) != InpMagic || HistoryDealGetString(d, DEAL_SYMBOL) != _Symbol)
+         continue;
+      ArrayResize(mine, nm + 1);
+      mine[nm++] = (ulong)HistoryDealGetInteger(d, DEAL_POSITION_ID);
+     }
+   double debt = 0.0;
+   for(int i = 0; i < total; i++)   // lich su da theo thu tu thoi gian
+     {
+      ulong d = HistoryDealGetTicket(i);
+      if(d == 0)
+         continue;
+      long en = HistoryDealGetInteger(d, DEAL_ENTRY);
+      if(en != DEAL_ENTRY_OUT && en != DEAL_ENTRY_OUT_BY && en != DEAL_ENTRY_INOUT)
+         continue;
+      if((datetime)HistoryDealGetInteger(d, DEAL_TIME) < day0)
+         continue;
+      ulong pid = (ulong)HistoryDealGetInteger(d, DEAL_POSITION_ID);
+      bool own = false;
+      for(int k = 0; k < nm; k++)
+         if(mine[k] == pid) { own = true; break; }
+      if(!own)
+         continue;
+      double pnl = HistoryDealGetDouble(d, DEAL_PROFIT) + HistoryDealGetDouble(d, DEAL_SWAP) + HistoryDealGetDouble(d, DEAL_COMMISSION)
+                   + HistoryDealGetDouble(d, DEAL_FEE);
+      debt = MathMax(0.0, debt - pnl);   // thua cong vao so, thang tru ra, so khong duoi 0
+     }
+   return debt;
   }
 
 //--- dat cap moi --------------------------------------------------------
@@ -372,6 +433,13 @@ void PlacePair()
      }
    double lot = NormLot(InpLot);
    double slD = SlDist(), tpD = TpDist();
+   if(InpRecover && tpD > 0.0 && InpRecoverPct > 0.0 && InpRecoverPct < 100.0)
+     {
+      double debt = RecoverDebt();
+      if(debt > 0.005)
+         tpD = tpD * InpRecoverPct / 100.0;   // con lo trong ngay -> TP nho lai de go
+      g_status = (debt > 0.005) ? StringFormat("Go von: so lo %.2f$ -> TP %.2f gia", debt, tpD) : g_status;
+     }
    double btp = (tpD > 0.0) ? Norm(bp + tpD) : 0.0;
    double stp = (tpD > 0.0) ? Norm(sp - tpD) : 0.0;
    double bsl = (slD > 0.0) ? Norm(bp - slD) : 0.0;
