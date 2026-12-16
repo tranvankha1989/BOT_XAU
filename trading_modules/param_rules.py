@@ -295,9 +295,16 @@ def _conflict_issues(cfg: dict, vals: dict) -> list:
             if s_dist is not None and s_dist <= 0:
                 out.append(_issue("error", ("ssb_dist",),
                                   "Mục 8: Khoảng cách Entry phải lớn hơn 0 khi chọn 'Bám giá liên tục (Siêu Scalp)'."))
+            # Ô 'Đánh đảo chiều' (16/12/2026): SL lệnh lấy từ ô TP an toàn (ssb_tp_price), ô SL ban đầu thành TP
+            rv = cfg.get("ssb_reverse")
+            rv = rv if isinstance(rv, bool) else str(rv).strip().lower() in ("1", "true", "yes", "on")
+            if rv:
+                s_slp, k_slp, nm = vals.get("ssb_tp_price"), "ssb_tp_price", "SL đặt sẵn - đảo chiều"
+            else:
+                k_slp, nm = "ssb_sl_price", "SL ban đầu khi khớp"
             if s_slp is not None and s_slp <= 0 and (s_slu is None or s_slu <= 0):
-                out.append(_issue("error", ("ssb_sl_price",),
-                                  "Mục 8: SL ban đầu khi khớp phải lớn hơn 0."))
+                out.append(_issue("error", (k_slp,),
+                                  f"Mục 8: {nm} phải lớn hơn 0."))
         else:
             if sm == "Giá hiện tại" and s_dist is not None and s_dist <= 0:
                 out.append(_issue("error", ("ssb_dist",),
