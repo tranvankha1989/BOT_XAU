@@ -1,6 +1,6 @@
 {
-  "version": "1.4.12",
+  "version": "1.4.13",
   "name": "Trading AI PRO by Kha Tran Design",
-  "release_date": "2026-12-15",
-  "description": "Phiên bản v1.4.12:\n- Mục 8 Buy Sell 2 đầu: thêm chế độ 'Bám giá liên tục (Siêu Scalp)' (mặc định mới) giống EA Siêu Scalp 2 đầu: đặt BUY STOP = Ask + khoảng cách, SELL STOP = Bid - khoảng cách, chưa khớp thì SL = 0 và có TP an toàn đặt sẵn.\n- Kéo lệnh chờ bám giá 1 chiều: giá giảm thì kéo BUY STOP xuống, giá tăng thì kéo SELL STOP lên (không bao giờ kéo ngược), hỗ trợ cả Lệnh ẢO.\n- Một bên khớp: hủy ngay bên kia, gắn SL sát ngay khi khớp (giá giật qua SL thì cắt lỗ ngay), trượt SL bám giá liên tục từ Entry để thu hẹp lỗ rồi khóa lãi.\n- Lệnh đóng xong: nghỉ vài giây (mặc định 3 giây), né giây giao nến M1 và chờ spread hạ rồi đặt cặp mới ngay, không chờ đóng nến.\n- Thông số mới Mục 8: Bước kéo lệnh chờ, SL ban đầu khi khớp, Trượt SL bám giá liên tục, TP an toàn, Nghỉ sau khi đóng lệnh. Các chế độ Nến M1..H4 / Giá hiện tại giữ nguyên như cũ."
+  "release_date": "2026-12-16",
+  "description": "Phiên bản v1.4.13:\n- Siêu Scalp 2 đầu (Mục 8): SL bám giá nhanh hơn, gần giống EA. Có luồng riêng kiểm tra khoảng 0.25 giây một lần khi đang có lệnh, không còn phụ thuộc giao diện (trước đây 1 giây trở lên).\n- Lệnh vừa khớp được gắn SL ngay. Trước đây sàn từ chối 1 lần là bot đứng yên 15 giây, có lệnh chạy hơn 30 giây không có SL.\n- Sàn từ chối dời SL thì chỉ nghỉ nửa giây rồi thử lại theo giá mới (lệnh tay và lệnh AI vẫn giữ 15 giây như cũ).\n- Mức SL mới tính theo giá mới nhất ngay trước khi gửi (BUY theo Bid, SELL theo Ask), nên sàn ít báo lỗi 'bad stops / Invalid stops' hơn.\n- Lưu ý: khoảng cách trượt SL nên để từ 0.3 trở lên; nhỏ hơn chênh lệch giá mua-bán thì sàn vẫn từ chối."
 }
