@@ -1,6 +1,6 @@
 {
-  "version": "1.4.19",
+  "version": "1.4.20",
   "name": "Trading AI PRO by Kha Tran Design",
-  "release_date": "2026-12-16",
-  "description": "Phiên bản v1.4.19 (sửa chấm thắng/thua trong lịch sử lệnh):\n- Trước đây: lệnh đóng bằng TP nhưng vẫn lỗ (TP đã bị kéo xuống dưới Entry, vd Siêu Scalp đảo chiều trượt TP khi âm) bị ghi là WIN.\n- Nay: chạm TP mà lỗ ghi là LOSS, trạng thái 'TP ĐÃ DỜI - ĐÓNG LỖ'. Win Rate và số lệnh thắng/thua tính lại theo cách này.\n- Chỉ đổi phần hiển thị và thống kê, không đổi cách vào/thoát lệnh.\n- Gồm cả v1.4.18: trượt TP khi âm đã trừ spread (EA v1.14)."
+  "release_date": "2026-12-17",
+  "description": "Phiên bản v1.4.20 (Gỡ vốn Mục 8 + lệnh Telegram tạm dừng theo phút):\n- Mục 8 có ô mới 'Gỡ vốn: còn lỗ trong ngày thì hạ TP, gỡ xong TP như cài đặt' (mặc định TẮT) và ô 'TP khi đang gỡ vốn (% TP cài đặt)' (mặc định 50).\n- Khi tick: lệnh 2 đầu thua cộng tiền lỗ vào sổ, thắng trừ ra; sổ còn lỗ thì cặp lệnh chờ mới đặt TP = % TP cài đặt, gỡ xong TP như cũ. Sang ngày mới sổ tự về 0.\n- Telegram: gõ 'dung 30' (hoặc 'dừng 30', '/pause 30') để tạm dừng bot 30 phút rồi tự chạy lại; /resume chạy lại ngay, /pause dừng hẳn.\n- EA KronosSieuScalp v1.15 (thư mục ea): thêm InpRecover / InpRecoverPct cùng luật gỡ vốn."
 }
