@@ -11,10 +11,11 @@
 //| Chi dung lenh co dung Magic Number + dung ma cua bieu do.         |
 //| InpReverse = true (16/12/2026): danh DAO CHIEU, SELL LIMIT tren   |
 //|   (Bid + khoang cach) + BUY LIMIT duoi (Ask - khoang cach);       |
-//|   SL lenh = InpTP, TP lenh = InpSL (2 o doi vai).                 |
+//|   SL lenh = InpTP, TP lenh = InpSL (2 o doi vai); khong truot SL, |
+//|   lenh am tu InpTrail -> truot TP cach InpTrail de giam lo.       |
 //+------------------------------------------------------------------+
 #property copyright "Kronos"
-#property version   "1.10"
+#property version   "1.11"
 #property description "Sieu Scalp 2 dau: BUY STOP + SELL STOP (hoac dao chieu SELL LIMIT + BUY LIMIT) bam gia, truot SL tung tick."
 
 #include <Trade\Trade.mqh>
@@ -24,7 +25,7 @@ input double InpLot           = 0.01;     // Lot moi lenh
 input double InpDist          = 1.5;      // Khoang cach lenh cho tu gia (gia)
 input double InpPendStep      = 0.0;      // Buoc keo lenh cho (gia, 0 = keo theo tung tick)
 input double InpSL            = 0.55;     // SL ban dau tinh tu gia khop (gia); dao chieu = TP (0 = khong TP)
-input double InpTrail         = 0.35;     // Truot SL bam gia (gia, 0 = tat)
+input double InpTrail         = 0.35;     // Truot SL bam gia (gia, 0 = tat); dao chieu = truot TP khi lenh am tu muc nay
 input bool   InpReverse       = false;    // Danh dao chieu: SELL LIMIT tren + BUY LIMIT duoi (SL = InpTP, TP = InpSL)
 input bool   InpTrailBESpread = false;    // Chi truot SL khi SL moi da qua Entry + spread
 input bool   InpPendByCandle  = false;    // Keo lenh cho theo mau nen M1 (do keo lenh tren xuong, xanh keo lenh duoi len)
@@ -149,6 +150,7 @@ void ManagePos(ulong t)
    double px  = isBuy ? bid : ask;   // gia dong lenh
    double gap = StopGap();
    double newSL = sl;
+   double newTP = tp;
 
    // Chua co SL (lenh cho dat khong kip SL, hoac nguoi dung xoa): gan SL ban dau; gia da vuot qua -> cat lo ngay
    double slD = SlDist();
@@ -164,8 +166,26 @@ void ManagePos(ulong t)
       newSL = init;
      }
 
-   // Truot SL bam gia tung tick khi gia da di thuan qua Entry
-   if(InpTrail > 0.0)
+   // Danh dao chieu: KHONG truot SL khi lenh duong; lenh am tu InpTrail tro len -> TRUOT TP bam gia cach InpTrail
+   // (BUY: TP = Bid + InpTrail chi ha xuong; SELL: TP = Ask - InpTrail chi nang len) de gia hoi la thoat, giam lo
+   if(InpReverse && InpTrail > 0.0 && newSL > 0.0)
+     {
+      double mvT = isBuy ? (px - open) : (open - px);
+      if(mvT <= -InpTrail + Pt() * 0.5)
+        {
+         double candT = Norm(isBuy ? px + InpTrail : px - InpTrail);
+         if(isBuy && candT < px + gap)
+            candT = Norm(px + gap);
+         if(!isBuy && candT > px - gap)
+            candT = Norm(px - gap);
+         bool betterT = (newTP <= 0.0) || (isBuy ? (candT <= newTP - Pt() * 0.5) : (candT >= newTP + Pt() * 0.5));
+         if(betterT)
+            newTP = candT;
+        }
+     }
+
+   // Truot SL bam gia tung tick khi gia da di thuan qua Entry (chi kieu thuan)
+   if(InpTrail > 0.0 && !InpReverse)
      {
       double mv = isBuy ? (px - open) : (open - px);
       if(mv > 0.0)
@@ -191,16 +211,18 @@ void ManagePos(ulong t)
         }
      }
 
-   if(newSL > 0.0 && MathAbs(newSL - sl) >= Pt() * 0.5)
+   bool chgSL = (newSL > 0.0 && MathAbs(newSL - sl) >= Pt() * 0.5);
+   bool chgTP = (MathAbs(newTP - tp) >= Pt() * 0.5);
+   if(chgSL || chgTP)
      {
       if(GetTickCount64() < g_mod_block_ms)
          return;
-      if(!trade.PositionModify(t, newSL, tp))
+      if(!trade.PositionModify(t, (newSL > 0.0) ? newSL : sl, newTP))
          g_mod_block_ms = GetTickCount64() + 300;   // san tu choi -> thu lai sau 0.3 giay theo gia moi
      }
    double lockNow = (newSL > 0.0) ? (isBuy ? newSL - open : open - newSL) : 0.0;
-   g_status = StringFormat("Dang co lenh %s #%I64u | SL %s (%+.2f gia so voi Entry)",
-                           isBuy ? "BUY" : "SELL", t, DoubleToString(newSL, _Digits), lockNow);
+   g_status = StringFormat("Dang co lenh %s #%I64u | SL %s (%+.2f gia so voi Entry) | TP %s",
+                           isBuy ? "BUY" : "SELL", t, DoubleToString(newSL, _Digits), lockNow, DoubleToString(newTP, _Digits));
   }
 
 //--- keo lenh cho bam gia 1 chieu --------------------------------------
