@@ -10978,8 +10978,22 @@ class KronosDesktopApp:
                     spread = tick.ask - tick.bid
                     rem_sec = ana_sec - (int(tick.time) % ana_sec)
                     mins, secs = divmod(rem_sec, 60)
-                    scan_state = f"CANH VÙNG {tf_str}" if self.auto_loop_running else "CHỜ"
+                    ss_ui = self._ss_mode_on(active_pk)  # Buy Sell 2 đầu không canh vùng AI (16/12/2026)
+                    scan_state = ("BUY SELL 2 ĐẦU" if ss_ui else f"CANH VÙNG {tf_str}") if self.auto_loop_running else "CHỜ"
                     tf_clock_tag = f"AI {ana_tf_str}" if ana_tf_str != tf_str else f"Nến {tf_str}"
+                    # Tiêu đề hộp tín hiệu: chế độ 2 đầu không chạy AI nên tiêu đề cũ 'ĐANG TẢI DỮ LIỆU & PHÂN TÍCH AI' đứng mãi
+                    try:
+                        if ss_ui:
+                            t_ss = (f"BOT BUY SELL 2 ĐẦU {'ĐANG CHẠY' if self.auto_loop_running else 'ĐANG DỪNG'} ({symbol}) - không dùng AI")
+                            if self.signal_title_lbl.cget("text") != t_ss:
+                                self.signal_title_lbl.config(text=t_ss, fg=GOLD_ACCENT)
+                            self.__dict__["_ss_title_shown"] = True
+                        elif self.__dict__.pop("_ss_title_shown", False):
+                            self.signal_title_lbl.config(
+                                text=self._sig_title or f"ĐANG TẢI DỮ LIỆU & PHÂN TÍCH AI ({symbol})...",
+                                fg=self._sig_color or GOLD_ACCENT)
+                    except Exception:
+                        pass
                     self.live_clock_lbl.config(
                         text=f"{dot} {now_str} | [{active_pk}] Bid:{tick.bid:.2f} Ask:{tick.ask:.2f} (Spr:{spread:.2f}$) | ⏳{tf_clock_tag}: {mins:02d}p:{secs:02d}s [{scan_state}]"
                     )
@@ -19269,6 +19283,9 @@ class KronosDesktopApp:
 
         status_text = ""
         text_color = "#ffffff"
+        # Buy Sell 2 đầu (16/12/2026): các khóa nghỉ của chế độ AI (SL nhanh, chuỗi thua, chốt chùm, tự chấm AI) không chặn
+        # bot 2 đầu -> không hiện để khỏi hiểu nhầm bot đang nghỉ
+        ai_pauses = not self._ss_mode_on(pk)
 
         # 1. Khóa do chạm giới hạn Lãi ngày / Cắt lỗ ngày
         if self._is_daily_limit_locked(pk):
@@ -19277,7 +19294,7 @@ class KronosDesktopApp:
             text_color = "#ffffff" if "LÃI" in reason.upper() else RED_DOWN
 
         # 2. Tạm nghỉ do lệnh dính SL nhanh (Lỗi / Cắt lỗ -> Màu đỏ)
-        elif fscd is not None and now < fscd:
+        elif ai_pauses and fscd is not None and now < fscd:
             rem_sec = max(0, int((fscd - now).total_seconds()))
             m, s = divmod(rem_sec, 60)
             cfg = self._get_profile_cfg(pk)
@@ -19286,7 +19303,7 @@ class KronosDesktopApp:
             text_color = RED_DOWN
 
         # 3. Tạm nghỉ sau chuỗi thua liên tiếp (Lỗi / Cắt lỗ -> Màu đỏ)
-        elif cd is not None and now < cd:
+        elif ai_pauses and cd is not None and now < cd:
             losses = self.consec_loss_count if pk == self.active_profile_key else ctx.get("consec_loss_count", 0)
             rem_sec = max(0, int((cd - now).total_seconds()))
             m, s = divmod(rem_sec, 60)
@@ -19294,14 +19311,14 @@ class KronosDesktopApp:
             text_color = RED_DOWN
 
         # 4. Tạm nghỉ sau khi chốt lời chùm lệnh (Bình thường sau chốt lời -> Màu trắng)
-        elif bcd is not None and now < bcd:
+        elif ai_pauses and bcd is not None and now < bcd:
             rem_sec = max(0, int((bcd - now).total_seconds()))
             m, s = divmod(rem_sec, 60)
             status_text = f"[{pk}] Tạm ngưng giao dịch do sau chốt chùm [{m:02d}p:{s:02d}s]"
             text_color = "#ffffff"
 
         # 4.5. Tự chấm điểm AI: AI gần đây đoán sai nhiều -> tạm nghỉ vào lệnh mới (Cảnh báo -> Màu cam)
-        elif is_running and ctx.get("_ai_selfcheck_paused") and ctx.get("_ai_selfcheck_msg"):
+        elif ai_pauses and is_running and ctx.get("_ai_selfcheck_paused") and ctx.get("_ai_selfcheck_msg"):
             status_text = f"[{pk}] {ctx.get('_ai_selfcheck_msg')}"
             text_color = "#ff9800"
 

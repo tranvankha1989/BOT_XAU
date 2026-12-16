@@ -83,5 +83,26 @@ class TestPlaceLock(unittest.TestCase):
         self.assertIn("đang đặt cặp lệnh trước", msg)
 
 
+class TestStatusBarSsMode(unittest.TestCase):
+    def _status(self, method):
+        from datetime import datetime, timedelta
+        app = object.__new__(b.KronosDesktopApp)
+        app.bot_status_frame = mock.Mock()
+        app.bot_status_text_lbl = mock.Mock()
+        app.active_profile_key = "XAUUSD"
+        app.auto_loop_running = True
+        app.cooldown_until = None
+        app.fast_sl_cooldown_until = datetime.now() + timedelta(minutes=3)
+        app.profile_ctx = {"XAUUSD": {}}
+        app._is_daily_limit_locked = mock.Mock(return_value=False)
+        app._get_profile_cfg = mock.Mock(return_value={"trade_method": method, "analysis_tf": "M1"})
+        app._update_bot_status_bar("XAUUSD")
+        return app.bot_status_text_lbl.config.call_args.kwargs["text"]
+
+    def test_che_do_2_dau_khong_hien_tam_ngung_sl_nhanh_cua_ai(self):
+        self.assertIn("SL nhanh", self._status(b.TRADE_METHODS[0]))
+        self.assertEqual(self._status(b.TRADE_METHODS[1]), "")
+
+
 if __name__ == "__main__":
     unittest.main()
