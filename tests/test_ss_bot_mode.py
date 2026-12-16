@@ -256,7 +256,7 @@ class TestSsModeConfig(unittest.TestCase):
         keys = b.KronosDesktopApp.SETTINGS_SECTION_MAP[8][1]
         for k in keys:
             self.assertIn(k, b.PARAM_HELP_GUIDE)
-            if k != "ssb_mode":
+            if k not in ("ssb_mode", "ssb_trail_be_spread", "ssb_pend_candle"):  # ô tích không có luật ô số
                 self.assertIn(k, param_rules.NUMERIC_RULES)
 
 
@@ -444,6 +444,89 @@ class TestSieuScalp2Dau(unittest.TestCase):
         app._ss_mgr_run.assert_not_called()  # luồng nhanh vừa quản lý -> giao diện không quản lý chồng
         rows = app._manual_tab_render.call_args.args[0]
         self.assertEqual([r["status"] for r in rows if r["ticket"] == 9], ["Bot 2 đầu: x"])
+
+    def test_o_chi_truot_sl_khi_khoa_duoc_entry_cong_spread(self):
+        # BUY vào 4207.28, SL 4206.73, trượt 0.35, spread 0.20
+        def step(app, bid, flag):
+            with mock.patch.object(b, "mt5", self._fake_scalp_mt5(bid=bid, ask=round(bid + 0.2, 2))):
+                app._manual_be_step("XAUUSDm", 1e9, 0.2, act=True, trig_price=True, magics=app._ss_magic_set(),
+                                    st_key="XAUUSDm|ss", kind="ss", sl_price=0.55, trail_price=0.35,
+                                    trail_be_spread=flag)
+            c = app._dispatch_pos_action_async.call_args
+            return None if c is None else c.args[3]
+
+        p1 = _pos(705, magic=VM, price_open=4207.28, price_current=4207.48, sl=4206.73, tp=4222.28)
+        # TẮT: Bid 4207.48 -> SL kéo ngay lên 4207.13 (vẫn dưới Entry)
+        self.assertEqual(step(_app([p1]), 4207.48, False), 4207.13)
+        # BẬT: SL mới 4207.13 chưa qua Entry -> giữ SL ban đầu
+        self.assertIsNone(step(_app([p1]), 4207.48, True))
+        # BẬT: Bid 4207.80 -> SL mới 4207.45 = Entry + 0.17 < spread 0.20 -> vẫn chờ
+        self.assertIsNone(step(_app([p1]), 4207.80, True))
+        # BẬT: Bid 4208.00 -> SL mới 4207.65 = Entry + 0.37 >= spread 0.20 -> bắt đầu trượt
+        self.assertEqual(step(_app([p1]), 4208.00, True), 4207.65)
+
+    def test_o_keo_lenh_cho_theo_mau_nen_m1(self):
+        app = _app([])
+        pcfg = dict(b.DEFAULT_PROFILE_SETTINGS["XAUUSD"], symbol="XAUUSDm", ssb_pend_candle=True)
+        app._get_profile_cfg = mock.Mock(return_value=pcfg)
+        app._ss_modify_pending_order = mock.Mock(return_value=True)
+        pr = {"sym": "XAUUSDm", "buy": 501, "sell": 502, "filled": False, "auto": True, "pk": "XAUUSD", "scalp": True}
+        o_buy = types.SimpleNamespace(ticket=501, price_open=4195.88, sl=0.0, tp=4210.88)
+        o_sell = types.SimpleNamespace(ticket=502, price_open=4192.64, sl=0.0, tp=4177.64)
+        pend = {501: o_buy, 502: o_sell}
+
+        def call(bid, ask, t, o, c):
+            fake = self._fake_scalp_mt5(bid=bid, ask=ask)
+            fake.TIMEFRAME_M1 = 1
+            fake.copy_rates_from_pos = lambda s, tf, pos, n: [{"time": t, "open": o, "close": c}]
+            app._ss_modify_pending_order.reset_mock()
+            with mock.patch.object(b, "mt5", fake):
+                app._ss_trail_pending_pair(pr, pend, sync=True)
+            return [(c_.args[1], c_.args[2]) for c_ in app._ss_modify_pending_order.call_args_list]
+
+        # Lần đầu: chỉ ghi nhớ nến đã đóng lúc đặt cặp, không kéo (dù giá đã giảm đủ để kéo BUY STOP)
+        self.assertEqual(call(4193.60, 4193.80, 600, 4194.0, 4193.5), [])
+        # Cùng nến đó: không kéo lại
+        self.assertEqual(call(4193.60, 4193.80, 600, 4194.0, 4193.5), [])
+        # Nến mới đóng ĐỎ -> chỉ kéo BUY STOP xuống Ask + 1.5 = 4195.30
+        self.assertEqual(call(4193.60, 4193.80, 660, 4194.0, 4193.5), [(501, 4195.3)])
+        # Nến mới đóng XANH, giá tăng -> chỉ kéo SELL STOP lên Bid - 1.5 = 4193.30 (BUY STOP để yên)
+        o_buy.price_open = 4195.30
+        self.assertEqual(call(4194.80, 4195.00, 720, 4194.0, 4194.8), [(502, 4193.3)])
+        # Nến đỏ nhưng giá đang cao: BUY STOP không bị đẩy lên (vẫn chỉ kéo 1 chiều)
+        o_sell.price_open = 4193.30
+        self.assertEqual(call(4194.80, 4195.00, 780, 4195.0, 4194.8), [])
+
+    def test_2_o_moi_du_6_buoc_va_mac_dinh_tat(self):
+        for pk in ("XAUUSD", "BTCUSD"):
+            for k in ("ssb_trail_be_spread", "ssb_pend_candle"):
+                self.assertIs(b.DEFAULT_PROFILE_SETTINGS[pk][k], False)
+        keys8 = b.KronosDesktopApp.SETTINGS_SECTION_MAP[8][1]
+        for k in ("ssb_trail_be_spread", "ssb_pend_candle"):
+            self.assertIn(k, keys8)
+            self.assertIn(k, b.PARAM_HELP_GUIDE)
+        src = open(b.__file__, encoding="utf-8").read()
+        self.assertIn('"ssb_trail_be_spread": self.ssb_trail_be_spread_var', src)
+        self.assertIn('"ssb_pend_candle": self.ssb_pend_candle_var', src)
+
+    def test_sl_nhich_theo_tung_diem_gia(self):
+        # SL đang 4207.13, Bid lên 4207.50 -> SL mới 4207.15 (chỉ hơn 0.02): vẫn nhích (trước đây phải hơn >= 0.05)
+        p1 = _pos(706, magic=VM, price_open=4207.28, price_current=4207.50, sl=4207.13, tp=4222.28)
+        app = _app([p1])
+        with mock.patch.object(b, "mt5", self._fake_scalp_mt5(bid=4207.50, ask=4207.70)):
+            app._manual_be_step("XAUUSDm", 1e9, 0.2, act=True, trig_price=True, magics=app._ss_magic_set(),
+                                st_key="XAUUSDm|ss", kind="ss", sl_price=0.55, trail_price=0.35)
+        self.assertEqual(app._dispatch_pos_action_async.call_args.args[3], 4207.15)
+
+    def test_luong_nhanh_keo_lenh_cho_khi_chua_khop(self):
+        app = _app([])
+        pcfg = dict(b.DEFAULT_PROFILE_SETTINGS["XAUUSD"], symbol="XAUUSDm", trade_method=b.TRADE_METHODS[1])
+        app._get_profile_cfg = mock.Mock(side_effect=lambda pk=None: pcfg if pk == "XAUUSD" else {"symbol": ""})
+        app._ss_mgr_run = mock.Mock(return_value=[])
+        app._ss_list = [{"sym": "XAUUSDm", "buy": 501, "sell": 502, "filled": False, "auto": True, "pk": "XAUUSD", "scalp": True}]
+        app._ss_tick = mock.Mock()
+        self.assertEqual(app._ss_fast_pass(), (True, True))
+        app._ss_tick.assert_called_once_with(trail_sync=True)
 
     def test_nghi_cooldown_va_tranh_giay_giao_nen_sau_khi_dong(self):
         app = _app([_pos(701, magic=VM)])
