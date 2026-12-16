@@ -12117,6 +12117,9 @@ class KronosDesktopApp:
         is_new_order = is_deal and ("position" not in request)
         is_close_order = is_deal and ("position" in request)
         close_pos_ticket = request.get("position") if is_close_order else None
+        # Đặt lệnh CHỜ mới (16/12/2026): gặp TIMEOUT / CONNECTION / None cũng KHÔNG gửi lại (như lệnh mở mới), tra orders_get
+        # xem lệnh chờ đã lên sàn chưa; trước đây bị gửi lại -> có thể ra 2 lệnh chờ, 1 lệnh bot không theo dõi
+        is_new_pending = (request.get("action") == getattr(mt5, "TRADE_ACTION_PENDING", 5))
 
         # Mã lỗi có thể thử lại an toàn
         safe_retry_codes = {
@@ -12159,6 +12162,17 @@ class KronosDesktopApp:
                     before_tickets = {p.ticket for p in _before_raw}
             else:
                 before_tickets = set()
+            before_orders = None  # ticket lệnh chờ có sẵn (None = không đọc được, không tra lại được sau timeout)
+            if is_new_pending and symbol:
+                try:
+                    _bo = mt5.orders_get(symbol=symbol)
+                    if _bo is not None:
+                        before_orders = {int(o.ticket) for o in _bo}
+                    else:
+                        _e = mt5.last_error()
+                        before_orders = set() if (isinstance(_e, tuple) and _e and _e[0] == 1) else None
+                except Exception:
+                    before_orders = None
 
             last_res = None
             for attempt in range(1, max_retries + 1):
@@ -12244,6 +12258,36 @@ class KronosDesktopApp:
                     # Nếu không tìm thấy position mới -> Trả thất bại, KHÔNG gửi lại để tránh đúp lệnh
                     self._write_file_log(
                         f"[MT5_ORDER_FAILED - {context_tag}] Không tìm thấy lệnh mở mới sau timeout ({symbol}, code={rc}) -> Trả về thất bại an toàn, không gửi lại.",
+                        is_error=True
+                    )
+                    break
+
+                if is_new_pending and (last_res is None or rc in network_uncertain_codes):
+                    time.sleep(0.15)
+                    found_o = None
+                    try:
+                        if before_orders is not None:
+                            r_px = float(request.get("price", 0.0) or 0.0)
+                            for o in (mt5.orders_get(symbol=symbol) or []):
+                                o_vol = float(getattr(o, "volume_initial", 0.0) or getattr(o, "volume_current", 0.0) or 0.0)
+                                if (int(o.ticket) not in before_orders and getattr(o, "magic", None) == request.get("magic")
+                                        and getattr(o, "type", None) == request.get("type")
+                                        and abs(o_vol - float(request.get("volume", 0.0) or 0.0)) < 1e-4
+                                        and abs(float(getattr(o, "price_open", 0.0) or 0.0) - r_px) <= 1.5 * (10 ** -digits)):
+                                    found_o = o
+                                    break
+                    except Exception:
+                        found_o = None
+                    if found_o is not None:
+                        self._write_file_log(
+                            f"[MT5_ORDER_DEDUP - {context_tag}] Lệnh chờ #{found_o.ticket} đã lên sàn dù gặp sự cố mạng ({symbol}, code={rc}) -> coi là thành công."
+                        )
+                        return True, types.SimpleNamespace(retcode=10008, order=int(found_o.ticket), deal=0,
+                                                           price=float(getattr(found_o, "price_open", 0.0) or 0.0),
+                                                           comment="recovered"), ""
+                    self._write_file_log(
+                        f"[MT5_ORDER_FAILED - {context_tag}] Đặt lệnh chờ gặp sự cố mạng ({symbol}, code={rc}), không thấy lệnh chờ mới "
+                        f"-> trả thất bại, KHÔNG gửi lại (tránh đặt đúp). Nếu MT5 vẫn hiện lệnh chờ lạ, hãy tự hủy.",
                         is_error=True
                     )
                     break
@@ -14263,7 +14307,11 @@ class KronosDesktopApp:
                 return f"{head}: ô 'SL tự đặt' của {name} đang = 0. Hãy đặt số USD > 0 để lệnh chờ có SL."
             if cfg["lot"] <= 0 or cfg["dist"] < 0 or (cfg["dist"] <= 0 and not tf_key):
                 return f"{head}: ô 'Lot' phải lớn hơn 0; ô 'Khoảng cách' phải lớn hơn 0 (đặt theo nến thì được = 0)."
-        if self.__dict__.get("_ss_busy"):
+        # Khóa nguyên tử (sửa 16/12/2026): trước dùng cờ đọc-rồi-ghi, vòng AUTO + Telegram 'ss' cùng lúc có thể đặt 2 cặp
+        place_lk = self.__dict__.get("_ss_place_lk")
+        if place_lk is None:
+            place_lk = self.__dict__.setdefault("_ss_place_lk", threading.Lock())
+        if not place_lk.acquire(blocking=False):
             return f"{head}: đang đặt cặp lệnh trước, chờ chút."
         self.__dict__["_ss_busy"] = True
         try:
@@ -14393,6 +14441,7 @@ class KronosDesktopApp:
             return f"{head}: lỗi khi đặt lệnh ({e})."
         finally:
             self.__dict__["_ss_busy"] = False
+            place_lk.release()
 
     def _ss_cancel(self, pk: str, cfg: dict, auto_only: bool = False) -> str:
         """Hủy mọi lệnh chờ 2 đầu chưa khớp của mã (luồng nền / luồng nghe Telegram). auto_only: chỉ cặp bot tự đặt."""
@@ -15508,7 +15557,9 @@ class KronosDesktopApp:
                 cache[pk] = (time.monotonic(), rows)
                 busy = busy or bool(rows)
             # Cặp lệnh chờ Siêu Scalp chưa khớp: kéo bám giá + bắt khớp/hủy bên kia ngay ở nhịp nhanh (16/12/2026)
-            if not rows and self._ss_mode_on(pk) and self._ss_auto_waiting(pk, sym_b):
+            # Sửa 16/12/2026: 1 bên vừa khớp (đã có lệnh mở) mà bên kia còn chờ -> vẫn chạy để hủy bên kia ngay; trước đây
+            # chỉ chạy khi chưa có lệnh nên bên kia chờ vòng AUTO 0.5 giây / vòng giao diện 1 giây mới bị hủy (dễ khớp cả 2 bên)
+            if (rows or self._ss_mode_on(pk)) and self._ss_auto_waiting(pk, sym_b):
                 busy = True
                 self._ss_tick_sync()
         return active, busy
