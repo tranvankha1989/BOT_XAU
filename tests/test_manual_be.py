@@ -64,6 +64,7 @@ def _app(positions=None):
     app.active_profile_key = "XAUUSD"
     app.profile_settings = {"XAUUSD": {"symbol": "XAUUSDm"}, "BTCUSD": {"symbol": "BTCUSDm"}}
     app._loading_settings = False
+    app.daily_limit_locked_date = None  # app thật tạo ở __init__ (bot 2 đầu kiểm giới hạn Lãi/Lỗ ngày, 16/12/2026)
     return app
 
 

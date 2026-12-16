@@ -11099,6 +11099,9 @@ class KronosDesktopApp:
             realized = 0.0
             consec_losses = 0
             last_loss_deal = None
+            # Lệnh bot 2 đầu cùng loại thật/ảo (16/12/2026, người dùng duyệt): cộng vào lãi/lỗ ngày để Lãi ngày / Cắt lỗ ngày
+            # dừng được cả Siêu Scalp; KHÔNG tính vào chuỗi thua của AI
+            ss_like = self._ss_magic_like(target_magic)
             for d in deals:
                 if symbol and d.symbol and d.symbol != symbol:
                     continue
@@ -11114,10 +11117,13 @@ class KronosDesktopApp:
                     pos_magic = self._resolve_position_magic(d.position_id, entry_by_pos)
                     if pos_magic is None:
                         continue
-                    if pos_magic != target_magic:
+                    is_ss_deal = (pos_magic == ss_like)
+                    if pos_magic != target_magic and not is_ss_deal:
                         continue
                     net_pnl = float(d.profit + d.swap + d.commission + getattr(d, "fee", 0.0))
                     realized += net_pnl
+                    if is_ss_deal:
+                        continue
                     if net_pnl < -0.05:
                         consec_losses += 1
                         last_loss_deal = d
@@ -14167,6 +14173,17 @@ class KronosDesktopApp:
             ctx["pending_pullback_order"] = None
             if pk == self.active_profile_key:
                 self.pending_pullback_order = None
+        # Chạm Lãi ngày / Cắt lỗ ngày (16/12/2026, người dùng duyệt): hủy cặp chờ chưa khớp, không đặt cặp mới tới hết ngày;
+        # lệnh 2 đầu đang chạy vẫn được quản lý SL tới khi đóng
+        if self._is_daily_limit_locked(pk):
+            if self._ss_auto_waiting(pk, symbol):
+                self._ss_auto_cleanup(pk, symbol)
+            now_d = time.monotonic()
+            if now_d - ctx.get("_ss_daily_log_ts", -1e9) >= 600.0:
+                ctx["_ss_daily_log_ts"] = now_d
+                self.log(f"[Bot 2 đầu] {symbol}: {ctx.get('daily_limit_reason') or 'chạm giới hạn Lãi/Lỗ ngày'} -> "
+                         "ngừng đặt cặp lệnh chờ mới tới hết ngày (lệnh đang chạy vẫn giữ SL tới khi đóng).")
+            return
         cfg = dict(self._ss_bot_cfg(pk), symbol=symbol)
         is_scalp = (cfg.get("mode") == self.SS_MODE_SCALP)
         bad = None

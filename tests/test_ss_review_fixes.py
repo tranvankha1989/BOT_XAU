@@ -203,5 +203,42 @@ class TestSsModeGiamTai(unittest.TestCase):
         app._ss_release_ai_model.assert_called_once()
 
 
+class TestGioiHanNgay2Dau(unittest.TestCase):
+    def test_cham_gioi_han_ngay_thi_huy_cap_cho_va_khong_dat_moi(self):
+        from datetime import datetime
+        app = _app([])
+        app.profile_ctx = {"XAUUSD": {"daily_limit_reason": "Chạm Cắt lỗ ngày (-20.00$ <= -20.0$)"}}
+        app.daily_limit_locked_date = datetime.now(tz=b.VN_TZ).strftime("%Y-%m-%d")
+        app._ss_list = [{"sym": "XAUUSDm", "buy": 501, "sell": 502, "filled": False, "auto": True, "pk": "XAUUSD", "scalp": True}]
+        app._ss_auto_cleanup = mock.Mock()
+        app._ss_place = mock.Mock()
+        app._ss_auto_step("XAUUSD", "XAUUSDm", "M1")
+        app._ss_auto_cleanup.assert_called_once_with("XAUUSD", "XAUUSDm")
+        app._ss_place.assert_not_called()
+        self.assertIn("ngừng đặt cặp", app.log.call_args.args[0])
+
+
+class TestLaiLoNgayGomLenh2Dau(Base):
+    def test_lai_lo_ngay_cong_lenh_2_dau_nhung_khong_tinh_chuoi_thua(self):
+        import time as _t
+        m = self.m
+        m.DEAL_ENTRY_IN, m.DEAL_ENTRY_OUT, m.DEAL_ENTRY_INOUT, m.DEAL_TYPE_BUY, m.DEAL_TYPE_SELL = 0, 1, 2, 0, 1
+        now = int(_t.time())
+
+        def deal(pid, entry, magic, profit):
+            return SimpleNamespace(position_id=pid, entry=entry, magic=magic, symbol="XAUUSDm", time=now,
+                                   type=0, profit=profit, swap=0.0, commission=0.0, fee=0.0, ticket=pid * 10 + entry)
+        m.history_deals_get = mock.Mock(return_value=(
+            deal(1, 0, 777, 0.0), deal(1, 1, 777, -3.0),            # lệnh AI lỗ 3
+            deal(2, 0, 20261208, 0.0), deal(2, 1, 20261208, -2.0),  # lệnh 2 đầu lỗ 2
+            deal(3, 0, 20261208, 0.0), deal(3, 1, 20261208, -1.0),  # lệnh 2 đầu lỗ 1
+        ))
+        app = make_app(_cached_deals_by_sym={}, profile_ctx={"XAUUSD": {}})
+        app._get_profile_magic_number = mock.Mock(return_value=777)
+        realized, consec, _last = app._get_today_deals_stats(symbol="XAUUSDm", profile_key="XAUUSD")
+        self.assertAlmostEqual(realized, -6.0)
+        self.assertEqual(consec, 1)  # chỉ lệnh AI
+
+
 if __name__ == "__main__":
     unittest.main()
