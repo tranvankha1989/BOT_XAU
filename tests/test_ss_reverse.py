@@ -1,0 +1,157 @@
+"""Siêu Scalp ĐẢO CHIỀU (ô ssb_reverse, 16/12/2026): SELL LIMIT trên + BUY LIMIT dưới, SL lệnh = ô TP an toàn,
+TP lệnh = ô SL ban đầu; tắt ô = cách cũ BUY STOP + SELL STOP. Toàn bộ mock, không MT5 thật."""
+import os
+import sys
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "tests"))
+import mt5_scalping_bot as b  # noqa: E402
+from trading_modules import param_rules  # noqa: E402
+from test_manual_be import _app  # noqa: E402
+from test_ss_bot_mode import TestSieuScalp2Dau, VM  # noqa: E402
+
+_fake = TestSieuScalp2Dau._fake_scalp_mt5
+SCALP = b.KronosDesktopApp.SS_MODE_SCALP
+
+
+def _cfg(rev, **kw):
+    c = {"on": True, "symbol": "XAUUSDm", "mode": SCALP, "dist": 1.5, "pend_step": 0.2, "lot": 0.01,
+         "sl_price": 15.0, "tp_price": 0.55, "trail_price": 0.35, "sl_usd": 5.0, "reverse": rev}
+    c.update(kw)
+    return c
+
+
+class TestDocCauHinh(unittest.TestCase):
+    def _read(self, rev):
+        app = _app([])
+        pcfg = dict(b.DEFAULT_PROFILE_SETTINGS["XAUUSD"], symbol="XAUUSDm", ssb_reverse=rev,
+                    ssb_sl_price="0.55", ssb_tp_price="15.0")
+        app._get_profile_cfg = mock.Mock(return_value=pcfg)
+        return app._ss_bot_cfg("XAUUSD")
+
+    def test_bat_dao_chieu_thi_2_o_doi_vai(self):
+        c = self._read(True)
+        self.assertTrue(c["reverse"])
+        self.assertEqual((c["sl_price"], c["tp_price"]), (15.0, 0.55))
+
+    def test_tat_thi_giu_cach_cu(self):
+        c = self._read(False)
+        self.assertFalse(c["reverse"])
+        self.assertEqual((c["sl_price"], c["tp_price"]), (0.55, 15.0))
+
+
+class TestDatCap(unittest.TestCase):
+    def _place(self, cfg):
+        app = _app([])
+        app._sigcopy_send_pending = mock.Mock(side_effect=[(True, SimpleNamespace(order=501), ""),
+                                                           (True, SimpleNamespace(order=502), "")])
+        with mock.patch.object(b, "mt5", _fake(None, bid=4194.14, ask=4194.38)):
+            msg = app._ss_place("XAUUSD", cfg, magic=VM, auto=True)
+        reqs = [c.args[0] for c in app._sigcopy_send_pending.call_args_list]
+        return app, msg, reqs
+
+    def test_dao_chieu_dat_buy_limit_duoi_sell_limit_tren(self):
+        app, msg, reqs = self._place(_cfg(True))
+        buy, sell = reqs
+        self.assertEqual((buy["type"], sell["type"]), (2, 3))
+        self.assertEqual((buy["price"], sell["price"]), (4192.88, 4195.64))  # Ask - 1.5, Bid + 1.5
+        self.assertEqual((buy["sl"], buy["tp"]), (4177.88, 4193.43))     # SL 15 dưới, TP 0.55 trên
+        self.assertEqual((sell["sl"], sell["tp"]), (4210.64, 4195.09))   # SL 15 trên, TP 0.55 dưới
+        pr = app._ss_pairs()[-1]
+        self.assertTrue(pr.get("rev"))
+        self.assertEqual((pr["buy"], pr["sell"]), (501, 502))
+        self.assertIn("SELL LIMIT", msg)
+
+    def test_dao_chieu_tp_nho_hon_spread_thi_chua_dat(self):
+        app, msg, reqs = self._place(_cfg(True, tp_price=0.2))  # spread 0.24
+        self.assertEqual(reqs, [])
+        self.assertIn("nhỏ hơn spread", msg)
+
+    def test_tat_dao_chieu_van_la_buy_stop_tren_sell_stop_duoi(self):
+        app, _msg, reqs = self._place(_cfg(False, sl_price=0.55, tp_price=15.0))
+        buy, sell = reqs
+        self.assertEqual((buy["type"], sell["type"]), (4, 5))
+        self.assertEqual((buy["price"], sell["price"]), (4195.88, 4192.64))
+        self.assertFalse(app._ss_pairs()[-1].get("rev"))
+
+
+class TestKeoLenhCho(unittest.TestCase):
+    def _app(self, **extra):
+        app = _app([])
+        pcfg = dict(b.DEFAULT_PROFILE_SETTINGS["XAUUSD"], symbol="XAUUSDm", ssb_reverse=True, **extra)
+        app._get_profile_cfg = mock.Mock(return_value=pcfg)
+        app._ss_modify_pending_order = mock.Mock(return_value=True)
+        return app
+
+    @staticmethod
+    def _pair():
+        pr = {"sym": "XAUUSDm", "buy": 501, "sell": 502, "filled": False, "auto": True, "pk": "XAUUSD",
+              "scalp": True, "rev": True}
+        o_buy = SimpleNamespace(ticket=501, price_open=4192.88, sl=4177.88, tp=4193.43)
+        o_sell = SimpleNamespace(ticket=502, price_open=4195.64, sl=4210.64, tp=4195.09)
+        return pr, {501: o_buy, 502: o_sell}
+
+    def test_gia_tang_keo_buy_limit_len_khong_day_sell_limit(self):
+        app = self._app()
+        pr, pend = self._pair()
+        with mock.patch.object(b, "mt5", _fake(None, bid=4194.80, ask=4195.00)):
+            app._ss_trail_pending_pair(pr, pend, sync=True)
+        calls = [c.args[1:] for c in app._ss_modify_pending_order.call_args_list]
+        # BUY LIMIT 4192.88 -> 4193.50 (Ask - 1.5), SL/TP đi theo, giữ khoảng cách
+        self.assertEqual(calls, [(501, 4193.5, 4178.5, 4194.05)])
+
+    def test_gia_giam_keo_sell_limit_xuong_khong_ha_buy_limit(self):
+        app = self._app()
+        pr, pend = self._pair()
+        with mock.patch.object(b, "mt5", _fake(None, bid=4193.50, ask=4193.70)):
+            app._ss_trail_pending_pair(pr, pend, sync=True)
+        calls = [c.args[1:] for c in app._ss_modify_pending_order.call_args_list]
+        self.assertEqual(calls, [(502, 4195.0, 4210.0, 4194.45)])
+
+    def test_keo_theo_mau_nen_do_keo_tren_xanh_keo_duoi(self):
+        app = self._app(ssb_pend_candle=True)
+        pr, _pend = self._pair()
+        # 2 lệnh đều đang xa giá (cả 2 đều cần kéo): nến đỏ chỉ được kéo lệnh trên (SELL LIMIT), nến xanh chỉ lệnh dưới
+        pend = {501: SimpleNamespace(ticket=501, price_open=4191.00, sl=4176.00, tp=4191.55),
+                502: SimpleNamespace(ticket=502, price_open=4197.00, sl=4212.00, tp=4196.45)}
+        for (o, c), want in (((4195.0, 4194.0), [502]), ((4194.0, 4195.0), [501])):
+            app._ss_modify_pending_order.reset_mock()
+            pr["cc_t"] = 100
+            fk = _fake(None, bid=4194.00, ask=4194.20)
+            fk.TIMEFRAME_M1 = 1
+            fk.copy_rates_from_pos = lambda s, tf, pos, n, o=o, c=c: [{"time": 160, "open": o, "close": c}]
+            with mock.patch.object(b, "mt5", fk):
+                app._ss_trail_pending_pair(pr, pend, sync=True)
+            self.assertEqual([x.args[1] for x in app._ss_modify_pending_order.call_args_list], want)
+
+
+class TestCauHinhVaLuatO(unittest.TestCase):
+    def test_du_6_buoc_va_mac_dinh_tat(self):
+        for pk in ("XAUUSD", "BTCUSD"):
+            self.assertIs(b.DEFAULT_PROFILE_SETTINGS[pk]["ssb_reverse"], False)
+        self.assertIn("ssb_reverse", b.KronosDesktopApp.SETTINGS_SECTION_MAP[8][1])
+        self.assertIn("ssb_reverse", b.PARAM_HELP_GUIDE)
+        src = open(b.__file__, encoding="utf-8").read()
+        self.assertIn('"ssb_reverse": self.ssb_reverse_var', src)
+
+    def _errs(self, rev, slp, tpp):
+        cfg = dict(b.DEFAULT_PROFILE_SETTINGS["XAUUSD"], ssb_mode=SCALP, ssb_reverse=rev,
+                   ssb_sl_price=slp, ssb_tp_price=tpp, ssb_sl_usd="0")
+        return [i for i in param_rules.validate_param_values(cfg) if i["level"] == "error"]
+
+    def test_dao_chieu_bat_buoc_o_tp_cu_lam_sl(self):
+        errs = self._errs(True, "0.55", "0")
+        self.assertTrue(any("ssb_tp_price" in i["keys"] for i in errs))
+        self.assertEqual(self._errs(True, "0", "15"), [])
+
+    def test_cach_cu_van_bat_buoc_o_sl(self):
+        errs = self._errs(False, "0", "15")
+        self.assertTrue(any("ssb_sl_price" in i["keys"] for i in errs))
+
+
+if __name__ == "__main__":
+    unittest.main()
