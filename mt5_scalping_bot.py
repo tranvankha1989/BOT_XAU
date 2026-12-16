@@ -8925,6 +8925,46 @@ class KronosDesktopApp:
                     "reply_markup": self._get_telegram_inline_keyboard()
                 })
 
+    def _tg_pause_cancel(self):
+        """Hủy hẹn giờ tự chạy lại của lệnh Telegram 'dung N' (khi gõ /pause, /resume hoặc 'dung' mới)."""
+        t = self.__dict__.get("_tg_pause_timer")
+        if t is not None:
+            try:
+                t.cancel()
+            except Exception:
+                pass
+        self._tg_pause_timer = None
+
+    def _tg_timed_pause(self, mins: int, pks: list):
+        """Lệnh Telegram 'dung N' (16/12/2026, người dùng yêu cầu): dừng AUTO các hồ sơ đang chạy, sau N phút tự bật lại đúng các hồ sơ đó.
+        Chỉ hẹn giờ trong bộ nhớ (tắt app thì mất hẹn). Gọi từ luồng Telegram: đổi giao diện qua _ui_after."""
+        self._tg_pause_cancel()
+        pks = list(pks)
+        for pk in pks:
+            self._ui_after(0, lambda p=pk: self.stop_auto_scan(p))
+
+        def _resume():
+            if self.__dict__.get("_tg_pause_timer") is not t:
+                return
+            self._tg_pause_timer = None
+            for pk in pks:
+                self._ui_after(0, lambda p=pk: self.start_auto_scan(p))
+            try:
+                self.log(f"[Telegram] Hết {mins} phút tạm dừng (lệnh 'dung {mins}') -> bot chạy lại.")
+                self._telegram_queue.put((f"[TRADING AI PRO] Hết {mins} phút tạm dừng: bot đã chạy lại "
+                                          f"({datetime.now(tz=VN_TZ).strftime('%H:%M:%S')}).", None))
+            except Exception:
+                pass
+
+        t = threading.Timer(mins * 60.0, _resume)
+        t.daemon = True
+        self._tg_pause_timer = t
+        t.start()
+        try:
+            self.log(f"[Telegram] Tạm dừng bot {mins} phút theo lệnh 'dung {mins}', hết giờ tự chạy lại.")
+        except Exception:
+            pass
+
     def _handle_telegram_command(self, text: str, chat_id: str, token: str, from_id: str = None, in_group: bool = False):
         """Xử lý lệnh từ điện thoại gửi về qua tin nhắn văn bản.
         from_id: ID người gửi (None = gọi cũ, coi như chủ chat riêng). in_group: tin trong nhóm."""
@@ -8958,7 +8998,9 @@ class KronosDesktopApp:
             or re.match(r"^[#/]?\d{5,}\s+(?:huy|hủy)\s+(?:chot|chốt)\s*50%?(?:\s|$)", norm_txt)
             or re.match(r"^/?(?:chot|chốt)\s*50%?$", norm_txt)
         )
-        if (norm_txt in control_cmds or is_protect or is_mm_set or is_pa or is_ss or is_p50) and not self._tg_can_control(chat_id, from_id):
+        # 'dung 30' / 'dừng 30' / '/pause 30': tạm dừng bot N phút rồi tự chạy lại (người dùng yêu cầu 16/12/2026)
+        m_pause = re.match(r"^/?(?:dung|dừng|tạm dừng|tam dung|pause|stop)\s*(\d{1,5})\s*(?:p|ph|phút|phut|m|min)?$", norm_txt)
+        if (norm_txt in control_cmds or is_protect or is_mm_set or is_pa or is_ss or is_p50 or m_pause) and not self._tg_can_control(chat_id, from_id):
             self._telegram_api_call(token, "sendMessage", {"chat_id": chat_id, "text": self._tg_deny_control_text(chat_id)})
             return
 
@@ -8990,7 +9032,25 @@ class KronosDesktopApp:
         elif norm_txt in ("/ai", "phân tích", "phân tích ai"):
             self._telegram_send_ai_report(token, chat_id)
 
+        elif m_pause:
+            mins = int(m_pause.group(1))
+            running = [pk for pk in ("XAUUSD", "BTCUSD") if (self.profile_ctx.get(pk) or {}).get("auto_loop_running")]
+            if not (1 <= mins <= 1440):
+                resp = "Số phút tạm dừng phải từ 1 tới 1440 (24 giờ). Ví dụ: dung 30"
+            elif not running:
+                resp = "Bot đang không chạy AUTO nên không có gì để tạm dừng. Gõ /resume để bật bot."
+            else:
+                self._tg_timed_pause(mins, running)
+                back = datetime.fromtimestamp(time.time() + mins * 60, tz=VN_TZ).strftime("%H:%M")
+                names = " & ".join("Vàng" if pk == "XAUUSD" else "Bitcoin" for pk in running)
+                resp = (f"[TRADING AI PRO] ĐÃ TẠM DỪNG BOT {mins} PHÚT ({names})\n"
+                        f"Thời gian: {now_str}, tự chạy lại lúc {back}.\n"
+                        "Lệnh chờ chưa khớp của bot đã hủy; lệnh đang mở vẫn được quản lý SL/TP bình thường.\n"
+                        "Gõ /resume để chạy lại ngay, /pause để dừng hẳn.")
+            self._telegram_send_with_keyboard(token, chat_id, resp)
+
         elif norm_txt in ("tạm dừng", "/pause", "/stop"):
+            self._tg_pause_cancel()
             self.root.after(0, lambda: self.stop_auto_scan("XAUUSD"))
             self.root.after(0, lambda: self.stop_auto_scan("BTCUSD"))
             resp = (
@@ -9002,6 +9062,7 @@ class KronosDesktopApp:
             self._telegram_send_with_keyboard(token, chat_id, resp)
 
         elif norm_txt in ("bật bot", "chạy", "/resume", "/run", "/start_bot"):
+            self._tg_pause_cancel()
             self.root.after(0, lambda: self.start_auto_scan("XAUUSD"))
             self.root.after(0, lambda: self.start_auto_scan("BTCUSD"))
             resp = (
@@ -9057,7 +9118,7 @@ class KronosDesktopApp:
             # Tin nhắn thường (không phải đúng một lệnh): KHÔNG kích hoạt gì, chỉ gợi ý lệnh hợp lệ (trong nhóm thì im lặng, tránh spam)
             self._telegram_api_call(token, "sendMessage", {
                 "chat_id": chat_id,
-                "text": "ℹ️ Lệnh hợp lệ (gõ đúng nguyên lệnh): /menu, /stats (hoặc 'thống kê'), /ai (hoặc 'phân tích'), /pause (hoặc 'tạm dừng'), /resume (hoặc 'bật bot', 'chạy'), /copy_on, /copy_off, /copy, /copy_cancel (copy kèo), /giu <số lệnh> (bot không đụng lệnh đó), /bo_giu <số lệnh>, /quanly <số lệnh> (bot nhận quản lý lệnh tay đó), <ID> chot 50 <giá> / chot 50 (hẹn chốt 50% theo giá cho mọi lệnh tay & kèo), set sl10 / set be3 / set tp5 / set tr2 / set gop on / set rieng on / set bao dong / set on / set off (lệnh tay Vàng; BTC / Dầu: set btc ... / set dau ...; gõ 'set' để xem), cb xau 4000 / cb xau off / cb (cảnh báo giá: xau, btc, dau/usoi/oil, eth, gu/gbp, nas100/ustec, usd/cad, xag/bac, euro/eu, dxy).",
+                "text": "ℹ️ Lệnh hợp lệ (gõ đúng nguyên lệnh): /menu, /stats (hoặc 'thống kê'), /ai (hoặc 'phân tích'), /pause (hoặc 'tạm dừng'), dung 30 (tạm dừng 30 phút rồi tự chạy lại), /resume (hoặc 'bật bot', 'chạy'), /copy_on, /copy_off, /copy, /copy_cancel (copy kèo), /giu <số lệnh> (bot không đụng lệnh đó), /bo_giu <số lệnh>, /quanly <số lệnh> (bot nhận quản lý lệnh tay đó), <ID> chot 50 <giá> / chot 50 (hẹn chốt 50% theo giá cho mọi lệnh tay & kèo), set sl10 / set be3 / set tp5 / set tr2 / set gop on / set rieng on / set bao dong / set on / set off (lệnh tay Vàng; BTC / Dầu: set btc ... / set dau ...; gõ 'set' để xem), cb xau 4000 / cb xau off / cb (cảnh báo giá: xau, btc, dau/usoi/oil, eth, gu/gbp, nas100/ustec, usd/cad, xag/bac, euro/eu, dxy).",
             })
         elif in_group:
             self._tg_diag("ignore_group", f"Tin trong nhóm không phải lệnh hợp lệ nên bot im lặng: '{text[:30]}' (gõ đúng nguyên lệnh: /menu /stats /ai /pause /resume).", 60.0)
