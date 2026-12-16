@@ -14284,6 +14284,28 @@ class KronosDesktopApp:
         except Exception:
             pass
 
+    def _ss_release_ai_model(self):
+        """Chế độ Buy Sell 2 đầu (16/12/2026, người dùng yêu cầu giảm tải): mô hình AI đang nằm trong RAM thì nhả ra.
+        Chỉ khi không hồ sơ nào đang phân tích hoặc đang chạy AUTO bằng AI. Đổi lại 'Phân tích AI' thì lần phân tích đầu tự nạp lại."""
+        try:
+            if not self.__dict__.get("local_cache"):
+                return
+            for p_, c_ in list(self.profile_ctx.items()):
+                if c_.get("is_analyzing") or (c_.get("auto_loop_running") and not self._ss_mode_on(p_)):
+                    return
+            lk = self.__dict__.get("_ai_inference_lock")
+            if lk is None or not lk.acquire(blocking=False):
+                return
+            try:
+                self.local_cache.clear()
+            finally:
+                lk.release()
+            self._cleanup_memory_and_trim_workingset()
+            self.log("[Bot 2 đầu] Chế độ Buy Sell 2 đầu không dùng AI -> đã nhả mô hình AI khỏi RAM "
+                     "(đổi lại Phân tích AI thì lần phân tích đầu sẽ nạp lại, mất vài giây).")
+        except Exception:
+            pass
+
     def _ss_in_candle_rollover(self, symbol: str) -> bool:
         """Tránh đặt cặp Siêu Scalp đúng 2 giây giao nến M1 (:59, :00) trên giờ máy chủ MT5 để né giãn spread mở nến."""
         try:
@@ -19456,8 +19478,14 @@ class KronosDesktopApp:
                     self._ss_auto_step(pk, symbol, scalp_tf)
                     if str(cfg.get("ssb_mode", self.SS_MODE_SCALP)).strip() == self.SS_MODE_SCALP:
                         sleep_chunks = 1  # Siêu Scalp 2 đầu: chu kỳ 0.5 giây để kéo lệnh chờ & đặt lại tức thì
-                        ctx["_ss_candle_skip"] = (ctx.get("_ss_candle_skip", 0) + 1) % 4
-                        skip_candle_poll = (ctx["_ss_candle_skip"] != 1)
+                    # Chế độ 2 đầu không dùng AI (16/12/2026, người dùng yêu cầu giảm tải CPU): không đọc nến cho AI mỗi vòng,
+                    # nhả mô hình AI khỏi RAM; dọn bộ nhớ mỗi 60 giây như trước
+                    skip_candle_poll = True
+                    self._ss_release_ai_model()
+                    now_cl = time.monotonic()
+                    if now_cl - ctx.setdefault("_ss_clean_ts", now_cl) >= 60.0:
+                        ctx["_ss_clean_ts"] = now_cl
+                        self._cleanup_memory_and_trim_workingset()
                 else:
                     self._ss_auto_cleanup(pk, symbol)
 

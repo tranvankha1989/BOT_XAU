@@ -156,5 +156,52 @@ class TestSlGanSanVaNhipSua(unittest.TestCase):
         self.assertEqual(step(4208.05, 100.31), 4207.70)  # đủ 0.3 giây: sửa theo giá mới nhất
 
 
+class TestSsModeGiamTai(unittest.TestCase):
+    def _app(self, ai_running_btc=False, analyzing=False):
+        app = object.__new__(b.KronosDesktopApp)
+        app.local_cache = {"m": object()}
+        app._ai_inference_lock = threading.RLock()
+        app.profile_ctx = {"XAUUSD": {"auto_loop_running": True, "is_analyzing": analyzing},
+                           "BTCUSD": {"auto_loop_running": ai_running_btc}}
+        app._ss_mode_on = lambda pk: pk == "XAUUSD"
+        app._cleanup_memory_and_trim_workingset = mock.Mock()
+        app.log = mock.Mock()
+        return app
+
+    def test_nha_mo_hinh_ai_khi_chi_chay_2_dau(self):
+        app = self._app()
+        app._ss_release_ai_model()
+        self.assertEqual(app.local_cache, {})
+        app._cleanup_memory_and_trim_workingset.assert_called_once()
+
+    def test_giu_mo_hinh_khi_ho_so_khac_dang_chay_ai_hoac_dang_phan_tich(self):
+        for kw in ({"ai_running_btc": True}, {"analyzing": True}):
+            app = self._app(**kw)
+            app._ss_release_ai_model()
+            self.assertEqual(len(app.local_cache), 1)
+
+    def test_vong_auto_che_do_2_dau_khong_doc_nen_cho_ai(self):
+        app = object.__new__(b.KronosDesktopApp)
+        app._app_closing = False
+        app._auto_worker_token = {"XAUUSD": 1}
+        ctx = {"auto_loop_running": True}
+        app.profile_ctx = {"XAUUSD": ctx}
+        app._get_profile_cfg = mock.Mock(return_value={"symbol": "XAUUSDm", "tf": "M1", "analysis_tf": "M1",
+                                                       "trade_method": b.TRADE_METHODS[1]})
+        app._ss_release_ai_model = mock.Mock()
+        app.fetch_mt5_candles = mock.Mock()
+        app.enqueue_ai_scan = mock.Mock()
+
+        def _step(*_a):
+            ctx["auto_loop_running"] = False  # chạy 1 vòng rồi dừng
+        app._ss_auto_step = mock.Mock(side_effect=_step)
+        with mock.patch.object(b.time, "sleep"):
+            app._auto_loop_worker("XAUUSD", worker_token=1)
+        app._ss_auto_step.assert_called_once()
+        app.fetch_mt5_candles.assert_not_called()
+        app.enqueue_ai_scan.assert_not_called()
+        app._ss_release_ai_model.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()
