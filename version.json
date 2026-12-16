@@ -1,6 +1,6 @@
 {
-  "version": "1.4.18",
+  "version": "1.4.19",
   "name": "Trading AI PRO by Kha Tran Design",
   "release_date": "2026-12-16",
-  "description": "Phiên bản v1.4.18 (Siêu Scalp đảo chiều: trượt TP đã trừ spread):\n- Trước đây: lệnh vừa khớp lúc spread giãn đã bị tính là âm (vì đóng lệnh phải chịu spread), nên trượt TP khi âm kích hoạt ngay dù giá chưa đi ngược.\n- Nay: mức âm tính theo giá phía mở lệnh (BUY theo giá Ask, SELL theo giá Bid), tức đã tự trừ spread. Bot tự đọc spread mỗi nhịp giá, không cần nhập gì.\n- Lúc kích hoạt TP vẫn nằm đúng Entry, sau đó bám giá cách đúng số pip ô trượt như cũ. SL đặt sẵn giữ nguyên.\n- EA KronosSieuScalp v1.14 (thư mục ea): cùng luật.\n- Gồm cả v1.4.17: ô 'Đặt lại cặp lệnh chờ mỗi khi đóng nến M1' và sửa EA không còn hủy lệnh dồn dập."
+  "description": "Phiên bản v1.4.19 (sửa chấm thắng/thua trong lịch sử lệnh):\n- Trước đây: lệnh đóng bằng TP nhưng vẫn lỗ (TP đã bị kéo xuống dưới Entry, vd Siêu Scalp đảo chiều trượt TP khi âm) bị ghi là WIN.\n- Nay: chạm TP mà lỗ ghi là LOSS, trạng thái 'TP ĐÃ DỜI - ĐÓNG LỖ'. Win Rate và số lệnh thắng/thua tính lại theo cách này.\n- Chỉ đổi phần hiển thị và thống kê, không đổi cách vào/thoát lệnh.\n- Gồm cả v1.4.18: trượt TP khi âm đã trừ spread (EA v1.14)."
 }
