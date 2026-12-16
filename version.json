@@ -1,6 +1,6 @@
 {
-  "version": "1.4.13",
+  "version": "1.4.14",
   "name": "Trading AI PRO by Kha Tran Design",
   "release_date": "2026-12-16",
-  "description": "Phiên bản v1.4.13:\n- Siêu Scalp 2 đầu (Mục 8): SL bám giá nhanh hơn, gần giống EA. Có luồng riêng kiểm tra khoảng 0.25 giây một lần khi đang có lệnh, không còn phụ thuộc giao diện (trước đây 1 giây trở lên).\n- Lệnh vừa khớp được gắn SL ngay. Trước đây sàn từ chối 1 lần là bot đứng yên 15 giây, có lệnh chạy hơn 30 giây không có SL.\n- Sàn từ chối dời SL thì chỉ nghỉ nửa giây rồi thử lại theo giá mới (lệnh tay và lệnh AI vẫn giữ 15 giây như cũ).\n- Mức SL mới tính theo giá mới nhất ngay trước khi gửi (BUY theo Bid, SELL theo Ask), nên sàn ít báo lỗi 'bad stops / Invalid stops' hơn.\n- Lưu ý: khoảng cách trượt SL nên để từ 0.3 trở lên; nhỏ hơn chênh lệch giá mua-bán thì sàn vẫn từ chối."
+  "description": "Phiên bản v1.4.14:\n- Siêu Scalp 2 đầu (Mục 8) chạy mượt theo tick: luồng riêng kiểm tra khoảng 0.1 giây một lần, kéo cả lệnh chờ lẫn SL; SL nhích theo từng điểm giá nhỏ nhất (trước đây phải hơn 0.05 mới nhích). Muốn lệnh chờ kéo gần như từng tick thì đặt ô Bước kéo lệnh chờ nhỏ (vd 0.01).\n- Ô mới Mục 8 (mặc định TẮT): 'Chỉ trượt SL khi khóa được Entry + spread' - SL giữ ở mức ban đầu cho tới khi dời được qua giá vào lệnh cộng spread hiện tại, chạm SL không còn lỗ lặt vặt.\n- Ô mới Mục 8 (mặc định TẮT): 'Kéo lệnh chờ theo màu nến M1' - mỗi nến M1 đóng: nến đỏ kéo BUY STOP xuống sát giá, nến xanh kéo SELL STOP lên sát giá.\n- Lưu ý: chạy thử trên dữ liệu tick, 2 ô mới làm ít lệnh lỗ lặt vặt hơn / vào ít lệnh hơn nhưng lãi/lỗ trung bình mỗi lệnh gần như không đổi."
 }
