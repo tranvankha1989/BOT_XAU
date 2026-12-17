@@ -344,7 +344,7 @@ PARAM_HELP_GUIDE = {
     },
     "ssb_half_1r": {
         "title": "Mục 8: Chốt 50% tại 1R (giữ SL ban đầu, bỏ TP)",
-        "what_is_it": "Chỉ dùng cho chế độ 'Bám giá liên tục (Siêu Scalp)'. 1R = khoảng từ Entry tới SL ban đầu. Từ lúc khớp lệnh bot GIỮ NGUYÊN SL ban đầu, không trượt SL. Bật ô thì ô TP không dùng nữa: không đặt TP lên sàn, không dùng mốc TP (ô TP và ô 'Chỉ trượt SL sau khi chạm mốc TP' bị làm mờ; lệnh đang mở có TP chốt lời cũng được gỡ). Lệnh 2 đầu lãi đủ 1R -> bot đóng một nửa khối lượng (cầm chắc nửa R). Nửa còn lại gồng theo sóng: bắt đầu trượt SL theo ô 'Trượt SL bám giá' (muốn gồng xa nên đặt ô này rộng, ví dụ 1-1.5 giá). Giá quay về SL ban đầu trước khi trượt thì nửa còn lại lỗ nửa R, cả lệnh hòa. Chỉ dùng ở cách thường (đánh đảo chiều thì ô bị mờ). Ô 'Lệnh khớp trượt giá' vẫn tính lại SL từ giá khớp nhưng không dời SL về giá khớp khi có lãi. Khi ô này bật, 2 ô 'Vào lại gần Entry lệnh trước' và 'Lệnh giữ quá N phút' bị làm mờ và không dùng (cả trước lẫn sau khi chốt).",
+        "what_is_it": "Chỉ dùng cho chế độ 'Bám giá liên tục (Siêu Scalp)'. 1R = khoảng từ Entry tới SL ban đầu. Từ lúc khớp lệnh bot GIỮ NGUYÊN SL ban đầu, không trượt SL. Bật ô thì ô TP không dùng nữa: không đặt TP lên sàn, không dùng mốc TP (ô TP và ô 'Chỉ trượt SL sau khi chạm mốc TP' bị làm mờ; lệnh đang mở có TP chốt lời cũng được gỡ). Lệnh 2 đầu lãi đủ 1R -> bot đóng một nửa khối lượng (cầm chắc nửa R). Nửa còn lại gồng theo sóng: bắt đầu trượt SL theo ô 'Trượt SL bám giá' (muốn gồng xa nên đặt ô này rộng, ví dụ 1-1.5 giá). Giá quay về SL ban đầu trước khi trượt thì nửa còn lại lỗ nửa R, cả lệnh hòa. Đã chốt nửa thì bot đặt cặp lệnh chờ mới luôn, không chờ nửa còn lại đóng (mọi lệnh đang mở đều đã chốt nửa mới vào tiếp). Chỉ dùng ở cách thường (đánh đảo chiều thì ô bị mờ). Ô 'Lệnh khớp trượt giá' vẫn tính lại SL từ giá khớp nhưng không dời SL về giá khớp khi có lãi. Khi ô này bật, 2 ô 'Vào lại gần Entry lệnh trước' và 'Lệnh giữ quá N phút' bị làm mờ và không dùng (cả trước lẫn sau khi chốt).",
         "how_to_set": "- TẮT (Mặc định).\n- Lot ở Mục 8 phải từ 0.02 trở lên (0.01 không chia đôi được, bot bỏ qua và ghi nhật ký).\n- Mỗi lệnh chỉ chốt 50% một lần.\n- Thêm 17/12/2026 theo yêu cầu người dùng, chưa chạy thử."
     },
     "ssb_bar_reset": {
@@ -14570,8 +14570,11 @@ class KronosDesktopApp:
                     self._ss_tick()
                 # Ô 'Lệnh giữ quá N phút' (17/12/2026, người dùng chọn không giới hạn số lệnh): mọi lệnh 2 đầu đang mở đều đã có
                 # SL khóa từ Entry trở lên -> được đặt cặp mới; còn lệnh chưa an toàn thì chờ như cũ
-                if not (is_scalp and float(cfg.get("hold_be_mins", 0.0) or 0.0) > 0
-                        and all(self._ss_pos_locked(p) for p in busy)):
+                # Ô 'Chốt 50% tại 1R' (17/12/2026, người dùng yêu cầu): lệnh đã chốt nửa (cả lệnh chạm SL cũ cũng hòa) không chặn
+                # cặp mới -> mọi lệnh đang mở đều đã chốt nửa thì đặt cặp mới; còn lệnh chưa chốt nửa thì chờ
+                half_ok = is_scalp and bool(cfg.get("half_1r")) and all(self._ss_pos_half_done(p) for p in busy)
+                if not half_ok and not (is_scalp and float(cfg.get("hold_be_mins", 0.0) or 0.0) > 0
+                                        and all(self._ss_pos_locked(p) for p in busy)):
                     return
             elif ctx.pop("_ss_had_open", False):
                 ctx["_ss_last_close_ts"] = now_m
@@ -14769,6 +14772,16 @@ class KronosDesktopApp:
         else:
             self.log(f"[{lbl} {symbol}] {side} #{p.ticket} chốt 50% tại 1R chưa được: {msg} (3 giây sau thử lại)")
         return ok, msg
+
+    def _ss_pos_half_done(self, p) -> bool:
+        """Lệnh 2 đầu đã chốt 50% tại 1R (bản ghi _mm_managed_map có 'half', hoặc khối lượng nhỏ hơn 'v0' lúc mới khớp)."""
+        rec = self._mm_managed_map().get(str(getattr(p, "ticket", "")))
+        if not rec:
+            return False
+        if rec.get("half"):
+            return True
+        v0 = float(rec.get("v0", 0.0) or 0.0)
+        return v0 > 0 and float(getattr(p, "volume", 0.0) or 0.0) < v0 - 1e-9
 
     @staticmethod
     def _ss_pos_locked(p) -> bool:

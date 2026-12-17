@@ -1,6 +1,6 @@
 {
-  "version": "1.4.30",
+  "version": "1.4.31",
   "name": "Trading AI PRO by Kha Tran Design",
   "release_date": "2026-12-17",
-  "description": "Phiên bản v1.4.30 (Siêu Scalp: sửa hẳn ô chốt 50% tại 1R):\n- Bật ô 'Chốt 50% tại 1R': giữ nguyên SL ban đầu tới khi lãi đủ 1R (Entry tới SL) thì đóng nửa lệnh, nửa còn lại trượt SL theo ô 'Trượt SL bám giá' (muốn gồng xa nên đặt ô này rộng).\n- Bật ô thì BỎ TP: không đặt TP lên sàn, không dùng mốc TP (trước đây TP nhỏ hơn 1R làm lệnh đóng trước khi tới 1R); lệnh đang mở có TP chốt lời được gỡ.\n- Ô TP, 'Chỉ trượt SL sau khi chạm mốc TP', 'Vào lại gần Entry lệnh trước', 'Lệnh giữ quá N phút' bị làm mờ (ô tích bị khóa hiện màu xám). Đánh đảo chiều thì ô chốt 50% mờ, không dùng.\n- Ô 'Lệnh khớp trượt giá' không còn dời SL về giá khớp khi bật chốt 50%; ô 'Chạm hết SL thì nghỉ' không tính lệnh đã chốt nửa mà cả lệnh không lỗ."
+  "description": "Phiên bản v1.4.31 (Siêu Scalp: chốt 50% xong vẫn vào lệnh tiếp):\n- Ô 'Chốt 50% tại 1R' bật: lệnh đã chốt nửa không còn chặn bot. Mọi lệnh 2 đầu đang mở đều đã chốt nửa thì bot đặt cặp lệnh chờ mới luôn, nửa còn lại vẫn gồng tiếp.\n- Còn lệnh chưa tới 1R (chưa chốt nửa) thì bot chờ như cũ."
 }
