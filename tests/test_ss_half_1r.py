@@ -157,6 +157,19 @@ class TestDangKy(unittest.TestCase):
         app._ss_mgr_run("XAUUSDm", "XAUUSDm|ss", dict(c, mode="khác"))
         self.assertFalse(app._manual_be_step.call_args.kwargs["half_1r"])
 
+    def test_ap_dung_ngay_ca_lenh_dang_mo(self):
+        app = _app([])
+        pcfg = dict(b.DEFAULT_PROFILE_SETTINGS["XAUUSD"], symbol="XAUUSDm", ssb_near_be=True, ssb_hold_be_mins="5")
+        app._get_profile_cfg = mock.Mock(return_value=pcfg)
+        frozen = app._ss_bot_cfg("XAUUSD")
+        app._ss_mgr_cfg("XAUUSD", "XAUUSDm|ss", rows=[{"x": 1}], used=frozen)  # đang có lệnh: chụp thông số
+        pcfg.update(ssb_half_1r=True, ssb_trail_price="9")
+        c = app._ss_mgr_cfg("XAUUSD", "XAUUSDm|ss")
+        self.assertEqual((c["half_1r"], c["near_be"], c["hold_be_mins"]), (True, False, 0.0))
+        self.assertEqual(c["trail_price"], frozen["trail_price"])  # ô khác vẫn giữ bản chụp
+        pcfg["ssb_half_1r"] = False
+        self.assertIs(app._ss_mgr_cfg("XAUUSD", "XAUUSDm|ss"), app._ss_frozen_cfg["XAUUSDm|ss"])
+
     def test_bat_o_thi_bo_near_be_va_hold_be(self):
         app = _app([])
         pcfg = dict(b.DEFAULT_PROFILE_SETTINGS["XAUUSD"], symbol="XAUUSDm", ssb_near_be=True, ssb_hold_be_mins="5")

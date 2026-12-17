@@ -9271,8 +9271,7 @@ class KronosDesktopApp:
         else:
             body = "Lệnh 2 đầu quản lý như cũ (không chốt nửa lệnh)."
         if arg != "xem":
-            body += ("\nLệnh 2 đầu đang mở vẫn chạy theo thông số lúc vào lệnh; cặp lệnh mới (sau khi các lệnh đang mở "
-                     "đóng hết) mới dùng thông số mới.")
+            body += "\nÁp dụng ngay, kể cả lệnh 2 đầu đang mở."
         return f"[TRADING AI PRO] {head}\nThời gian: {now_str}.\n{body}"
 
     def _tg_apply_half(self, on: bool):
@@ -16829,7 +16828,21 @@ class KronosDesktopApp:
         Gọi không có rows: trả thông số dùng; gọi với rows (kết quả _manual_be_step): cập nhật bản chụp."""
         frz = self.__dict__.setdefault("_ss_frozen_cfg", {})
         if rows is False:
-            return frz.get(st_key) or self._ss_bot_cfg(pk)
+            fz = frz.get(st_key)
+            if not fz:
+                return self._ss_bot_cfg(pk)
+            # Ô 'Chốt 50% tại 1R' áp dụng NGAY cả cho lệnh đang mở (17/12/2026, người dùng yêu cầu); ô khác vẫn chờ hết lệnh.
+            # Bật thì 2 ô kéo SL về Entry cũng thôi (như _ss_bot_cfg)
+            try:
+                half_now = self._cfg_flag(self._get_profile_cfg(pk), "ssb_half_1r")
+            except Exception:
+                return fz
+            if bool(fz.get("half_1r")) == half_now:
+                return fz
+            out = dict(fz, half_1r=half_now)
+            if half_now:
+                out.update(near_be=False, hold_be_mins=0.0)
+            return out
         if rows:
             frz.setdefault(st_key, used)
         elif rows is not None:
