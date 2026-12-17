@@ -343,8 +343,8 @@ PARAM_HELP_GUIDE = {
         "how_to_set": "- 0 = Tắt (Mặc định).\n- Ví dụ 5: lệnh quá 5 phút thì về hòa vốn + BE+.\n- BE+ lấy theo ô BE+ của Mục 8.\n- Thêm 17/12/2026 theo yêu cầu người dùng, chưa chạy thử."
     },
     "ssb_half_1r": {
-        "title": "Mục 8: Chốt 50% tại 1R, nửa còn lại giữ SL cũ",
-        "what_is_it": "Chỉ dùng cho chế độ 'Bám giá liên tục (Siêu Scalp)'. 1R = khoảng SL ban đầu của lệnh. Từ lúc khớp lệnh bot GIỮ NGUYÊN SL ban đầu, không trượt SL cho tới khi giá chạm mốc TP. Lệnh 2 đầu lãi đủ 1R -> bot đóng một nửa khối lượng (cầm chắc nửa R). Nửa còn lại GIỮ NGUYÊN SL cũ để có chỗ thở, gồng theo sóng: không dời SL về Entry, chỉ bắt đầu trượt SL khi giá chạm mốc TP (mốc TP của lệnh hoặc TP đặt trên sàn). Giá quay về SL cũ thì nửa còn lại lỗ nửa R, cả lệnh hòa. Khi ô này bật, 2 ô 'Vào lại gần Entry lệnh trước' và 'Lệnh giữ quá N phút' bị làm mờ và không dùng (cả trước lẫn sau khi chốt).",
+        "title": "Mục 8: Chốt 50% tại 1R (giữ SL ban đầu, bỏ TP)",
+        "what_is_it": "Chỉ dùng cho chế độ 'Bám giá liên tục (Siêu Scalp)'. 1R = khoảng từ Entry tới SL ban đầu. Từ lúc khớp lệnh bot GIỮ NGUYÊN SL ban đầu, không trượt SL. Bật ô thì ô TP không dùng nữa: không đặt TP lên sàn, không dùng mốc TP (ô TP và ô 'Chỉ trượt SL sau khi chạm mốc TP' bị làm mờ; lệnh đang mở có TP chốt lời cũng được gỡ). Lệnh 2 đầu lãi đủ 1R -> bot đóng một nửa khối lượng (cầm chắc nửa R). Nửa còn lại gồng theo sóng: bắt đầu trượt SL theo ô 'Trượt SL bám giá' (muốn gồng xa nên đặt ô này rộng, ví dụ 1-1.5 giá). Giá quay về SL ban đầu trước khi trượt thì nửa còn lại lỗ nửa R, cả lệnh hòa. Chỉ dùng ở cách thường (đánh đảo chiều thì ô bị mờ). Ô 'Lệnh khớp trượt giá' vẫn tính lại SL từ giá khớp nhưng không dời SL về giá khớp khi có lãi. Khi ô này bật, 2 ô 'Vào lại gần Entry lệnh trước' và 'Lệnh giữ quá N phút' bị làm mờ và không dùng (cả trước lẫn sau khi chốt).",
         "how_to_set": "- TẮT (Mặc định).\n- Lot ở Mục 8 phải từ 0.02 trở lên (0.01 không chia đôi được, bot bỏ qua và ghi nhật ký).\n- Mỗi lệnh chỉ chốt 50% một lần.\n- Thêm 17/12/2026 theo yêu cầu người dùng, chưa chạy thử."
     },
     "ssb_bar_reset": {
@@ -9254,8 +9254,8 @@ class KronosDesktopApp:
             self._ui_after(0, self._tg_apply_half, new_on)
             head = f"ĐÃ {'BẬT' if new_on else 'TẮT'} Ô CHỐT 50% TẠI 1R (BOT 2 ĐẦU VÀNG)"
         if new_on:
-            body = ("Lệnh lãi đủ 1R (= SL ban đầu) thì đóng nửa lệnh, nửa còn lại giữ SL cũ, chạm mốc TP mới trượt SL. "
-                    "2 ô 'Vào lại gần Entry lệnh trước' và 'Lệnh giữ quá N phút' không dùng.")
+            body = ("Giữ SL ban đầu tới khi lãi đủ 1R (Entry tới SL) thì đóng nửa lệnh, nửa còn lại trượt SL theo ô Trượt SL bám giá. "
+                    "Ô TP / mốc TP và 2 ô 'Vào lại gần Entry lệnh trước', 'Lệnh giữ quá N phút' không dùng.")
             notes = []
             try:
                 lot = float(str(cfg.get("ssb_lot", "0.01")).strip().replace(",", ".") or "0")
@@ -9264,8 +9264,8 @@ class KronosDesktopApp:
             except (TypeError, ValueError):
                 pass
             if str(cfg.get("trade_method", "")).strip() != TRADE_METHODS[1] or \
-                    str(cfg.get("ssb_mode", self.SS_MODE_SCALP)).strip() != self.SS_MODE_SCALP:
-                notes.append("Ô chỉ có tác dụng khi bot Vàng chạy Buy Sell 2 đầu, kiểu Siêu Scalp.")
+                    str(cfg.get("ssb_mode", self.SS_MODE_SCALP)).strip() != self.SS_MODE_SCALP or self._cfg_flag(cfg, "ssb_reverse"):
+                notes.append("Ô chỉ có tác dụng khi bot Vàng chạy Buy Sell 2 đầu, kiểu Siêu Scalp, TẮT đánh đảo chiều.")
             if notes:
                 body += "\n" + "\n".join(notes)
         else:
@@ -10850,11 +10850,14 @@ class KronosDesktopApp:
         self._show_param_issue_text(getattr(self, "_bt_issue_lbl", None), issues, max_lines=5)
         return [it["msg"] for it in issues if it["level"] == "error"]
 
-    def _bind_param_children(self, parent_var, child_vars, numeric: bool = False, invert: bool = False, block_var=None):
+    def _bind_param_children(self, parent_var, child_vars, numeric: bool = False, invert: bool = False, block_var=None,
+                             block_fn=None, block_vars=(), on_fn=None):
         """Cây thông số (chỉ giao diện): thông số con thụt vào trong; khi thông số cha tắt
         (bỏ tích, hoặc = 0 nếu numeric) thì các con bị làm mờ và khóa. Không đổi giá trị đã lưu.
         invert=True (17/12/2026): ngược lại, ô parent_var BẬT thì các ô kia mờ (ô bị thay thế, không thụt lề).
-        block_var: ô tích này bật thì các con cũng mờ (cha của chúng đang bị ô đó thay thế)."""
+        block_var: ô tích này bật thì các con cũng mờ (cha của chúng đang bị ô đó thay thế).
+        block_fn / block_vars: block_fn() True thì các con mờ; block_vars là các ô cần theo dõi để tính lại.
+        on_fn: hàm tự tính 'các con dùng được' (thay cho đọc parent_var)."""
         rows = self.__dict__.get("_param_rows", {})
         kids = [rows[str(v)] for v in child_vars if str(v) in rows]
         for row, _w in kids:
@@ -10877,6 +10880,10 @@ class KronosDesktopApp:
             try:
                 if block_var is not None and bool(block_var.get()):
                     return False
+                if block_fn is not None and block_fn():
+                    return False
+                if on_fn is not None:
+                    return bool(on_fn())
                 v = parent_var.get()
                 on_v = (float(str(v).strip().replace(",", ".") or 0) > 0) if numeric else bool(v)
                 return (not on_v) if invert else on_v
@@ -10895,6 +10902,16 @@ class KronosDesktopApp:
                                  disabledbackground="#1a1f2b", disabledforeground="#5b6475")
                     else:
                         w.config(state=(tk.NORMAL if on else tk.DISABLED))
+                        if isinstance(w, tk.Checkbutton):
+                            # Ô tích bị khóa do ô cha (17/12/2026): xám, bỏ nền xanh dù đang tích (ổ khóa thì vẫn giữ màu cũ)
+                            try:
+                                ticked = bool(int(w.getvar(str(w.cget("variable")))))
+                            except Exception:
+                                ticked = False
+                            bg_c = ("#123524" if ticked else PANEL_BG) if parent_on else PANEL_BG
+                            w.config(bg=bg_c, activebackground=bg_c,
+                                     disabledforeground=(w.cget("fg") if parent_on else "#5b6475"))
+                            row.config(bg=bg_c)
                     for lbl in _labels(row):
                         if getattr(lbl, "_kr_hint", False):
                             lbl.config(fg=("#64748b" if parent_on else "#475569"))
@@ -10907,6 +10924,8 @@ class KronosDesktopApp:
             parent_var.trace_add("write", _sync)
             if block_var is not None:
                 block_var.trace_add("write", _sync)
+            for bv in block_vars:
+                bv.trace_add("write", _sync)
         except Exception:
             pass
         self.__dict__.setdefault("_param_syncs", []).append(_sync)
@@ -10931,9 +10950,14 @@ class KronosDesktopApp:
             try:
                 on = bool(var.get())
                 row_bg = "#123524" if on else PANEL_BG
+                # Ô bị khóa do ô cha (không phải ổ khóa) thì xám (17/12/2026)
+                dep_off = str(cb.cget("state")) == tk.DISABLED and not getattr(self, "_params_locked", False)
+                if dep_off:
+                    row_bg = PANEL_BG
                 row.config(bg=row_bg)
                 cb.config(fg=(GREEN_UP if on else fg), bg=row_bg, activebackground=row_bg,
-                          activeforeground=(GREEN_UP if on else fg), disabledforeground=(GREEN_UP if on else fg))
+                          activeforeground=(GREEN_UP if on else fg),
+                          disabledforeground=("#5b6475" if dep_off else (GREEN_UP if on else fg)))
             except Exception:
                 pass
 
@@ -14801,6 +14825,10 @@ class KronosDesktopApp:
             loss_d = (float(ed.price) - float(last.price)) if is_buy else (float(last.price) - float(ed.price))
             if loss_d < 0.9 * sl_d - 1e-9:
                 return False
+            # Lệnh đã chốt 50% tại 1R (17/12/2026): nửa còn lại chạm SL cũ nhưng cả lệnh không lỗ -> không tính chạm hết SL
+            outs_pos = [d for d in deals if d.entry in outs_e and d.position_id == last.position_id]
+            if len(outs_pos) > 1 and sum(float(getattr(d, "profit", 0.0) or 0.0) for d in outs_pos) >= 0:
+                return False
             end_t = int(last.time) + int(mins * 60)
             if t_srv >= end_t:
                 return False
@@ -15877,7 +15905,7 @@ class KronosDesktopApp:
             # Siêu Scalp 2 đầu: trượt SL bám giá liên tục ngay từ lúc giá đi thuận vượt Entry (không chờ hòa vốn hay bậc USD)
             scalp_tr_target = None
             tp_mark_d = 0.0
-            if trail_from_tp > 0:
+            if trail_from_tp > 0 and not (kind == "ss" and half_1r):
                 tp_mark_d = trail_from_tp
                 try:
                     m_mk = re.search(r"KR_SS T([0-9.]+)", str(getattr(p, "comment", "") or ""))
@@ -15902,17 +15930,10 @@ class KronosDesktopApp:
                             rec_h["v0"] = vol
                             self._mm_managed_save()
                     half_done = bool((rec_h or {}).get("half")) or (v0 > 0 and vol < v0 - 1e-9)
-                    # Giữ SL cũ, không trượt SL cho tới mốc TP (mốc comment hoặc TP trên sàn) - CẢ trước lẫn sau khi chốt nửa
-                    # (sửa 17/12/2026, người dùng báo: trước đây lệnh chưa tới 1R vẫn trượt SL bám giá nên bị đá ra sớm).
-                    # Không có mốc TP: chưa chốt nửa thì giữ SL cũ, chốt nửa rồi thì trượt như thường.
-                    mk_h = tp_mark_d
-                    if mk_h <= 0:
-                        tp_cur = float(getattr(p, "tp", 0.0) or 0.0)
-                        mk_h = abs(tp_cur - p.price_open) if tp_cur > 0 else 0.0
-                    if mk_h > 0:
-                        half_hold = move_now < mk_h - 1e-9
-                    else:
-                        half_hold = not half_done
+                    # Giữ SL ban đầu, không trượt SL tới khi chốt nửa ở 1R; chốt nửa rồi thì nửa còn lại trượt SL theo ô trượt
+                    # (sửa 17/12/2026 tối, người dùng yêu cầu: bật ô thì ô TP / mốc TP không dùng nữa - trước đây mốc TP nhỏ hơn
+                    # 1R làm bot trượt SL trước 1R và lệnh không bao giờ tới 1R)
+                    half_hold = not half_done
                     if not half_done:
                         r_eff = sl_dist if sl_dist > 0 else float(one_r or 0.0)
                         if act and r_eff > 0 and move_now >= r_eff - 1e-9:
@@ -15967,7 +15988,7 @@ class KronosDesktopApp:
                                      f"({pend_px:.{digits}f} -> {p.price_open:.{digits}f}, quá {slip_price:g}) -> SL tính lại từ giá khớp, "
                                      "có lãi thì SL về giá khớp.")
                         base_s = round((p.price_open - sl_dist) if is_buy else (p.price_open + sl_dist), digits)
-                        if move_now > 0:
+                        if move_now > 0 and not half_1r:  # chốt 50% bật: giữ SL (tính từ giá khớp) tới 1R
                             be_s = round(p.price_open, digits)
                             if (be_s <= px_now - broker_stop_d + 1e-9) if is_buy else (be_s >= px_now + broker_stop_d - 1e-9):
                                 base_s = be_s
@@ -16134,6 +16155,21 @@ class KronosDesktopApp:
                         self._dispatch_pos_action_async(("SS_HALF", p.ticket), self._ss_half_close, p, half_vol, symbol, digits, _lbl)
                     else:
                         self._ss_half_close(p, half_vol, symbol, digits, _lbl)
+            elif kind == "ss" and half_1r and act and scalp_tp_target is None and slip_cut is None and \
+                    float(getattr(p, "tp", 0.0) or 0.0) > 0 and \
+                    ((float(p.tp) > p.price_open + scalp_step_d) if is_buy else (float(p.tp) < p.price_open - scalp_step_d)):
+                # Ô 'Chốt 50% tại 1R' bật (sửa 17/12/2026 tối): TP chốt lời trên sàn không dùng -> gỡ (lệnh vào trước khi bật ô)
+                status = "Chốt 50% tại 1R bật -> gỡ TP chốt lời trên sàn"
+                tr_send = st.setdefault("tr_send_ts", {})
+                now_tr = time.monotonic()
+                if now_tr - tr_send.get(p.ticket, -1e9) >= 1.0:
+                    tr_send[p.ticket] = now_tr
+                    log_m = f"[{_lbl} {symbol}] {side} #{p.ticket}: ô Chốt 50% tại 1R bật -> gỡ TP {float(p.tp):.{digits}f} trên sàn."
+                    if is_ui_thread:
+                        self._dispatch_pos_action_async(("MANUAL_TRAIL", p.ticket), self._modify_sltp_fast, p, p.sl, 0.0,
+                                                        log_msg=log_m)
+                    elif self._modify_sltp_fast(p, p.sl, 0.0):
+                        self.log(log_m)
             elif scalp_tp_target is not None:
                 cand_t = scalp_tp_target
                 off_t = (cand_t - p.price_open) if is_buy else (p.price_open - cand_t)
@@ -16648,7 +16684,7 @@ class KronosDesktopApp:
                               help_key="ssb_trail_from_tp")
         # 17/12/2026 (người dùng duyệt, mặc định TẮT): lãi 1R thì chốt 50%, nửa còn lại giữ SL cũ tới mốc TP rồi mới trượt SL
         self.ssb_half_1r_var = tk.BooleanVar(value=False)
-        self._add_checkbutton(scalp_frame, "Chốt 50% tại 1R, nửa còn lại giữ SL cũ tới mốc TP", self.ssb_half_1r_var,
+        self._add_checkbutton(scalp_frame, "Chốt 50% tại 1R: giữ SL ban đầu tới 1R, bỏ TP, nửa còn lại trượt SL", self.ssb_half_1r_var,
                               help_key="ssb_half_1r")
 
         scalp_be_hdr = tk.Frame(mode_box, bg=PANEL_BG)  # tiêu đề nhóm, nằm trên ô BE+ dùng chung (bep_frame)
@@ -16691,14 +16727,21 @@ class KronosDesktopApp:
         try:
             self._bind_param_children(self.ssb_recover_var, [self.ssb_recover_pct_var])
             self._bind_param_children(self.ssb_slip_guard_var, [self.ssb_slip_price_var])
-            # Ô 'Chốt 50% tại 1R' bật: 2 ô kéo SL về Entry không dùng (17/12/2026, người dùng yêu cầu) -> mờ
-            self._bind_param_children(self.ssb_near_be_var, [self.ssb_near_be_price_var], block_var=self.ssb_half_1r_var)
-            self._bind_param_children(self.ssb_half_1r_var, [self.ssb_near_be_var, self.ssb_hold_be_mins_var], invert=True)
+            # Ô 'Chốt 50% tại 1R' bật (cách thường): ô TP, mốc TP, 2 ô kéo SL về Entry không dùng (17/12/2026, người dùng
+            # yêu cầu) -> mờ; đánh đảo chiều thì ô chốt 50% mờ (không dùng)
+            _half_eff = lambda: bool(self.ssb_half_1r_var.get()) and not bool(self.ssb_reverse_var.get())
+            _hv = (self.ssb_half_1r_var, self.ssb_reverse_var)
+            self._bind_param_children(self.ssb_near_be_var, [self.ssb_near_be_price_var], block_fn=_half_eff, block_vars=_hv)
+            self._bind_param_children(self.ssb_half_1r_var, [self.ssb_near_be_var, self.ssb_hold_be_mins_var, self.ssb_tp_price_var],
+                                      invert=True, on_fn=lambda: not _half_eff(), block_vars=(self.ssb_reverse_var,))
+            self._bind_param_children(self.ssb_reverse_var, [self.ssb_half_1r_var], invert=True)
         except Exception:
             pass
         try:
-            self._bind_param_children(self.ssb_trail_price_var, [self.ssb_trail_be_spread_var, self.ssb_trail_from_tp_var],
-                                      numeric=True)
+            self._bind_param_children(self.ssb_trail_price_var, [self.ssb_trail_be_spread_var], numeric=True)
+            self._bind_param_children(self.ssb_trail_price_var, [self.ssb_trail_from_tp_var], numeric=True,
+                                      block_fn=lambda: bool(self.ssb_half_1r_var.get()) and not bool(self.ssb_reverse_var.get()),
+                                      block_vars=(self.ssb_half_1r_var, self.ssb_reverse_var))
             self._bind_param_children(self.ssb_pend_step_var, [self.ssb_pend_candle_var], numeric=True)
         except Exception:
             pass
@@ -16834,14 +16877,14 @@ class KronosDesktopApp:
             # Ô 'Chốt 50% tại 1R' áp dụng NGAY cả cho lệnh đang mở (17/12/2026, người dùng yêu cầu); ô khác vẫn chờ hết lệnh.
             # Bật thì 2 ô kéo SL về Entry cũng thôi (như _ss_bot_cfg)
             try:
-                half_now = self._cfg_flag(self._get_profile_cfg(pk), "ssb_half_1r")
+                half_now = self._cfg_flag(self._get_profile_cfg(pk), "ssb_half_1r") and not fz.get("reverse")
             except Exception:
                 return fz
             if bool(fz.get("half_1r")) == half_now:
                 return fz
             out = dict(fz, half_1r=half_now)
             if half_now:
-                out.update(near_be=False, hold_be_mins=0.0)
+                out.update(near_be=False, hold_be_mins=0.0, tp_price=0.0, trail_from_tp=False)
             return out
         if rows:
             frz.setdefault(st_key, used)
@@ -16866,13 +16909,15 @@ class KronosDesktopApp:
         k_sl, k_tp = ("ssb_tp_price", "ssb_sl_price") if rev else ("ssb_sl_price", "ssb_tp_price")
         # Ô 'Chốt 50% tại 1R' bật (17/12/2026, người dùng yêu cầu): 2 ô kéo SL về Entry (vào lại gần Entry lệnh trước, giữ quá
         # N phút) không dùng nữa, ô trên menu mờ -> bot cũng bỏ qua hẳn, giữ SL cũ cho tới 1R
-        half_on = self._cfg_flag(cfg, "ssb_half_1r")
+        # Sửa 17/12/2026 tối (người dùng yêu cầu): bật ô thì ô TP không còn ý nghĩa: không đặt TP lên sàn, không dùng mốc TP;
+        # chỉ có ở cách thường (đánh đảo chiều thì 2 ô SL/TP đổi vai, ô không dùng)
+        half_on = self._cfg_flag(cfg, "ssb_half_1r") and not rev
         return {"on": True, "symbol": str(cfg.get("symbol", "")).strip(),
                 "mode": mode if mode in self.SS_MODES else self.SS_MODE_SCALP,
                 "dist": _f("ssb_dist"), "pend_step": _f("ssb_pend_step"), "lot": _f("ssb_lot"),
                 "reverse": rev,
                 "sl_price": _f(k_sl), "trail_price": _f("ssb_trail_price"),
-                "tp_price": _f(k_tp), "cooldown_sec": _f("ssb_cooldown_sec"),
+                "tp_price": 0.0 if half_on else _f(k_tp), "cooldown_sec": _f("ssb_cooldown_sec"),
                 "max_spread": _f("max_spread"),
                 "sl_usd": _f("ssb_sl_usd"), "tp_usd": _f("ssb_tp_usd"),
                 "be_price": _f("ssb_be_price"), "be_plus": _f("ssb_be_plus"), "trail_usd": _f("ssb_trail_usd"),
@@ -16880,7 +16925,7 @@ class KronosDesktopApp:
                 "pend_candle": self._cfg_flag(cfg, "ssb_pend_candle"),
                 "bar_reset": self._cfg_flag(cfg, "ssb_bar_reset"),
                 "recover": self._cfg_flag(cfg, "ssb_recover"), "recover_pct": _f("ssb_recover_pct"),
-                "trail_from_tp": self._cfg_flag(cfg, "ssb_trail_from_tp"), "loss_tp_price": _f("ssb_loss_tp_price"),
+                "trail_from_tp": self._cfg_flag(cfg, "ssb_trail_from_tp") and not half_on, "loss_tp_price": _f("ssb_loss_tp_price"),
                 "wait_bar": self._cfg_flag(cfg, "ssb_wait_bar"),
                 "slip_guard": self._cfg_flag(cfg, "ssb_slip_guard"), "slip_price": _f("ssb_slip_price"),
                 "near_be": self._cfg_flag(cfg, "ssb_near_be") and not half_on, "near_be_price": _f("ssb_near_be_price"),
