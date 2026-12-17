@@ -144,6 +144,55 @@ class TestDangKy(unittest.TestCase):
         app._ss_mgr_run("XAUUSDm", "XAUUSDm|ss", dict(c, mode="khác"))
         self.assertFalse(app._manual_be_step.call_args.kwargs["half_1r"])
 
+    def test_bat_o_thi_bo_near_be_va_hold_be(self):
+        app = _app([])
+        pcfg = dict(b.DEFAULT_PROFILE_SETTINGS["XAUUSD"], symbol="XAUUSDm", ssb_near_be=True, ssb_hold_be_mins="5")
+        app._get_profile_cfg = mock.Mock(return_value=pcfg)
+        c = app._ss_bot_cfg("XAUUSD")
+        self.assertEqual((c["near_be"], c["hold_be_mins"]), (True, 5.0))
+        pcfg["ssb_half_1r"] = True
+        c = app._ss_bot_cfg("XAUUSD")
+        self.assertEqual((c["near_be"], c["hold_be_mins"], c["half_1r"]), (False, 0.0, True))
+
+
+class TestLamMo(unittest.TestCase):
+    class _Var:
+        def __init__(self, v):
+            self.v, self.cbs = v, []
+
+        def get(self):
+            return self.v
+
+        def set(self, v):
+            self.v = v
+            for cb in self.cbs:
+                cb()
+
+        def trace_add(self, _m, cb):
+            self.cbs.append(cb)
+
+        def __str__(self):
+            return "v%d" % id(self)
+
+    def _state(self, w):
+        return w.config.call_args.kwargs["state"]
+
+    def test_o_chot_50_bat_thi_2_o_keo_entry_mo(self):
+        app = object.__new__(b.KronosDesktopApp)
+        half, near, near_px, hold = self._Var(False), self._Var(True), self._Var("1.5"), self._Var("5")
+        ws = {str(v): (mock.Mock(), mock.Mock()) for v in (near, near_px, hold)}
+        app._param_rows = ws
+        app._bind_param_children(near, [near_px], block_var=half)
+        app._bind_param_children(half, [near, hold], invert=True)
+        w_near, w_px, w_hold = ws[str(near)][1], ws[str(near_px)][1], ws[str(hold)][1]
+        self.assertEqual([self._state(w) for w in (w_near, w_px, w_hold)], ["normal"] * 3)
+        half.set(True)
+        self.assertEqual([self._state(w) for w in (w_near, w_px, w_hold)], ["disabled"] * 3)
+        ws[str(near)][0].pack_configure.assert_not_called()  # ô bị thay thế không thụt lề
+        half.set(False)
+        near.set(False)
+        self.assertEqual([self._state(w) for w in (w_near, w_px, w_hold)], ["normal", "disabled", "normal"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -344,7 +344,7 @@ PARAM_HELP_GUIDE = {
     },
     "ssb_half_1r": {
         "title": "Mục 8: Chốt 50% tại 1R, nửa còn lại giữ SL cũ",
-        "what_is_it": "Chỉ dùng cho chế độ 'Bám giá liên tục (Siêu Scalp)'. 1R = khoảng SL ban đầu của lệnh. Lệnh 2 đầu lãi đủ 1R -> bot đóng một nửa khối lượng (cầm chắc nửa R). Nửa còn lại GIỮ NGUYÊN SL cũ để có chỗ thở, gồng theo sóng: không dời SL về Entry (ô 'Vào lại gần Entry lệnh trước' và 'Lệnh giữ quá N phút' không áp dụng cho nửa này), chỉ bắt đầu trượt SL khi giá chạm mốc TP (mốc TP của lệnh hoặc TP đặt trên sàn). Giá quay về SL cũ thì nửa còn lại lỗ nửa R, cả lệnh hòa.",
+        "what_is_it": "Chỉ dùng cho chế độ 'Bám giá liên tục (Siêu Scalp)'. 1R = khoảng SL ban đầu của lệnh. Lệnh 2 đầu lãi đủ 1R -> bot đóng một nửa khối lượng (cầm chắc nửa R). Nửa còn lại GIỮ NGUYÊN SL cũ để có chỗ thở, gồng theo sóng: không dời SL về Entry, chỉ bắt đầu trượt SL khi giá chạm mốc TP (mốc TP của lệnh hoặc TP đặt trên sàn). Giá quay về SL cũ thì nửa còn lại lỗ nửa R, cả lệnh hòa. Khi ô này bật, 2 ô 'Vào lại gần Entry lệnh trước' và 'Lệnh giữ quá N phút' bị làm mờ và không dùng (cả trước lẫn sau khi chốt).",
         "how_to_set": "- TẮT (Mặc định).\n- Lot ở Mục 8 phải từ 0.02 trở lên (0.01 không chia đôi được, bot bỏ qua và ghi nhật ký).\n- Mỗi lệnh chỉ chốt 50% một lần.\n- Thêm 17/12/2026 theo yêu cầu người dùng, chưa chạy thử."
     },
     "ssb_bar_reset": {
@@ -9083,7 +9083,9 @@ class KronosDesktopApp:
         # 'buy limit' / 'sell limit' = Buy Sell 2 đầu BẬT đánh đảo chiều; 'buy stop' / 'sell stop' = TẮT đảo chiều;
         # 'phân tích ai' / 'phantichai' = về Phân tích AI (Kronos) (người dùng yêu cầu 17/12/2026; chỉ khớp nguyên tin)
         mode_kind = self.TG_MODE_CMDS.get(" ".join(norm_txt.lstrip("/").split()))
-        if (norm_txt in control_cmds or is_protect or is_mm_set or is_pa or is_ss or is_p50 or m_pause or mode_kind) \
+        # 'chot50 on' / 'chot50 off' / 'chot50 xem': bật/tắt ô Chốt 50% tại 1R của bot Vàng (người dùng yêu cầu 17/12/2026)
+        m_half = re.match(r"^/?(?:chot|chốt)\s*50%?\s+(on|off|bat|bật|tat|tắt|xem)$", norm_txt)
+        if (norm_txt in control_cmds or is_protect or is_mm_set or is_pa or is_ss or is_p50 or m_pause or mode_kind or m_half) \
                 and not self._tg_can_control(chat_id, from_id):
             self._telegram_api_call(token, "sendMessage", {"chat_id": chat_id, "text": self._tg_deny_control_text(chat_id)})
             return
@@ -9115,6 +9117,9 @@ class KronosDesktopApp:
 
         elif mode_kind:
             self._telegram_send_with_keyboard(token, chat_id, self._tg_mode_command(mode_kind, now_str))
+
+        elif m_half:
+            self._telegram_send_with_keyboard(token, chat_id, self._tg_half_command(m_half.group(1), now_str))
 
         elif norm_txt in ("/ai", "phân tích"):
             self._telegram_send_ai_report(token, chat_id)
@@ -9205,7 +9210,7 @@ class KronosDesktopApp:
             # Tin nhắn thường (không phải đúng một lệnh): KHÔNG kích hoạt gì, chỉ gợi ý lệnh hợp lệ (trong nhóm thì im lặng, tránh spam)
             self._telegram_api_call(token, "sendMessage", {
                 "chat_id": chat_id,
-                "text": "ℹ️ Lệnh hợp lệ (gõ đúng nguyên lệnh):\n- /menu: bảng điều khiển\n- /stats hoặc 'thống kê': thống kê\n- /ai hoặc 'phân tích': xem kết quả phân tích AI mới nhất\n- 'phân tích ai' hoặc 'phantichai': chuyển bot Vàng sang chế độ Phân tích AI (Kronos)\n- buy limit / sell limit: chuyển bot Vàng sang Buy Sell 2 đầu, BẬT đánh đảo chiều\n- buy stop / sell stop: chuyển bot Vàng sang Buy Sell 2 đầu, TẮT đánh đảo chiều\n- /pause hoặc 'tạm dừng': dừng bot\n- dung 30: tạm dừng 30 phút rồi tự chạy lại\n- /resume hoặc 'bật bot', 'chạy': chạy bot\n- /copy_on, /copy_off: bật / tắt copy kèo\n- /copy: xem trạng thái copy kèo\n- /copy_cancel: hủy mọi lệnh chờ copy kèo\n- /giu <số lệnh>: bot không đụng lệnh đó\n- /bo_giu <số lệnh>: bỏ giữ lệnh\n- /quanly <số lệnh>: bot nhận quản lý lệnh tay đó\n- <ID> chot 50 <giá> / chot 50: hẹn chốt 50% theo giá cho mọi lệnh tay & kèo\n- set sl10 / set be3 / set tp5 / set tr2 / set gop on / set rieng on / set bao dong / set on / set off: lệnh tay Vàng\n- set btc ... / set dau ...: lệnh tay BTC / Dầu (gõ 'set' để xem)\n- cb xau 4000 / cb xau off / cb: cảnh báo giá (xau, btc, dau/usoi/oil, eth, gu/gbp, nas100/ustec, usd/cad, xag/bac, euro/eu, dxy)",
+                "text": "ℹ️ Lệnh hợp lệ (gõ đúng nguyên lệnh):\n- /menu: bảng điều khiển\n- /stats hoặc 'thống kê': thống kê\n- /ai hoặc 'phân tích': xem kết quả phân tích AI mới nhất\n- 'phân tích ai' hoặc 'phantichai': chuyển bot Vàng sang chế độ Phân tích AI (Kronos)\n- buy limit / sell limit: chuyển bot Vàng sang Buy Sell 2 đầu, BẬT đánh đảo chiều\n- buy stop / sell stop: chuyển bot Vàng sang Buy Sell 2 đầu, TẮT đánh đảo chiều\n- chot50 on / chot50 off / chot50 xem: bật / tắt / xem ô Chốt 50% tại 1R (bot 2 đầu Vàng)\n- /pause hoặc 'tạm dừng': dừng bot\n- dung 30: tạm dừng 30 phút rồi tự chạy lại\n- /resume hoặc 'bật bot', 'chạy': chạy bot\n- /copy_on, /copy_off: bật / tắt copy kèo\n- /copy: xem trạng thái copy kèo\n- /copy_cancel: hủy mọi lệnh chờ copy kèo\n- /giu <số lệnh>: bot không đụng lệnh đó\n- /bo_giu <số lệnh>: bỏ giữ lệnh\n- /quanly <số lệnh>: bot nhận quản lý lệnh tay đó\n- <ID> chot 50 <giá> / chot 50: hẹn chốt 50% theo giá cho mọi lệnh tay & kèo\n- set sl10 / set be3 / set tp5 / set tr2 / set gop on / set rieng on / set bao dong / set on / set off: lệnh tay Vàng\n- set btc ... / set dau ...: lệnh tay BTC / Dầu (gõ 'set' để xem)\n- cb xau 4000 / cb xau off / cb: cảnh báo giá (xau, btc, dau/usoi/oil, eth, gu/gbp, nas100/ustec, usd/cad, xag/bac, euro/eu, dxy)",
             })
         elif in_group:
             self._tg_diag("ignore_group", f"Tin trong nhóm không phải lệnh hợp lệ nên bot im lặng: '{text[:30]}' (gõ đúng nguyên lệnh: /menu /stats /ai /pause /resume).", 60.0)
@@ -9232,6 +9237,57 @@ class KronosDesktopApp:
         running = bool((self.profile_ctx.get("XAUUSD") or {}).get("auto_loop_running"))
         tail = "" if running else "\nBot Vàng đang không chạy AUTO: gõ /resume để chạy."
         return f"[TRADING AI PRO] {head}\nThời gian: {now_str}.\n{body}{tail}"
+
+    def _tg_half_command(self, arg: str, now_str: str = "") -> str:
+        """Telegram 'chot50 on/off/xem' (17/12/2026, người dùng yêu cầu): ô 'Chốt 50% tại 1R' (ssb_half_1r) của bot Vàng.
+        Luồng nghe chỉ trả câu báo; đổi ô chạy trên luồng giao diện (_tg_apply_half qua _ui_after)."""
+        try:
+            cfg = self._get_profile_cfg("XAUUSD") or {}
+        except Exception:
+            cfg = (getattr(self, "profile_settings", None) or {}).get("XAUUSD") or {}
+        cur_on = self._cfg_flag(cfg, "ssb_half_1r")
+        if arg == "xem":
+            new_on = cur_on
+            head = f"Ô CHỐT 50% TẠI 1R (BOT 2 ĐẦU VÀNG) ĐANG {'BẬT' if cur_on else 'TẮT'}"
+        else:
+            new_on = arg in ("on", "bat", "bật")
+            self._ui_after(0, self._tg_apply_half, new_on)
+            head = f"ĐÃ {'BẬT' if new_on else 'TẮT'} Ô CHỐT 50% TẠI 1R (BOT 2 ĐẦU VÀNG)"
+        if new_on:
+            body = ("Lệnh lãi đủ 1R (= SL ban đầu) thì đóng nửa lệnh, nửa còn lại giữ SL cũ, chạm mốc TP mới trượt SL. "
+                    "2 ô 'Vào lại gần Entry lệnh trước' và 'Lệnh giữ quá N phút' không dùng.")
+            notes = []
+            try:
+                lot = float(str(cfg.get("ssb_lot", "0.01")).strip().replace(",", ".") or "0")
+                if lot < 0.02 - 1e-9:
+                    notes.append(f"Lot Mục 8 đang {lot:g}: không chia đôi được, cần từ 0.02 trở lên.")
+            except (TypeError, ValueError):
+                pass
+            if str(cfg.get("trade_method", "")).strip() != TRADE_METHODS[1] or \
+                    str(cfg.get("ssb_mode", self.SS_MODE_SCALP)).strip() != self.SS_MODE_SCALP:
+                notes.append("Ô chỉ có tác dụng khi bot Vàng chạy Buy Sell 2 đầu, kiểu Siêu Scalp.")
+            if notes:
+                body += "\n" + "\n".join(notes)
+        else:
+            body = "Lệnh 2 đầu quản lý như cũ (không chốt nửa lệnh)."
+        if arg != "xem":
+            body += "\nLệnh đang mở áp dụng ngay theo thông số mới."
+        return f"[TRADING AI PRO] {head}\nThời gian: {now_str}.\n{body}"
+
+    def _tg_apply_half(self, on: bool):
+        """Luồng giao diện: ghi ô Chốt 50% tại 1R của hồ sơ Vàng, lưu file và áp dụng ngay (như _tg_apply_mode)."""
+        pk = "XAUUSD"
+        try:
+            if self.active_profile_key == pk:
+                self._get_settings_vars_map()["ssb_half_1r"].set(bool(on))
+            else:
+                self.profile_settings.setdefault(pk, dict(DEFAULT_PROFILE_SETTINGS.get(pk, {})))["ssb_half_1r"] = bool(on)
+            self.save_user_settings()
+            if self.active_profile_key == pk:
+                self.apply_live_settings_and_rescan(profile_key=pk, source_label="Telegram")
+            self.log(f"[Telegram] {'Bật' if on else 'Tắt'} ô Chốt 50% tại 1R bot 2 đầu Vàng.")
+        except Exception as e:
+            self.log_error("TG_HALF", e, show_in_ui=False)
 
     def _tg_apply_mode(self, kind: str):
         """Luồng giao diện: ghi ô Cách vào lệnh (+ ô Đánh đảo chiều) của hồ sơ Vàng, lưu file và áp dụng ngay."""
@@ -10794,12 +10850,16 @@ class KronosDesktopApp:
         self._show_param_issue_text(getattr(self, "_bt_issue_lbl", None), issues, max_lines=5)
         return [it["msg"] for it in issues if it["level"] == "error"]
 
-    def _bind_param_children(self, parent_var, child_vars, numeric: bool = False):
+    def _bind_param_children(self, parent_var, child_vars, numeric: bool = False, invert: bool = False, block_var=None):
         """Cây thông số (chỉ giao diện): thông số con thụt vào trong; khi thông số cha tắt
-        (bỏ tích, hoặc = 0 nếu numeric) thì các con bị làm mờ và khóa. Không đổi giá trị đã lưu."""
+        (bỏ tích, hoặc = 0 nếu numeric) thì các con bị làm mờ và khóa. Không đổi giá trị đã lưu.
+        invert=True (17/12/2026): ngược lại, ô parent_var BẬT thì các ô kia mờ (ô bị thay thế, không thụt lề).
+        block_var: ô tích này bật thì các con cũng mờ (cha của chúng đang bị ô đó thay thế)."""
         rows = self.__dict__.get("_param_rows", {})
         kids = [rows[str(v)] for v in child_vars if str(v) in rows]
         for row, _w in kids:
+            if invert:
+                break
             try:
                 row.pack_configure(padx=(18, 0))
             except Exception:
@@ -10815,8 +10875,11 @@ class KronosDesktopApp:
 
         def _is_on():
             try:
+                if block_var is not None and bool(block_var.get()):
+                    return False
                 v = parent_var.get()
-                return (float(str(v).strip().replace(",", ".") or 0) > 0) if numeric else bool(v)
+                on_v = (float(str(v).strip().replace(",", ".") or 0) > 0) if numeric else bool(v)
+                return (not on_v) if invert else on_v
             except Exception:
                 return True  # đang gõ dở giá trị: không khóa con
 
@@ -10842,6 +10905,8 @@ class KronosDesktopApp:
 
         try:
             parent_var.trace_add("write", _sync)
+            if block_var is not None:
+                block_var.trace_add("write", _sync)
         except Exception:
             pass
         self.__dict__.setdefault("_param_syncs", []).append(_sync)
@@ -16615,7 +16680,9 @@ class KronosDesktopApp:
         try:
             self._bind_param_children(self.ssb_recover_var, [self.ssb_recover_pct_var])
             self._bind_param_children(self.ssb_slip_guard_var, [self.ssb_slip_price_var])
-            self._bind_param_children(self.ssb_near_be_var, [self.ssb_near_be_price_var])
+            # Ô 'Chốt 50% tại 1R' bật: 2 ô kéo SL về Entry không dùng (17/12/2026, người dùng yêu cầu) -> mờ
+            self._bind_param_children(self.ssb_near_be_var, [self.ssb_near_be_price_var], block_var=self.ssb_half_1r_var)
+            self._bind_param_children(self.ssb_half_1r_var, [self.ssb_near_be_var, self.ssb_hold_be_mins_var], invert=True)
         except Exception:
             pass
         try:
@@ -16771,6 +16838,9 @@ class KronosDesktopApp:
         # (ssb_tp_price), TP lệnh = ô SL (ssb_sl_price) -> 2 ô đổi vai, nhãn trên menu đổi theo (_ss_rev_relabel). Tắt = cách cũ.
         rev = self._cfg_flag(cfg, "ssb_reverse")
         k_sl, k_tp = ("ssb_tp_price", "ssb_sl_price") if rev else ("ssb_sl_price", "ssb_tp_price")
+        # Ô 'Chốt 50% tại 1R' bật (17/12/2026, người dùng yêu cầu): 2 ô kéo SL về Entry (vào lại gần Entry lệnh trước, giữ quá
+        # N phút) không dùng nữa, ô trên menu mờ -> bot cũng bỏ qua hẳn, giữ SL cũ cho tới 1R
+        half_on = self._cfg_flag(cfg, "ssb_half_1r")
         return {"on": True, "symbol": str(cfg.get("symbol", "")).strip(),
                 "mode": mode if mode in self.SS_MODES else self.SS_MODE_SCALP,
                 "dist": _f("ssb_dist"), "pend_step": _f("ssb_pend_step"), "lot": _f("ssb_lot"),
@@ -16787,9 +16857,9 @@ class KronosDesktopApp:
                 "trail_from_tp": self._cfg_flag(cfg, "ssb_trail_from_tp"), "loss_tp_price": _f("ssb_loss_tp_price"),
                 "wait_bar": self._cfg_flag(cfg, "ssb_wait_bar"),
                 "slip_guard": self._cfg_flag(cfg, "ssb_slip_guard"), "slip_price": _f("ssb_slip_price"),
-                "near_be": self._cfg_flag(cfg, "ssb_near_be"), "near_be_price": _f("ssb_near_be_price"),
-                "sl_pause_mins": _f("ssb_sl_pause_mins"), "hold_be_mins": _f("ssb_hold_be_mins"),
-                "half_1r": self._cfg_flag(cfg, "ssb_half_1r")}
+                "near_be": self._cfg_flag(cfg, "ssb_near_be") and not half_on, "near_be_price": _f("ssb_near_be_price"),
+                "sl_pause_mins": _f("ssb_sl_pause_mins"), "hold_be_mins": 0.0 if half_on else _f("ssb_hold_be_mins"),
+                "half_1r": half_on}
 
     @staticmethod
     def _ss_tp_mark_on(cfg: dict) -> bool:

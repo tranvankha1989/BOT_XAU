@@ -122,7 +122,7 @@ class TestDangKy(unittest.TestCase):
         self.assertEqual(param_rules.PARENT_OF["ssb_near_be_price"], "ssb_near_be")
         src = open(b.__file__, encoding="utf-8").read()
         self.assertIn('"ssb_near_be": self.ssb_near_be_var', src)
-        self.assertIn("self._bind_param_children(self.ssb_near_be_var, [self.ssb_near_be_price_var])", src)
+        self.assertIn("self._bind_param_children(self.ssb_near_be_var, [self.ssb_near_be_price_var], block_var=self.ssb_half_1r_var)", src)
 
     def test_cfg_va_ss_mgr_run(self):
         app = _app([])
