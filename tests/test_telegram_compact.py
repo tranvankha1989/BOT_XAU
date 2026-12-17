@@ -126,7 +126,7 @@ class TestAiButton(unittest.TestCase):
         app._telegram_send_with_keyboard.assert_called_once_with("T", "1", OFF2)
 
     def test_lenh_go_ai(self):
-        for t in ("/ai", "phân tích", "Phân tích AI"):
+        for t in ("/ai", "phân tích"):  # "phân tích ai" từ 17/12/2026 = chuyển sang chế độ Phân tích AI
             app = make_app(_telegram_send_with_keyboard=mock.Mock())
             app._handle_telegram_command(t, "1", "T")
             app._telegram_send_with_keyboard.assert_called_once_with("T", "1", OFF2)

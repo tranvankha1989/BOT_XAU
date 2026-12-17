@@ -13,9 +13,12 @@
 //|   (Bid + khoang cach) + BUY LIMIT duoi (Ask - khoang cach);       |
 //|   SL lenh = InpTP, TP lenh = InpSL (2 o doi vai); khong truot SL, |
 //|   lenh am tu InpTrail -> truot TP cach InpTrail de giam lo.       |
+//| v1.16 (17/12/2026, kieu thuan): InpTrailFromTP = chi truot SL sau |
+//|   khi gia cham moc TP (TP khong dat len san, moc ghi o comment);  |
+//|   InpLossTP > 0 = lenh am tu muc nay thi truot TP de giam lo.     |
 //+------------------------------------------------------------------+
 #property copyright "Kronos"
-#property version   "1.15"
+#property version   "1.16"
 #property description "Sieu Scalp 2 dau: BUY STOP + SELL STOP (hoac dao chieu SELL LIMIT + BUY LIMIT) bam gia, truot SL tung tick."
 
 #include <Trade\Trade.mqh>
@@ -28,6 +31,8 @@ input double InpSL            = 0.55;     // SL ban dau tinh tu gia khop (gia); 
 input double InpTrail         = 0.35;     // Truot SL bam gia (gia, 0 = tat); dao chieu = truot TP khi lenh am tu muc nay
 input bool   InpReverse       = false;    // Danh dao chieu: SELL LIMIT tren + BUY LIMIT duoi (SL = InpTP, TP = InpSL)
 input bool   InpTrailBESpread = false;    // Chi truot SL khi SL moi da qua Entry + spread
+input bool   InpTrailFromTP   = false;    // Kieu thuan: chi truot SL sau khi gia cham moc TP (TP khong dat len san)
+input double InpLossTP        = 0.0;      // Kieu thuan: lenh am tu muc nay thi truot TP cach muc nay de giam lo (gia, 0 = tat)
 input bool   InpBarReset      = false;    // Moi nen M1 dong ma cap cho chua khop: huy ca cap va dat lai quanh gia hien tai
 input bool   InpRecover       = false;    // Go von: so lo trong ngay con lo thi cap moi dat TP = InpRecoverPct % TP cai dat
 input double InpRecoverPct    = 50.0;     // TP khi dang go von (% TP cai dat, 1-99)
@@ -106,6 +111,26 @@ double SlDist()
 double TpDist()
   {
    return InpReverse ? InpSL : InpTP;
+  }
+
+// Chi truot SL sau khi gia cham moc TP (v1.16): chi kieu thuan, can InpTrail > 0 va InpTP > 0
+bool TpMarkOn()
+  {
+   return (!InpReverse && InpTrailFromTP && InpTrail > 0.0 && InpTP > 0.0);
+  }
+
+// Moc TP cua lenh: doc tu comment "KR_EA_SS T<gia>" (TP da ha khi go von), khong co thi dung InpTP
+double TpMarkOf()
+  {
+   string c = PositionGetString(POSITION_COMMENT);
+   int k = StringFind(c, " T");
+   if(k >= 0)
+     {
+      double v = StringToDouble(StringSubstr(c, k + 2));
+      if(v > 0.0)
+         return v;
+     }
+   return InpTP;
   }
 
 bool IsMine()
@@ -201,13 +226,15 @@ void ManagePos(ulong t)
    // Danh dao chieu: KHONG truot SL khi lenh duong; lenh am tu InpTrail tro len -> TRUOT TP bam gia cach InpTrail
    // (BUY: TP = Ask + InpTrail chi ha xuong; SELL: TP = Bid - InpTrail chi nang len) de gia hoi la thoat, giam lo.
    // Do muc am theo gia phia mo lenh (BUY Ask, SELL Bid) = da tru spread: spread gian luc khop khong tu kich hoat (v1.14)
-   if(InpReverse && InpTrail > 0.0 && newSL > 0.0)
+   // Kieu thuan (v1.16): InpLossTP > 0 dung dung luat nay voi khoang InpLossTP
+   double tpTrail = InpReverse ? InpTrail : InpLossTP;
+   if(tpTrail > 0.0 && newSL > 0.0)
      {
       double pxRef = isBuy ? ask : bid;
       double mvT = isBuy ? (pxRef - open) : (open - pxRef);
-      if(mvT <= -InpTrail + Pt() * 0.5)
+      if(mvT <= -tpTrail + Pt() * 0.5)
         {
-         double candT = Norm(isBuy ? pxRef + InpTrail : pxRef - InpTrail);
+         double candT = Norm(isBuy ? pxRef + tpTrail : pxRef - tpTrail);
          if(isBuy && candT < px + gap)
             candT = Norm(px + gap);
          if(!isBuy && candT > px - gap)
@@ -222,7 +249,8 @@ void ManagePos(ulong t)
    if(InpTrail > 0.0 && !InpReverse)
      {
       double mv = isBuy ? (px - open) : (open - px);
-      if(mv > 0.0)
+      double mark = TpMarkOn() ? TpMarkOf() : 0.0;   // v1.16: chua toi moc TP thi giu SL
+      if(mv > 0.0 && (mark <= 0.0 || mv >= mark - Pt() * 0.5))
         {
          double cand = Norm(isBuy ? px - InpTrail : px + InpTrail);
          bool ok = true;
@@ -336,13 +364,13 @@ void TrailPend(ulong bT, double bPx, ulong sT, double sPx)
      {
       double tgt = Norm(ask + InpDist);
       if(bPx - tgt >= step && tgt > ask + gap)
-         PendModify(bT, tgt, Norm(tgt - InpSL), KeepTP(bT, bPx, tgt, (InpTP > 0.0) ? Norm(tgt + InpTP) : 0.0), ORDER_TIME_GTC, 0);
+         PendModify(bT, tgt, Norm(tgt - InpSL), KeepTP(bT, bPx, tgt, (InpTP > 0.0 && !TpMarkOn()) ? Norm(tgt + InpTP) : 0.0), ORDER_TIME_GTC, 0);
      }
    if(allowSell && sT > 0)
      {
       double tgt = Norm(bid - InpDist);
       if(tgt - sPx >= step && tgt < bid - gap)
-         PendModify(sT, tgt, Norm(tgt + InpSL), KeepTP(sT, sPx, tgt, (InpTP > 0.0) ? Norm(tgt - InpTP) : 0.0), ORDER_TIME_GTC, 0);
+         PendModify(sT, tgt, Norm(tgt + InpSL), KeepTP(sT, sPx, tgt, (InpTP > 0.0 && !TpMarkOn()) ? Norm(tgt - InpTP) : 0.0), ORDER_TIME_GTC, 0);
      }
    g_status = StringFormat("Dang cho: BUY STOP %s | SELL STOP %s", DoubleToString(bPx, _Digits), DoubleToString(sPx, _Digits));
   }
@@ -442,6 +470,13 @@ void PlacePair()
      }
    double btp = (tpD > 0.0) ? Norm(bp + tpD) : 0.0;
    double stp = (tpD > 0.0) ? Norm(sp - tpD) : 0.0;
+   string cmt = "KR_EA_SS";
+   if(TpMarkOn())
+     {
+      btp = 0.0;   // v1.16: TP khong dat len san, moc TP ghi vao comment
+      stp = 0.0;
+      cmt = "KR_EA_SS T" + DoubleToString(tpD, _Digits);
+     }
    double bsl = (slD > 0.0) ? Norm(bp - slD) : 0.0;
    double ssl = (slD > 0.0) ? Norm(sp + slD) : 0.0;
    bool okB, okS;
@@ -452,8 +487,8 @@ void PlacePair()
      }
    else
      {
-      okB = trade.BuyStop(lot, bp, _Symbol, bsl, btp, ORDER_TIME_GTC, 0, "KR_EA_SS");
-      okS = trade.SellStop(lot, sp, _Symbol, ssl, stp, ORDER_TIME_GTC, 0, "KR_EA_SS");
+      okB = trade.BuyStop(lot, bp, _Symbol, bsl, btp, ORDER_TIME_GTC, 0, cmt);
+      okS = trade.SellStop(lot, sp, _Symbol, ssl, stp, ORDER_TIME_GTC, 0, cmt);
      }
    if(!(okB && okS))
      {
