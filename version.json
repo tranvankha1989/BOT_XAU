@@ -1,6 +1,6 @@
 {
-  "version": "1.4.32",
+  "version": "1.4.33",
   "name": "Trading AI PRO by Kha Tran Design",
   "release_date": "2026-12-17",
-  "description": "Phiên bản v1.4.32 (Siêu Scalp: chốt 50% tại 1R - gồng lệnh không trượt SL):\n- Bật ô 'Chốt 50% tại 1R': giữ SL ban đầu, KHÔNG trượt SL. Lãi đủ 1R thì đóng nửa lệnh và vào cặp mới.\n- Ô mới 'Lãi đủ N R thì SL về Entry + BE+' (mặc định 2R, 0 = tắt): nửa còn lại đi được 2R thì SL về Entry + BE+, rồi nằm chờ chạm TP hoặc SL.\n- Ô TP dùng lại để chốt cả lệnh (ví dụ 500 pip = 50 giá; 0 = không đặt TP). Lệnh đang mở chưa có TP được gắn TP.\n- Khi bật ô: ô 'Trượt SL bám giá' và 2 ô con bị làm mờ, không dùng."
+  "description": "Phiên bản v1.4.33 (Siêu Scalp: ô mới 'Tách 2 lệnh'):\n- Bật ô 'Tách 2 lệnh' (Mục 8, nhóm GỒNG LỆNH VÀ TRƯỢT SL): mỗi bên đặt 2 lệnh chờ cùng giá, mỗi lệnh nửa lot (0.05 = A 0.02 + B 0.03).\n- Lệnh A: không TP, giữ SL ban đầu tới khi lãi đủ 1R, rồi trượt SL bám giá theo ô 'Trượt SL bám giá': giá đi xa thì lãi thêm.\n- Lệnh B: không trượt SL, lãi đủ N R (ô 'Lãi đủ N R thì SL về Entry + BE+', mặc định 2R) thì SL về Entry + BE+, chờ chạm TP (ô TP) hoặc SL.\n- Bên này khớp thì hủy 2 lệnh chờ bên kia. Lệnh A đã khóa SL từ Entry (hoặc đã đóng) thì vào cặp mới.\n- Cần lot từ 0.02 và ô trượt SL > 0, nếu không bot đặt 1 lệnh mỗi bên như cũ. Bật ô thì ô 'Chốt 50% tại 1R' và các ô không dùng bị làm mờ."
 }
