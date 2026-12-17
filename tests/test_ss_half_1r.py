@@ -74,6 +74,19 @@ class TestChot50(unittest.TestCase):
         app._dispatch_pos_action_async.reset_mock()
         self.assertEqual(self._step(p, 4206.20, 4206.40, app=app)[1], [4206.05])
 
+    def test_chua_toi_1r_cung_giu_sl_cu(self):
+        # Người dùng báo 17/12: lệnh chưa tới 1R vẫn bị trượt SL bám giá -> giờ giữ SL ban đầu tới mốc TP
+        p = _p(958, price_open=4201.00, price_current=4202.00, sl=4198.00, tp=4216.0)
+        self.assertEqual(self._step(p, 4202.00, 4202.20, half=False)[1], [4201.85])
+        self.assertEqual(self._step(p, 4202.00, 4202.20), ([], [], mock.ANY))
+        # Không có mốc TP: chưa chốt nửa thì giữ SL cũ
+        p2 = _p(959, price_open=4201.00, price_current=4202.00, sl=4198.00, tp=0.0)
+        self.assertEqual(self._step(p2, 4202.00, 4202.20)[:2], ([], []))
+        # Mốc TP (comment) đã chạm trước 1R thì được trượt
+        p3 = _p(960, price_open=4201.00, price_current=4202.50, sl=4198.00, tp=0.0)
+        p3.comment = "KR_SS T1.0"
+        self.assertEqual(self._step(p3, 4202.50, 4202.70, trail_from_tp=1.0)[1], [4202.35])
+
     def test_nua_con_lai_bo_qua_near_be_va_hold_be(self):
         p = _p(957, vol=0.02, price_open=4201.00, price_current=4201.60, sl=4198.00, tp=4216.0)
         p.time = TT - 3600
@@ -143,6 +156,19 @@ class TestDangKy(unittest.TestCase):
         self.assertTrue(app._manual_be_step.call_args.kwargs["half_1r"])
         app._ss_mgr_run("XAUUSDm", "XAUUSDm|ss", dict(c, mode="khác"))
         self.assertFalse(app._manual_be_step.call_args.kwargs["half_1r"])
+
+    def test_ap_dung_ngay_ca_lenh_dang_mo(self):
+        app = _app([])
+        pcfg = dict(b.DEFAULT_PROFILE_SETTINGS["XAUUSD"], symbol="XAUUSDm", ssb_near_be=True, ssb_hold_be_mins="5")
+        app._get_profile_cfg = mock.Mock(return_value=pcfg)
+        frozen = app._ss_bot_cfg("XAUUSD")
+        app._ss_mgr_cfg("XAUUSD", "XAUUSDm|ss", rows=[{"x": 1}], used=frozen)  # đang có lệnh: chụp thông số
+        pcfg.update(ssb_half_1r=True, ssb_trail_price="9")
+        c = app._ss_mgr_cfg("XAUUSD", "XAUUSDm|ss")
+        self.assertEqual((c["half_1r"], c["near_be"], c["hold_be_mins"]), (True, False, 0.0))
+        self.assertEqual(c["trail_price"], frozen["trail_price"])  # ô khác vẫn giữ bản chụp
+        pcfg["ssb_half_1r"] = False
+        self.assertIs(app._ss_mgr_cfg("XAUUSD", "XAUUSDm|ss"), app._ss_frozen_cfg["XAUUSDm|ss"])
 
     def test_bat_o_thi_bo_near_be_va_hold_be(self):
         app = _app([])

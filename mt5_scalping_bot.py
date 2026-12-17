@@ -344,7 +344,7 @@ PARAM_HELP_GUIDE = {
     },
     "ssb_half_1r": {
         "title": "Mục 8: Chốt 50% tại 1R, nửa còn lại giữ SL cũ",
-        "what_is_it": "Chỉ dùng cho chế độ 'Bám giá liên tục (Siêu Scalp)'. 1R = khoảng SL ban đầu của lệnh. Lệnh 2 đầu lãi đủ 1R -> bot đóng một nửa khối lượng (cầm chắc nửa R). Nửa còn lại GIỮ NGUYÊN SL cũ để có chỗ thở, gồng theo sóng: không dời SL về Entry, chỉ bắt đầu trượt SL khi giá chạm mốc TP (mốc TP của lệnh hoặc TP đặt trên sàn). Giá quay về SL cũ thì nửa còn lại lỗ nửa R, cả lệnh hòa. Khi ô này bật, 2 ô 'Vào lại gần Entry lệnh trước' và 'Lệnh giữ quá N phút' bị làm mờ và không dùng (cả trước lẫn sau khi chốt).",
+        "what_is_it": "Chỉ dùng cho chế độ 'Bám giá liên tục (Siêu Scalp)'. 1R = khoảng SL ban đầu của lệnh. Từ lúc khớp lệnh bot GIỮ NGUYÊN SL ban đầu, không trượt SL cho tới khi giá chạm mốc TP. Lệnh 2 đầu lãi đủ 1R -> bot đóng một nửa khối lượng (cầm chắc nửa R). Nửa còn lại GIỮ NGUYÊN SL cũ để có chỗ thở, gồng theo sóng: không dời SL về Entry, chỉ bắt đầu trượt SL khi giá chạm mốc TP (mốc TP của lệnh hoặc TP đặt trên sàn). Giá quay về SL cũ thì nửa còn lại lỗ nửa R, cả lệnh hòa. Khi ô này bật, 2 ô 'Vào lại gần Entry lệnh trước' và 'Lệnh giữ quá N phút' bị làm mờ và không dùng (cả trước lẫn sau khi chốt).",
         "how_to_set": "- TẮT (Mặc định).\n- Lot ở Mục 8 phải từ 0.02 trở lên (0.01 không chia đôi được, bot bỏ qua và ghi nhật ký).\n- Mỗi lệnh chỉ chốt 50% một lần.\n- Thêm 17/12/2026 theo yêu cầu người dùng, chưa chạy thử."
     },
     "ssb_bar_reset": {
@@ -9271,7 +9271,7 @@ class KronosDesktopApp:
         else:
             body = "Lệnh 2 đầu quản lý như cũ (không chốt nửa lệnh)."
         if arg != "xem":
-            body += "\nLệnh đang mở áp dụng ngay theo thông số mới."
+            body += "\nÁp dụng ngay, kể cả lệnh 2 đầu đang mở."
         return f"[TRADING AI PRO] {head}\nThời gian: {now_str}.\n{body}"
 
     def _tg_apply_half(self, on: bool):
@@ -15902,13 +15902,18 @@ class KronosDesktopApp:
                             rec_h["v0"] = vol
                             self._mm_managed_save()
                     half_done = bool((rec_h or {}).get("half")) or (v0 > 0 and vol < v0 - 1e-9)
-                    if half_done:
-                        mk_h = tp_mark_d
-                        if mk_h <= 0:
-                            tp_cur = float(getattr(p, "tp", 0.0) or 0.0)
-                            mk_h = abs(tp_cur - p.price_open) if tp_cur > 0 else 0.0
-                        half_hold = mk_h > 0 and move_now < mk_h - 1e-9
+                    # Giữ SL cũ, không trượt SL cho tới mốc TP (mốc comment hoặc TP trên sàn) - CẢ trước lẫn sau khi chốt nửa
+                    # (sửa 17/12/2026, người dùng báo: trước đây lệnh chưa tới 1R vẫn trượt SL bám giá nên bị đá ra sớm).
+                    # Không có mốc TP: chưa chốt nửa thì giữ SL cũ, chốt nửa rồi thì trượt như thường.
+                    mk_h = tp_mark_d
+                    if mk_h <= 0:
+                        tp_cur = float(getattr(p, "tp", 0.0) or 0.0)
+                        mk_h = abs(tp_cur - p.price_open) if tp_cur > 0 else 0.0
+                    if mk_h > 0:
+                        half_hold = move_now < mk_h - 1e-9
                     else:
+                        half_hold = not half_done
+                    if not half_done:
                         r_eff = sl_dist if sl_dist > 0 else float(one_r or 0.0)
                         if act and r_eff > 0 and move_now >= r_eff - 1e-9:
                             v_step = float(getattr(sym_info, "volume_step", 0.01) or 0.01)
@@ -16603,15 +16608,16 @@ class KronosDesktopApp:
         self._add_checkbutton(scalp_frame, "Đặt lại cặp lệnh chờ mỗi khi đóng nến M1", self.ssb_bar_reset_var,
                               help_key="ssb_bar_reset")
 
-        _grp8(scalp_frame, "SL VÀ BẢO VỆ LỆNH")
+        # Bố cục 17/12/2026 (người dùng yêu cầu cho đỡ rối, chỉ đổi vị trí): SL + TP cùng nhóm; nhóm gồng lệnh (trượt SL,
+        # chốt 50%) nằm ngay trên nhóm dời SL về Entry (ô BE+ đứng đầu nhóm này; chốt 50% bật thì nhóm dưới mờ)
+        _grp8(scalp_frame, "SL VÀ TP KHI KHỚP")
         self.ssb_sl_price_var = self._add_labeled_entry(
             scalp_frame, "SL ban đầu khi khớp, đảo chiều = TP (Giá):", "0.55", help_key="ssb_sl_price",
             pip_pk=_pk8, pip_label="SL ban đầu khi khớp (pip):"
         )
-        # 17/12/2026 (người dùng duyệt, mặc định TẮT): lệnh âm đủ N giá thì dời TP bám giá để giảm lỗ
-        self.ssb_loss_tp_price_var = self._add_labeled_entry(
-            scalp_frame, "Dời TP khi lệnh âm (Giá, 0=Tắt):", "0", help_key="ssb_loss_tp_price",
-            pip_pk=_pk8, pip_label="Dời TP khi lệnh âm (pip, 0=Tắt):"
+        self.ssb_tp_price_var = self._add_labeled_entry(
+            scalp_frame, "TP an toàn đặt sẵn, đảo chiều = SL (Giá, 0=Tắt):", "15.0", help_key="ssb_tp_price",
+            pip_pk=_pk8, pip_label="TP an toàn đặt sẵn (pip, 0=Tắt):"
         )
         # 17/12/2026 (người dùng yêu cầu, mặc định TẮT): lệnh khớp trượt giá quá ngưỡng -> SL tính lại từ giá khớp, có lãi thì SL về giá khớp
         self.ssb_slip_guard_var = tk.BooleanVar(value=False)
@@ -16621,40 +16627,45 @@ class KronosDesktopApp:
             scalp_frame, "Trượt Entry tối đa (Giá):", "0.5", help_key="ssb_slip_price",
             pip_pk=_pk8, pip_label="Trượt Entry tối đa (pip):"
         )
-        # 17/12/2026 (người dùng yêu cầu, mặc định TẮT): lệnh mới cùng chiều vào gần Entry lệnh 2 đầu vừa đóng -> có lãi là SL về Entry + BE+
-        self.ssb_near_be_var = tk.BooleanVar(value=False)
-        self._add_checkbutton(scalp_frame, "Vào lại gần Entry lệnh trước (cùng chiều): có lãi là SL về Entry + BE+ ngay",
-                              self.ssb_near_be_var, help_key="ssb_near_be")
-        self.ssb_near_be_price_var = self._add_labeled_entry(
-            scalp_frame, "Khoảng gần Entry lệnh trước (Giá):", "1.5", help_key="ssb_near_be_price",
-            pip_pk=_pk8, pip_label="Khoảng gần Entry lệnh trước (pip):"
-        )
-        # 17/12/2026 (người dùng yêu cầu, 0 = tắt): lệnh giữ quá N phút -> SL (hoặc TP khi âm) về Entry + BE+; lệnh đã an toàn thì được vào thêm
-        self.ssb_hold_be_mins_var = self._add_labeled_entry(
-            scalp_frame, "Lệnh giữ quá N phút thì về Entry + BE+ (phút, 0=Tắt):", "0", help_key="ssb_hold_be_mins"
+        # 17/12/2026 (người dùng duyệt, mặc định TẮT): lệnh âm đủ N giá thì dời TP bám giá để giảm lỗ
+        self.ssb_loss_tp_price_var = self._add_labeled_entry(
+            scalp_frame, "Dời TP khi lệnh âm (Giá, 0=Tắt):", "0", help_key="ssb_loss_tp_price",
+            pip_pk=_pk8, pip_label="Dời TP khi lệnh âm (pip, 0=Tắt):"
         )
 
-        _grp8(scalp_frame2, "CHỐT LỜI VÀ TRƯỢT SL")
-        self.ssb_tp_price_var = self._add_labeled_entry(
-            scalp_frame2, "TP an toàn đặt sẵn, đảo chiều = SL (Giá, 0=Tắt):", "15.0", help_key="ssb_tp_price",
-            pip_pk=_pk8, pip_label="TP an toàn đặt sẵn (pip, 0=Tắt):"
-        )
-        # 17/12/2026 (người dùng duyệt, mặc định TẮT): lãi 1R thì chốt 50%, nửa còn lại giữ SL cũ tới mốc TP rồi mới trượt SL
-        self.ssb_half_1r_var = tk.BooleanVar(value=False)
-        self._add_checkbutton(scalp_frame2, "Chốt 50% tại 1R, nửa còn lại giữ SL cũ tới mốc TP", self.ssb_half_1r_var,
-                              help_key="ssb_half_1r")
+        _grp8(scalp_frame, "GỒNG LỆNH VÀ TRƯỢT SL")
         self.ssb_trail_price_var = self._add_labeled_entry(
-            scalp_frame2, "Trượt SL bám giá liên tục (Giá, 0=Tắt):", "0.35", help_key="ssb_trail_price",
+            scalp_frame, "Trượt SL bám giá liên tục (Giá, 0=Tắt):", "0.35", help_key="ssb_trail_price",
             pip_pk=_pk8, pip_label="Trượt SL bám giá liên tục (pip, 0=Tắt):"
         )
         # 16/12/2026 (người dùng yêu cầu, mặc định TẮT): trượt SL chỉ khi khóa được Entry + spread
         self.ssb_trail_be_spread_var = tk.BooleanVar(value=False)
-        self._add_checkbutton(scalp_frame2, "   Chỉ trượt SL khi khóa được Entry + spread", self.ssb_trail_be_spread_var,
+        self._add_checkbutton(scalp_frame, "   Chỉ trượt SL khi khóa được Entry + spread", self.ssb_trail_be_spread_var,
                               help_key="ssb_trail_be_spread")
         # 17/12/2026 (người dùng duyệt, mặc định TẮT): cách thường - chỉ trượt SL sau khi giá chạm mốc TP (TP không đặt lên sàn)
         self.ssb_trail_from_tp_var = tk.BooleanVar(value=False)
-        self._add_checkbutton(scalp_frame2, "   Chỉ trượt SL sau khi giá chạm mốc TP (không đặt TP lên sàn)", self.ssb_trail_from_tp_var,
+        self._add_checkbutton(scalp_frame, "   Chỉ trượt SL sau khi giá chạm mốc TP (không đặt TP lên sàn)", self.ssb_trail_from_tp_var,
                               help_key="ssb_trail_from_tp")
+        # 17/12/2026 (người dùng duyệt, mặc định TẮT): lãi 1R thì chốt 50%, nửa còn lại giữ SL cũ tới mốc TP rồi mới trượt SL
+        self.ssb_half_1r_var = tk.BooleanVar(value=False)
+        self._add_checkbutton(scalp_frame, "Chốt 50% tại 1R, nửa còn lại giữ SL cũ tới mốc TP", self.ssb_half_1r_var,
+                              help_key="ssb_half_1r")
+
+        scalp_be_hdr = tk.Frame(mode_box, bg=PANEL_BG)  # tiêu đề nhóm, nằm trên ô BE+ dùng chung (bep_frame)
+        scalp_be = tk.Frame(mode_box, bg=PANEL_BG)
+        _grp8(scalp_be_hdr, "DỜI SL VỀ ENTRY + BE+")
+        # 17/12/2026 (người dùng yêu cầu, mặc định TẮT): lệnh mới cùng chiều vào gần Entry lệnh 2 đầu vừa đóng -> có lãi là SL về Entry + BE+
+        self.ssb_near_be_var = tk.BooleanVar(value=False)
+        self._add_checkbutton(scalp_be, "Vào lại gần Entry lệnh trước (cùng chiều): có lãi là SL về Entry + BE+ ngay",
+                              self.ssb_near_be_var, help_key="ssb_near_be")
+        self.ssb_near_be_price_var = self._add_labeled_entry(
+            scalp_be, "Khoảng gần Entry lệnh trước (Giá):", "1.5", help_key="ssb_near_be_price",
+            pip_pk=_pk8, pip_label="Khoảng gần Entry lệnh trước (pip):"
+        )
+        # 17/12/2026 (người dùng yêu cầu, 0 = tắt): lệnh giữ quá N phút -> SL (hoặc TP khi âm) về Entry + BE+; lệnh đã an toàn thì được vào thêm
+        self.ssb_hold_be_mins_var = self._add_labeled_entry(
+            scalp_be, "Lệnh giữ quá N phút thì về Entry + BE+ (phút, 0=Tắt):", "0", help_key="ssb_hold_be_mins"
+        )
 
         _grp8(scalp_frame2, "NGHỈ GIỮA CÁC LỆNH")
         self.ssb_cooldown_sec_var = self._add_labeled_entry(
@@ -16744,7 +16755,8 @@ class KronosDesktopApp:
             try:
                 is_sc = (str(self.ssb_mode_var.get()).strip() == self.SS_MODE_SCALP)
                 # Thứ tự khung theo cách đặt lệnh (17/12/2026): ô BE+ nằm giữa 2 phần của mỗi cách
-                order = [scalp_frame, bep_frame, scalp_frame2] if is_sc else [legacy_frame, bep_frame, legacy_frame2]
+                order = [scalp_frame, scalp_be_hdr, bep_frame, scalp_be, scalp_frame2] if is_sc \
+                    else [legacy_frame, bep_frame, legacy_frame2]
                 if list(mode_box.pack_slaves()) != order:
                     for fr in mode_box.pack_slaves():
                         fr.pack_forget()
@@ -16816,7 +16828,21 @@ class KronosDesktopApp:
         Gọi không có rows: trả thông số dùng; gọi với rows (kết quả _manual_be_step): cập nhật bản chụp."""
         frz = self.__dict__.setdefault("_ss_frozen_cfg", {})
         if rows is False:
-            return frz.get(st_key) or self._ss_bot_cfg(pk)
+            fz = frz.get(st_key)
+            if not fz:
+                return self._ss_bot_cfg(pk)
+            # Ô 'Chốt 50% tại 1R' áp dụng NGAY cả cho lệnh đang mở (17/12/2026, người dùng yêu cầu); ô khác vẫn chờ hết lệnh.
+            # Bật thì 2 ô kéo SL về Entry cũng thôi (như _ss_bot_cfg)
+            try:
+                half_now = self._cfg_flag(self._get_profile_cfg(pk), "ssb_half_1r")
+            except Exception:
+                return fz
+            if bool(fz.get("half_1r")) == half_now:
+                return fz
+            out = dict(fz, half_1r=half_now)
+            if half_now:
+                out.update(near_be=False, hold_be_mins=0.0)
+            return out
         if rows:
             frz.setdefault(st_key, used)
         elif rows is not None:
