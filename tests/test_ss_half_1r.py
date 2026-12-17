@@ -136,6 +136,37 @@ class TestHamChot(unittest.TestCase):
             self.assertEqual((rec["v0"], rec["half"]), (0.04, True))
 
 
+class TestVaoTiepSauChot50(unittest.TestCase):
+    def _run(self, positions, half=True, recs=None):
+        app = _app(positions)
+        app.profile_ctx = {"XAUUSD": {}}
+        pcfg = dict(b.DEFAULT_PROFILE_SETTINGS["XAUUSD"], symbol="XAUUSDm", ssb_cooldown_sec="0", ssb_half_1r=half)
+        app._get_profile_cfg = mock.Mock(return_value=pcfg)
+        app._ss_place = mock.Mock(return_value="đã đặt")
+        app._paper_on = mock.Mock(return_value=True)
+        for k, r in (recs or {}).items():
+            app._mm_managed_map()[k] = r
+        with mock.patch.object(b, "mt5", _fake(None, tick_time=TT)):
+            app._ss_auto_step("XAUUSD", "XAUUSDm", "M5")
+        return app
+
+    def test_da_chot_nua_thi_dat_cap_moi(self):
+        p = _p(971, vol=0.02, price_open=4201.0, sl=4198.0, tp=0.0)
+        rec = {"971": {"sym": "XAUUSDm", "sl": 4198.0, "tp": 0.0, "pend": [], "v0": 0.04}}
+        self.assertEqual(self._run([p], recs=rec)._ss_place.call_count, 1)
+
+    def test_chua_chot_nua_hoac_tat_o_thi_cho(self):
+        p = _p(972, vol=0.04, price_open=4201.0, sl=4198.0, tp=0.0)
+        rec = {"972": {"sym": "XAUUSDm", "sl": 4198.0, "tp": 0.0, "pend": [], "v0": 0.04}}
+        self.assertEqual(self._run([p], recs=rec)._ss_place.call_count, 0)
+        p2 = _p(973, vol=0.02, price_open=4201.0, sl=4198.0, tp=0.0)
+        rec2 = {"973": {"sym": "XAUUSDm", "sl": 4198.0, "tp": 0.0, "pend": [], "half": True}}
+        self.assertEqual(self._run([p2], half=False, recs=rec2)._ss_place.call_count, 0)
+        # 1 lệnh đã chốt nửa + 1 lệnh chưa: chờ
+        both = dict(rec2, **rec)
+        self.assertEqual(self._run([p2, p], recs=both)._ss_place.call_count, 0)
+
+
 class TestDangKy(unittest.TestCase):
     def test_du_6_buoc_mac_dinh_tat(self):
         for pk in ("XAUUSD", "BTCUSD"):
