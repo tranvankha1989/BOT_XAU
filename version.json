@@ -1,6 +1,6 @@
 {
-  "version": "1.4.25",
+  "version": "1.4.26",
   "name": "Trading AI PRO by Kha Tran Design",
   "release_date": "2026-12-17",
-  "description": "Phiên bản v1.4.25 (Siêu Scalp: vào lại gần Entry lệnh trước thì dời SL về Entry sớm):\n- Ô mới Mục 8 'Vào lại gần Entry lệnh trước (cùng chiều)' (mặc định tắt) + ô 'Khoảng gần Entry lệnh trước' (mặc định 1.5 giá = 15 pip).\n- Bật: lệnh mới cùng chiều với lệnh 2 đầu vừa đóng và giá vào cách nhau không quá khoảng này -> lệnh mới vừa có lãi đủ là SL về Entry + BE+ ngay, không chờ mốc TP; sau đó trượt SL như thường.\n- EA KronosSieuScalp chưa có ô này."
+  "description": "Phiên bản v1.4.26 (Siêu Scalp: Mục 8 chia nhóm + 2 ô bảo vệ mới):\n- Mục 8 sắp xếp theo nhóm: Cách đặt lệnh chờ / SL và bảo vệ lệnh / Chốt lời và trượt SL / Nghỉ giữa các lệnh / Gỡ vốn; ô BE+ hiện ở cả Siêu Scalp.\n- Ô mới 'Chạm hết SL thì nghỉ (phút, 0=Tắt)': lệnh đóng lỗ từ 90% SL ban đầu trở lên thì không đặt cặp mới trong số phút này.\n- Ô mới 'Lệnh giữ quá N phút thì về Entry + BE+ (0=Tắt)': lệnh quá N phút có lãi đủ thì SL về Entry + BE+, đang âm thì TP về Entry + BE+; mọi lệnh đang mở đã khóa SL từ Entry thì bot được đặt cặp mới.\n- EA KronosSieuScalp chưa có 2 ô mới."
 }
