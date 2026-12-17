@@ -9016,7 +9016,11 @@ class KronosDesktopApp:
         )
         # 'dung 30' / 'dừng 30' / '/pause 30': tạm dừng bot N phút rồi tự chạy lại (người dùng yêu cầu 16/12/2026)
         m_pause = re.match(r"^/?(?:dung|dừng|tạm dừng|tam dung|pause|stop)\s*(\d{1,5})\s*(?:p|ph|phút|phut|m|min)?$", norm_txt)
-        if (norm_txt in control_cmds or is_protect or is_mm_set or is_pa or is_ss or is_p50 or m_pause) and not self._tg_can_control(chat_id, from_id):
+        # 'buy limit' / 'sell limit' = Buy Sell 2 đầu BẬT đánh đảo chiều; 'buy stop' / 'sell stop' = TẮT đảo chiều;
+        # 'phân tích ai' / 'phantichai' = về Phân tích AI (Kronos) (người dùng yêu cầu 17/12/2026; chỉ khớp nguyên tin)
+        mode_kind = self.TG_MODE_CMDS.get(" ".join(norm_txt.lstrip("/").split()))
+        if (norm_txt in control_cmds or is_protect or is_mm_set or is_pa or is_ss or is_p50 or m_pause or mode_kind) \
+                and not self._tg_can_control(chat_id, from_id):
             self._telegram_api_call(token, "sendMessage", {"chat_id": chat_id, "text": self._tg_deny_control_text(chat_id)})
             return
 
@@ -9045,7 +9049,10 @@ class KronosDesktopApp:
             report = self._generate_telegram_stats_report()
             self._telegram_send_with_keyboard(token, chat_id, report)
 
-        elif norm_txt in ("/ai", "phân tích", "phân tích ai"):
+        elif mode_kind:
+            self._telegram_send_with_keyboard(token, chat_id, self._tg_mode_command(mode_kind, now_str))
+
+        elif norm_txt in ("/ai", "phân tích"):
             self._telegram_send_ai_report(token, chat_id)
 
         elif m_pause:
@@ -9134,10 +9141,56 @@ class KronosDesktopApp:
             # Tin nhắn thường (không phải đúng một lệnh): KHÔNG kích hoạt gì, chỉ gợi ý lệnh hợp lệ (trong nhóm thì im lặng, tránh spam)
             self._telegram_api_call(token, "sendMessage", {
                 "chat_id": chat_id,
-                "text": "ℹ️ Lệnh hợp lệ (gõ đúng nguyên lệnh): /menu, /stats (hoặc 'thống kê'), /ai (hoặc 'phân tích'), /pause (hoặc 'tạm dừng'), dung 30 (tạm dừng 30 phút rồi tự chạy lại), /resume (hoặc 'bật bot', 'chạy'), /copy_on, /copy_off, /copy, /copy_cancel (copy kèo), /giu <số lệnh> (bot không đụng lệnh đó), /bo_giu <số lệnh>, /quanly <số lệnh> (bot nhận quản lý lệnh tay đó), <ID> chot 50 <giá> / chot 50 (hẹn chốt 50% theo giá cho mọi lệnh tay & kèo), set sl10 / set be3 / set tp5 / set tr2 / set gop on / set rieng on / set bao dong / set on / set off (lệnh tay Vàng; BTC / Dầu: set btc ... / set dau ...; gõ 'set' để xem), cb xau 4000 / cb xau off / cb (cảnh báo giá: xau, btc, dau/usoi/oil, eth, gu/gbp, nas100/ustec, usd/cad, xag/bac, euro/eu, dxy).",
+                "text": "ℹ️ Lệnh hợp lệ (gõ đúng nguyên lệnh):\n- /menu: bảng điều khiển\n- /stats hoặc 'thống kê': thống kê\n- /ai hoặc 'phân tích': xem kết quả phân tích AI mới nhất\n- 'phân tích ai' hoặc 'phantichai': chuyển bot Vàng sang chế độ Phân tích AI (Kronos)\n- buy limit / sell limit: chuyển bot Vàng sang Buy Sell 2 đầu, BẬT đánh đảo chiều\n- buy stop / sell stop: chuyển bot Vàng sang Buy Sell 2 đầu, TẮT đánh đảo chiều\n- /pause hoặc 'tạm dừng': dừng bot\n- dung 30: tạm dừng 30 phút rồi tự chạy lại\n- /resume hoặc 'bật bot', 'chạy': chạy bot\n- /copy_on, /copy_off: bật / tắt copy kèo\n- /copy: xem trạng thái copy kèo\n- /copy_cancel: hủy mọi lệnh chờ copy kèo\n- /giu <số lệnh>: bot không đụng lệnh đó\n- /bo_giu <số lệnh>: bỏ giữ lệnh\n- /quanly <số lệnh>: bot nhận quản lý lệnh tay đó\n- <ID> chot 50 <giá> / chot 50: hẹn chốt 50% theo giá cho mọi lệnh tay & kèo\n- set sl10 / set be3 / set tp5 / set tr2 / set gop on / set rieng on / set bao dong / set on / set off: lệnh tay Vàng\n- set btc ... / set dau ...: lệnh tay BTC / Dầu (gõ 'set' để xem)\n- cb xau 4000 / cb xau off / cb: cảnh báo giá (xau, btc, dau/usoi/oil, eth, gu/gbp, nas100/ustec, usd/cad, xag/bac, euro/eu, dxy)",
             })
         elif in_group:
             self._tg_diag("ignore_group", f"Tin trong nhóm không phải lệnh hợp lệ nên bot im lặng: '{text[:30]}' (gõ đúng nguyên lệnh: /menu /stats /ai /pause /resume).", 60.0)
+
+    TG_MODE_CMDS = {"buy limit": "limit", "sell limit": "limit", "buylimit": "limit", "selllimit": "limit",
+                    "buy stop": "stop", "sell stop": "stop", "buystop": "stop", "sellstop": "stop",
+                    "phân tích ai": "ai", "phan tich ai": "ai", "phantichai": "ai", "phântíchai": "ai", "kronos": "ai"}
+
+    def _tg_mode_command(self, kind: str, now_str: str = "") -> str:
+        """Telegram đổi cách vào lệnh bot Vàng (17/12/2026, người dùng yêu cầu). Luồng nghe chỉ trả câu báo, việc đổi ô
+        chạy trên luồng giao diện (_tg_apply_mode qua _ui_after)."""
+        self._ui_after(0, self._tg_apply_mode, kind)
+        if kind == "ai":
+            head = "ĐÃ CHUYỂN BOT VÀNG SANG PHÂN TÍCH AI (KRONOS)"
+            body = "Cặp lệnh chờ 2 đầu chưa khớp của bot sẽ được hủy; lệnh đang mở vẫn được quản lý SL/TP."
+        elif kind == "limit":
+            head = "ĐÃ CHUYỂN BOT VÀNG SANG BUY SELL 2 ĐẦU - BẬT ĐÁNH ĐẢO CHIỀU"
+            body = ("Kiểu đặt lệnh: SELL LIMIT phía trên + BUY LIMIT phía dưới (Siêu Scalp). "
+                    "Cặp lệnh chờ cũ chưa khớp sẽ được hủy và đặt lại theo kiểu mới sau vài giây.")
+        else:
+            head = "ĐÃ CHUYỂN BOT VÀNG SANG BUY SELL 2 ĐẦU - TẮT ĐÁNH ĐẢO CHIỀU"
+            body = ("Kiểu đặt lệnh: BUY STOP phía trên + SELL STOP phía dưới. "
+                    "Cặp lệnh chờ cũ chưa khớp sẽ được hủy và đặt lại theo kiểu mới sau vài giây.")
+        running = bool((self.profile_ctx.get("XAUUSD") or {}).get("auto_loop_running"))
+        tail = "" if running else "\nBot Vàng đang không chạy AUTO: gõ /resume để chạy."
+        return f"[TRADING AI PRO] {head}\nThời gian: {now_str}.\n{body}{tail}"
+
+    def _tg_apply_mode(self, kind: str):
+        """Luồng giao diện: ghi ô Cách vào lệnh (+ ô Đánh đảo chiều) của hồ sơ Vàng, lưu file và áp dụng ngay."""
+        pk = "XAUUSD"
+        try:
+            vals = {"trade_method": TRADE_METHODS[0]} if kind == "ai" else \
+                {"trade_method": TRADE_METHODS[1], "ssb_reverse": kind == "limit"}
+            if kind == "limit":
+                vals["ssb_mode"] = self.SS_MODE_SCALP  # đánh đảo chiều chỉ có ở chế độ Siêu Scalp
+            if self.active_profile_key == pk:
+                smap = self._get_settings_vars_map()
+                for k, v in vals.items():
+                    smap[k].set(v)
+            else:
+                self.profile_settings.setdefault(pk, dict(DEFAULT_PROFILE_SETTINGS.get(pk, {}))).update(vals)
+            self.save_user_settings()
+            if self.active_profile_key == pk:
+                self.apply_live_settings_and_rescan(profile_key=pk, source_label="Telegram")
+            txt = {"ai": "Phân tích AI", "limit": "Buy Sell 2 đầu, BẬT đánh đảo chiều",
+                   "stop": "Buy Sell 2 đầu, TẮT đánh đảo chiều"}.get(kind, kind)
+            self.log(f"[Telegram] Đổi cách vào lệnh bot Vàng -> {txt}.")
+        except Exception as e:
+            self.log_error("TG_MODE", e, show_in_ui=False)
 
     def _generate_telegram_ai_report(self) -> str:
         """Tin cho nút '🧠 Phân tích AI' / lệnh /ai: kết quả phân tích AI mới nhất của từng mã (dòng tín hiệu, dự báo,
