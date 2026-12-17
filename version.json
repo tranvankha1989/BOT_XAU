@@ -1,6 +1,6 @@
 {
-  "version": "1.4.20",
+  "version": "1.4.21",
   "name": "Trading AI PRO by Kha Tran Design",
   "release_date": "2026-12-17",
-  "description": "Phiên bản v1.4.20 (Gỡ vốn Mục 8 + lệnh Telegram tạm dừng theo phút):\n- Mục 8 có ô mới 'Gỡ vốn: còn lỗ trong ngày thì hạ TP, gỡ xong TP như cài đặt' (mặc định TẮT) và ô 'TP khi đang gỡ vốn (% TP cài đặt)' (mặc định 50).\n- Khi tick: lệnh 2 đầu thua cộng tiền lỗ vào sổ, thắng trừ ra; sổ còn lỗ thì cặp lệnh chờ mới đặt TP = % TP cài đặt, gỡ xong TP như cũ. Sang ngày mới sổ tự về 0.\n- Telegram: gõ 'dung 30' (hoặc 'dừng 30', '/pause 30') để tạm dừng bot 30 phút rồi tự chạy lại; /resume chạy lại ngay, /pause dừng hẳn.\n- EA KronosSieuScalp v1.15 (thư mục ea): thêm InpRecover / InpRecoverPct cùng luật gỡ vốn."
+  "description": "Phiên bản v1.4.21 (Siêu Scalp: trượt SL sau mốc TP, dời TP khi lệnh âm + lệnh Telegram đổi chế độ):\n- Mục 8 có ô mới 'Chỉ trượt SL sau khi giá chạm mốc TP (không đặt TP lên sàn)' (mặc định TẮT): giá chạm mốc TP thì lệnh không đóng mà SL bắt đầu bám giá cách đúng khoảng trượt.\n- Mục 8 có ô mới 'Dời TP khi lệnh âm' (mặc định 0 = TẮT): lệnh BUY STOP / SELL STOP khớp xong mà âm đủ số pip này thì TP dời về Entry rồi bám giá để giảm lỗ.\n- Telegram: gõ 'buy limit' / 'sell limit' để chuyển sang Buy Sell 2 đầu và BẬT đánh đảo chiều; 'buy stop' / 'sell stop' để TẮT đánh đảo chiều; 'phân tích ai' / 'phantichai' để về chế độ Phân tích AI (Kronos).\n- Tin hướng dẫn lệnh Telegram xếp lại mỗi lệnh 1 dòng.\n- EA KronosSieuScalp v1.16 (thư mục ea): thêm InpTrailFromTP / InpLossTP cùng luật."
 }
