@@ -1,6 +1,6 @@
 {
-  "version": "1.4.24",
+  "version": "1.4.25",
   "name": "Trading AI PRO by Kha Tran Design",
   "release_date": "2026-12-17",
-  "description": "Phiên bản v1.4.24 (Siêu Scalp: sửa ô Kéo lệnh chờ theo màu nến M1):\n- Bật ô này: lệnh chờ vẫn kéo bám giá liên tục, nhưng chỉ 1 bên theo nến M1 vừa đóng: nến trước XANH chỉ kéo lệnh BUY, nến trước ĐỎ chỉ kéo lệnh SELL, nến không đổi giá thì cả 2 đứng yên (cả kiểu đánh đảo chiều).\n- Bản cũ chỉ kéo 1 lần khi nến đóng và ngược màu (nến đỏ kéo BUY), đã sửa đúng yêu cầu.\n- EA KronosSieuScalp v1.19 (thư mục ea): ô InpPendByCandle cùng luật mới."
+  "description": "Phiên bản v1.4.25 (Siêu Scalp: vào lại gần Entry lệnh trước thì dời SL về Entry sớm):\n- Ô mới Mục 8 'Vào lại gần Entry lệnh trước (cùng chiều)' (mặc định tắt) + ô 'Khoảng gần Entry lệnh trước' (mặc định 1.5 giá = 15 pip).\n- Bật: lệnh mới cùng chiều với lệnh 2 đầu vừa đóng và giá vào cách nhau không quá khoảng này -> lệnh mới vừa có lãi đủ là SL về Entry + BE+ ngay, không chờ mốc TP; sau đó trượt SL như thường.\n- EA KronosSieuScalp chưa có ô này."
 }
