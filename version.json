@@ -1,6 +1,6 @@
 {
-  "version": "1.4.28",
+  "version": "1.4.29",
   "name": "Trading AI PRO by Kha Tran Design",
   "release_date": "2026-12-17",
-  "description": "Phiên bản v1.4.28 (Siêu Scalp: ô chốt 50% tại 1R làm mờ ô không dùng):\n- Tích ô 'Chốt 50% tại 1R, nửa còn lại giữ SL cũ tới mốc TP' thì 3 ô 'Vào lại gần Entry lệnh trước', 'Khoảng gần Entry lệnh trước', 'Lệnh giữ quá N phút thì về Entry + BE+' bị làm mờ, bot cũng bỏ qua hẳn 2 luật kéo SL về Entry này (giữ SL cũ từ lúc vào lệnh).\n- Bỏ tích thì 3 ô dùng lại như cũ, giá trị đã nhập vẫn giữ.\n- Telegram mới (chỉ người điều khiển): 'chot50 on' / 'chot50 off' bật/tắt ô Chốt 50% tại 1R của bot 2 đầu Vàng, 'chot50 xem' xem đang bật hay tắt."
+  "description": "Phiên bản v1.4.29 (Siêu Scalp: sửa ô chốt 50% tại 1R + Mục 8 gọn hơn):\n- Sửa: bật ô 'Chốt 50% tại 1R' thì từ lúc khớp lệnh bot giữ nguyên SL ban đầu, KHÔNG trượt SL cho tới khi giá chạm mốc TP (trước đây lệnh chưa tới 1R vẫn bị trượt SL nên đá ra sớm).\n- Ô 'Chốt 50% tại 1R' (bật/tắt trên menu hoặc Telegram chot50 on/off) áp dụng NGAY cả lệnh đang mở; các ô khác vẫn chờ hết lệnh như cũ.\n- Mục 8 Siêu Scalp sắp xếp lại nhóm: Cách đặt lệnh chờ / SL và TP khi khớp / Gồng lệnh và trượt SL / Dời SL về Entry + BE+ / Nghỉ giữa các lệnh / Gỡ vốn. Chỉ đổi vị trí, giá trị giữ nguyên."
 }
