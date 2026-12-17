@@ -477,27 +477,57 @@ class TestSieuScalp2Dau(unittest.TestCase):
         o_sell = types.SimpleNamespace(ticket=502, price_open=4192.64, sl=0.0, tp=4177.64)
         pend = {501: o_buy, 502: o_sell}
 
-        def call(bid, ask, t, o, c):
-            fake = self._fake_scalp_mt5(bid=bid, ask=ask)
+        reads = []
+
+        def call(bid, ask, m, o, c):
+            # m = phút hiện tại (giờ server / 60); nến vừa đóng là phút m - 1
+            fake = self._fake_scalp_mt5(bid=bid, ask=ask, tick_time=m * 60 + 5)
             fake.TIMEFRAME_M1 = 1
-            fake.copy_rates_from_pos = lambda s, tf, pos, n: [{"time": t, "open": o, "close": c}]
+
+            def rates(s, tf, pos, n):
+                reads.append(m)
+                return [{"time": (m - 1) * 60, "open": o, "close": c}]
+            fake.copy_rates_from_pos = rates
             app._ss_modify_pending_order.reset_mock()
             with mock.patch.object(b, "mt5", fake):
                 app._ss_trail_pending_pair(pr, pend, sync=True)
             return [(c_.args[1], c_.args[2]) for c_ in app._ss_modify_pending_order.call_args_list]
 
-        # Lần đầu: chỉ ghi nhớ nến đã đóng lúc đặt cặp, không kéo (dù giá đã giảm đủ để kéo BUY STOP)
-        self.assertEqual(call(4193.60, 4193.80, 600, 4194.0, 4193.5), [])
-        # Cùng nến đó: không kéo lại
-        self.assertEqual(call(4193.60, 4193.80, 600, 4194.0, 4193.5), [])
-        # Nến mới đóng ĐỎ -> chỉ kéo BUY STOP xuống Ask + 1.5 = 4195.30
-        self.assertEqual(call(4193.60, 4193.80, 660, 4194.0, 4193.5), [(501, 4195.3)])
-        # Nến mới đóng XANH, giá tăng -> chỉ kéo SELL STOP lên Bid - 1.5 = 4193.30 (BUY STOP để yên)
-        o_buy.price_open = 4195.30
-        self.assertEqual(call(4194.80, 4195.00, 720, 4194.0, 4194.8), [(502, 4193.3)])
-        # Nến đỏ nhưng giá đang cao: BUY STOP không bị đẩy lên (vẫn chỉ kéo 1 chiều)
-        o_sell.price_open = 4193.30
-        self.assertEqual(call(4194.80, 4195.00, 780, 4195.0, 4194.8), [])
+        # Nến trước XANH, giá giảm -> kéo BUY STOP xuống Ask + 1.5 = 4195.30 ngay (không chờ nến đóng)
+        self.assertEqual(call(4193.60, 4193.80, 1000, 4194.0, 4194.5), [(501, 4195.3)])
+        # Cùng phút, giá tăng -> SELL STOP KHÔNG kéo (nến trước xanh chỉ kéo BUY); không đọc lại nến
+        self.assertEqual(call(4194.80, 4195.00, 1000, 4195.0, 4194.0), [])
+        self.assertEqual(reads, [1000])
+        # Phút mới, nến trước ĐỎ, giá tăng -> kéo SELL STOP lên Bid - 1.5 = 4193.30
+        self.assertEqual(call(4194.80, 4195.00, 1001, 4195.0, 4194.0), [(502, 4193.3)])
+        # Nến trước đỏ, giá giảm mạnh -> BUY STOP đứng yên
+        o_buy.price_open = 4195.88
+        self.assertEqual(call(4193.60, 4193.80, 1001, 4195.0, 4194.0), [])
+        # Nến trước không đổi giá -> cả 2 đứng yên
+        o_sell.price_open = 4192.64
+        self.assertEqual(call(4193.60, 4193.80, 1002, 4194.0, 4194.0), [])
+        self.assertEqual(call(4194.80, 4195.00, 1002, 4194.0, 4194.0), [])
+
+    def test_mau_nen_dau_phut_chua_co_nen_moi_thi_doc_lai(self):
+        app = _app([])
+        pcfg = dict(b.DEFAULT_PROFILE_SETTINGS["XAUUSD"], symbol="XAUUSDm", ssb_pend_candle=True)
+        app._get_profile_cfg = mock.Mock(return_value=pcfg)
+        app._ss_modify_pending_order = mock.Mock(return_value=True)
+        pr = {"sym": "XAUUSDm", "buy": 501, "sell": 502, "filled": False, "auto": True, "pk": "XAUUSD", "scalp": True}
+        pend = {501: types.SimpleNamespace(ticket=501, price_open=4195.88, sl=0.0, tp=4210.88),
+                502: types.SimpleNamespace(ticket=502, price_open=4192.64, sl=0.0, tp=4177.64)}
+        bars = [{"time": 998 * 60, "open": 4194.0, "close": 4194.5}]  # sàn chưa dựng nến phút 999
+        fake = self._fake_scalp_mt5(bid=4193.60, ask=4193.80, tick_time=1000 * 60 + 1)
+        fake.TIMEFRAME_M1 = 1
+        fake.copy_rates_from_pos = lambda s, tf, pos, n: list(bars)
+        with mock.patch.object(b, "mt5", fake):
+            app._ss_trail_pending_pair(pr, pend, sync=True)
+            self.assertNotIn("cc_m", pr)
+            bars[0] = {"time": 999 * 60, "open": 4195.0, "close": 4194.0}  # nến vừa đóng là nến đỏ
+            app._ss_modify_pending_order.reset_mock()
+            app._ss_trail_pending_pair(pr, pend, sync=True)
+        self.assertEqual((pr["cc_m"], pr["cc_dir"]), (1000, -1))
+        self.assertEqual(app._ss_modify_pending_order.call_args_list, [])  # đỏ: BUY STOP không kéo
 
     def test_2_o_moi_du_6_buoc_va_mac_dinh_tat(self):
         for pk in ("XAUUSD", "BTCUSD"):

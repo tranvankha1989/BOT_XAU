@@ -115,12 +115,12 @@ class TestKeoLenhCho(unittest.TestCase):
     def test_keo_theo_mau_nen_do_keo_tren_xanh_keo_duoi(self):
         app = self._app(ssb_pend_candle=True)
         pr, _pend = self._pair()
-        # 2 lệnh đều đang xa giá (cả 2 đều cần kéo): nến đỏ chỉ được kéo lệnh trên (SELL LIMIT), nến xanh chỉ lệnh dưới
+        # 2 lệnh đều đang xa giá (cả 2 đều cần kéo): nến trước đỏ chỉ kéo SELL LIMIT (trên), xanh chỉ kéo BUY LIMIT (dưới)
         pend = {501: SimpleNamespace(ticket=501, price_open=4191.00, sl=4176.00, tp=4191.55),
                 502: SimpleNamespace(ticket=502, price_open=4197.00, sl=4212.00, tp=4196.45)}
         for (o, c), want in (((4195.0, 4194.0), [502]), ((4194.0, 4195.0), [501])):
             app._ss_modify_pending_order.reset_mock()
-            pr["cc_t"] = 100
+            pr.pop("cc_m", None)
             fk = _fake(None, bid=4194.00, ask=4194.20)
             fk.TIMEFRAME_M1 = 1
             fk.copy_rates_from_pos = lambda s, tf, pos, n, o=o, c=c: [{"time": 160, "open": o, "close": c}]
