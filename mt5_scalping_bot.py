@@ -332,6 +332,11 @@ PARAM_HELP_GUIDE = {
         "what_is_it": "Khi ô 'Vào lại gần Entry lệnh trước' bật: giá vào lệnh mới cách giá vào lệnh 2 đầu vừa đóng (cùng chiều) không quá số pip này thì lệnh mới có lãi là SL về Entry + BE+ ngay.",
         "how_to_set": "- Mặc định: 15 pip (Vàng = 1.5 giá).\n- Lớn: nhiều lệnh được dời SL sớm hơn. Nhỏ: chỉ lệnh vào gần như đúng chỗ lệnh trước."
     },
+    "ssb_sl_pause_mins": {
+        "title": "Mục 8: Chạm hết SL thì nghỉ (phút)",
+        "what_is_it": "Chỉ dùng cho chế độ 'Bám giá liên tục (Siêu Scalp)'. Lệnh 2 đầu đóng lỗ gần hết SL ban đầu (lỗ từ 90% khoảng SL trở lên, kể cả bị cắt do khớp trượt giá) -> bot không đặt cặp lệnh chờ mới trong số phút này, tính từ lúc lệnh đóng (giờ máy chủ). Lệnh lỗ nhỏ (SL đã trượt, dời TP khi âm) không tính.",
+        "how_to_set": "- 0 = Tắt (Mặc định).\n- Ví dụ 15: chạm hết SL thì nghỉ 15 phút cho thị trường ổn định rồi mới vào lại.\n- Thêm 17/12/2026 theo yêu cầu người dùng, chưa chạy thử."
+    },
     "ssb_bar_reset": {
         "title": "Mục 8: Đặt lại cặp lệnh chờ mỗi nến M1",
         "what_is_it": "Chỉ dùng cho chế độ 'Bám giá liên tục (Siêu Scalp)'. BẬT: mỗi khi 1 nến M1 đóng mà cặp lệnh chờ vẫn chưa khớp, bot hủy cả cặp rồi đặt cặp mới quanh giá hiện tại (theo Khoảng cách Entry và các ô SL/TP). Giữa 2 lần đóng nến, lệnh chờ vẫn được kéo như cũ. Đang có lệnh 2 đầu chạy thì không làm gì; đóng lệnh xong đặt cặp mới như thường. TẮT: cặp lệnh chờ đứng tới khi khớp (cách cũ).",
@@ -915,6 +920,7 @@ DEFAULT_PROFILE_SETTINGS = {
         "ssb_slip_price": "0.5",
         "ssb_near_be": False,
         "ssb_near_be_price": "1.5",
+        "ssb_sl_pause_mins": "0",
         "scenarios": "8",
         "consensus": "75",
         "max_dispersion": "2.5",
@@ -1021,6 +1027,7 @@ DEFAULT_PROFILE_SETTINGS = {
         "ssb_slip_price": "0.5",
         "ssb_near_be": False,
         "ssb_near_be_price": "1.5",
+        "ssb_sl_pause_mins": "0",
         "scenarios": "8",
         "consensus": "75",
         "max_dispersion": "2.5",
@@ -7190,6 +7197,7 @@ class KronosDesktopApp:
             "ssb_slip_price": self.ssb_slip_price_var,
             "ssb_near_be": self.ssb_near_be_var,
             "ssb_near_be_price": self.ssb_near_be_price_var,
+            "ssb_sl_pause_mins": self.ssb_sl_pause_mins_var,
             "scenarios": self.scenarios_var,
             "consensus": self.consensus_var,
             "max_dispersion": self.max_dispersion_var,
@@ -7845,7 +7853,7 @@ class KronosDesktopApp:
         3: ("Mục 3: Quản lý lệnh & Chốt lời", ["auto_be", "be_trigger_r", "auto_trail", "trail_dist_r", "auto_rev_close", "rev_consensus", "rev_be_consensus", "rev_min_move", "be_plus_price", "rev_loss_mode", "basket_tp_usd", "basket_cooldown_mins", "max_hold_mins", "max_hold_action", "daily_tp_usd", "daily_sl_usd", "max_consec_loss", "cooldown_mins", "fast_sl_cooldown_candles", "fast_sl_same_dir", "sl_dir_pause_mins", "recovery_close", "stack_half_be", "recovery_mode", "ai_selfcheck_n", "ai_selfcheck_candles", "ai_selfcheck_min_pct"]),
         4: ("Mục 4: Phân tích AI & Mô hình", ["engine", "model", "hf_space", "hf_token", "lookback", "pred_len", "ai_temperature", "debug_trace"]),
         5: ("Mục 5: Thông báo & Điều khiển Telegram", ["telegram_enabled", "telegram_bot_token", "telegram_chat_id", "telegram_admin_ids", "telegram_notify_open", "telegram_notify_close"]),
-        8: ("Mục 8: Buy Sell 2 đầu", ["ssb_mode", "ssb_dist", "ssb_pend_step", "ssb_lot", "ssb_sl_price", "ssb_trail_price", "ssb_tp_price", "ssb_cooldown_sec", "ssb_sl_usd", "ssb_tp_usd", "ssb_be_price", "ssb_be_plus", "ssb_trail_usd", "ssb_trail_be_spread", "ssb_pend_candle", "ssb_reverse", "ssb_bar_reset", "ssb_recover", "ssb_recover_pct", "ssb_trail_from_tp", "ssb_loss_tp_price", "ssb_wait_bar", "ssb_slip_guard", "ssb_slip_price", "ssb_near_be", "ssb_near_be_price"]),
+        8: ("Mục 8: Buy Sell 2 đầu", ["ssb_mode", "ssb_dist", "ssb_pend_step", "ssb_lot", "ssb_sl_price", "ssb_trail_price", "ssb_tp_price", "ssb_cooldown_sec", "ssb_sl_usd", "ssb_tp_usd", "ssb_be_price", "ssb_be_plus", "ssb_trail_usd", "ssb_trail_be_spread", "ssb_pend_candle", "ssb_reverse", "ssb_bar_reset", "ssb_recover", "ssb_recover_pct", "ssb_trail_from_tp", "ssb_loss_tp_price", "ssb_wait_bar", "ssb_slip_guard", "ssb_slip_price", "ssb_near_be", "ssb_near_be_price", "ssb_sl_pause_mins"]),
     }
 
     def _get_effective_defaults(self, pk: str) -> dict:
@@ -14485,6 +14493,8 @@ class KronosDesktopApp:
                 return
             if cfg.get("wait_bar") and self._ss_wait_bar_block(pk, symbol):
                 return
+            if float(cfg.get("sl_pause_mins", 0.0) or 0.0) > 0 and self._ss_sl_pause_block(pk, symbol, cfg):
+                return
             if now_m - ctx.get("_ss_place_retry_ts", -1e9) < 1.5:
                 return
             cfg = self._ss_recover_cfg(pk, symbol, cfg)
@@ -14603,6 +14613,67 @@ class KronosDesktopApp:
         cache[p.ticket] = ok
         tries.pop(p.ticket, None)
         return ok
+
+    def _ss_sl_pause_block(self, pk: str, symbol: str, cfg: dict) -> bool:
+        """Ô 'Chạm hết SL thì nghỉ (phút)' (17/12/2026, người dùng yêu cầu): lệnh 2 đầu đóng gần nhất lỗ >= 90% SL ban đầu
+        -> True (chưa đặt cặp mới) tới lúc đóng + N phút (giờ máy chủ). Lịch sử đọc tối đa 1 lần/giây; mỗi lệnh xét 1 lần."""
+        ctx = self.profile_ctx[pk]
+        try:
+            mins = float(cfg.get("sl_pause_mins", 0.0) or 0.0)
+            sl_d = float(cfg.get("sl_price", 0.0) or 0.0)
+            if mins <= 0 or sl_d <= 0:
+                return False
+            with self._mt5_lock:
+                tick = mt5.symbol_info_tick(symbol)
+            t_srv = int(getattr(tick, "time", 0) or 0) if tick is not None else 0
+            if t_srv <= 1_000_000_000:
+                return False
+            until = ctx.get("_ss_slp_until")
+            if until and t_srv < until:
+                return True
+            now_m = time.monotonic()
+            if now_m - ctx.get("_ss_slp_read_ts", -1e9) < 1.0:
+                return False
+            ctx["_ss_slp_read_ts"] = now_m
+            q_from = datetime.fromtimestamp(int(time.time()) - 86400)
+            q_to = datetime.fromtimestamp(int(time.time()) + 86400)
+            with self._mt5_lock:
+                deals = mt5.history_deals_get(q_from, q_to)
+            if not deals:
+                return False
+            e_in = getattr(mt5, "DEAL_ENTRY_IN", 0)
+            outs_e = (getattr(mt5, "DEAL_ENTRY_OUT", 1), getattr(mt5, "DEAL_ENTRY_INOUT", 2), getattr(mt5, "DEAL_ENTRY_OUT_BY", 3))
+            entry_by_pos = {d.position_id: d for d in deals if d.entry == e_in}
+            mg = self._ss_magic_set()
+            last = None
+            for d in sorted((d for d in deals if d.entry in outs_e and d.symbol == symbol), key=lambda x: -int(x.time)):
+                if self._resolve_position_magic(d.position_id, entry_by_pos) in mg:
+                    last = d
+                    break
+            if last is None or ctx.get("_ss_slp_seen") == int(last.ticket):
+                return False
+            ctx["_ss_slp_seen"] = int(last.ticket)
+            ed = entry_by_pos.get(last.position_id)
+            if ed is None:
+                return False
+            is_buy = int(ed.type) == int(getattr(mt5, "DEAL_TYPE_BUY", 0))
+            loss_d = (float(ed.price) - float(last.price)) if is_buy else (float(last.price) - float(ed.price))
+            if loss_d < 0.9 * sl_d - 1e-9:
+                return False
+            end_t = int(last.time) + int(mins * 60)
+            if t_srv >= end_t:
+                return False
+            ctx["_ss_slp_until"] = end_t
+            with self._mt5_lock:
+                info = mt5.symbol_info(symbol)
+            digits = int(getattr(info, "digits", 2) or 2) if info is not None else 2
+            self.log(f"[Bot 2 đầu] {symbol}: lệnh {'BUY' if is_buy else 'SELL'} #{last.position_id} chạm hết SL "
+                     f"(lỗ {loss_d:.{digits}f} giá, SL {sl_d:g}) -> nghỉ đặt cặp mới {mins:g} phút "
+                     f"(còn {max(end_t - t_srv, 0) / 60:.1f} phút).")
+            return True
+        except Exception as e:
+            self.log_error("SS_SL_PAUSE", e, show_in_ui=False)
+            return False
 
     def _ss_wait_bar_block(self, pk: str, symbol: str) -> bool:
         """Ô 'Đóng lệnh xong chờ hết nến M1' (17/12/2026, người dùng yêu cầu): lệnh 2 đầu đóng trong nến M1 đang chạy -> True
@@ -16263,7 +16334,15 @@ class KronosDesktopApp:
         mode_box = tk.Frame(c, bg=PANEL_BG)
         mode_box.pack(fill=tk.X)
 
+        def _grp8(parent, title):
+            tk.Label(parent, text=f"─── {title} ───", bg=PANEL_BG, fg=GOLD_ACCENT,
+                     font=("Segoe UI", 7, "bold"), pady=4).pack(fill=tk.X)
+
+        # Sắp xếp lại theo nhóm (17/12/2026, người dùng yêu cầu): chỉ đổi vị trí ô trên giao diện, khóa và luật giữ nguyên.
+        # Siêu Scalp: scalp_frame (trên ô BE+) + bep_frame (ô BE+ dùng chung 2 cách) + scalp_frame2 (dưới ô BE+)
         scalp_frame = tk.Frame(mode_box, bg=PANEL_BG)
+        scalp_frame2 = tk.Frame(mode_box, bg=PANEL_BG)
+        _grp8(scalp_frame, "CÁCH ĐẶT LỆNH CHỜ")
         # 16/12/2026 (người dùng yêu cầu, mặc định TẮT): đánh đảo chiều SELL LIMIT trên + BUY LIMIT dưới; 2 ô SL/TP đổi vai
         self.ssb_reverse_var = tk.BooleanVar(value=False)
         self._add_checkbutton(scalp_frame, "Đánh đảo chiều (SELL LIMIT trên, BUY LIMIT dưới)", self.ssb_reverse_var,
@@ -16272,46 +16351,25 @@ class KronosDesktopApp:
             scalp_frame, "Bước kéo lệnh chờ bám giá (Giá, 0=Tắt):", "0.2", help_key="ssb_pend_step",
             pip_pk=_pk8, pip_label="Bước kéo lệnh chờ bám giá (pip, 0=Tắt):"
         )
-        self.ssb_sl_price_var = self._add_labeled_entry(
-            scalp_frame, "SL ban đầu khi khớp, đảo chiều = TP (Giá):", "0.55", help_key="ssb_sl_price",
-            pip_pk=_pk8, pip_label="SL ban đầu khi khớp (pip):"
-        )
-        self.ssb_trail_price_var = self._add_labeled_entry(
-            scalp_frame, "Trượt SL bám giá liên tục (Giá, 0=Tắt):", "0.35", help_key="ssb_trail_price",
-            pip_pk=_pk8, pip_label="Trượt SL bám giá liên tục (pip, 0=Tắt):"
-        )
-        self.ssb_tp_price_var = self._add_labeled_entry(
-            scalp_frame, "TP an toàn đặt sẵn, đảo chiều = SL (Giá, 0=Tắt):", "15.0", help_key="ssb_tp_price",
-            pip_pk=_pk8, pip_label="TP an toàn đặt sẵn (pip, 0=Tắt):"
-        )
-        self.ssb_cooldown_sec_var = self._add_labeled_entry(
-            scalp_frame, "Nghỉ sau khi đóng lệnh (giây):", "3", help_key="ssb_cooldown_sec"
-        )
-        # 16/12/2026 (người dùng yêu cầu, mặc định TẮT): trượt SL chỉ khi khóa được Entry + spread; kéo lệnh chờ theo màu nến M1
-        self.ssb_trail_be_spread_var = tk.BooleanVar(value=False)
-        self._add_checkbutton(scalp_frame, "   Chỉ trượt SL khi khóa được Entry + spread", self.ssb_trail_be_spread_var,
-                              help_key="ssb_trail_be_spread")
-        # 17/12/2026 (người dùng duyệt, mặc định TẮT): cách thường - chỉ trượt SL sau khi giá chạm mốc TP (TP không đặt lên sàn);
-        # lệnh âm đủ N giá thì dời TP bám giá để giảm lỗ
-        self.ssb_trail_from_tp_var = tk.BooleanVar(value=False)
-        self._add_checkbutton(scalp_frame, "   Chỉ trượt SL sau khi giá chạm mốc TP (không đặt TP lên sàn)", self.ssb_trail_from_tp_var,
-                              help_key="ssb_trail_from_tp")
-        self.ssb_loss_tp_price_var = self._add_labeled_entry(
-            scalp_frame, "Dời TP khi lệnh âm (Giá, 0=Tắt):", "0", help_key="ssb_loss_tp_price",
-            pip_pk=_pk8, pip_label="Dời TP khi lệnh âm (pip, 0=Tắt):"
-        )
         self.ssb_pend_candle_var = tk.BooleanVar(value=False)
         self._add_checkbutton(scalp_frame, "   Kéo lệnh chờ theo màu nến M1 (nến trước xanh chỉ kéo BUY, đỏ chỉ kéo SELL)", self.ssb_pend_candle_var,
                               help_key="ssb_pend_candle")
         # 16/12/2026 (người dùng yêu cầu, mặc định TẮT): mỗi nến M1 đóng mà cặp chờ chưa khớp -> hủy và đặt lại cặp mới
         self.ssb_bar_reset_var = tk.BooleanVar(value=False)
-        self._add_checkbutton(scalp_frame, "   Đặt lại cặp lệnh chờ mỗi khi đóng nến M1", self.ssb_bar_reset_var,
+        self._add_checkbutton(scalp_frame, "Đặt lại cặp lệnh chờ mỗi khi đóng nến M1", self.ssb_bar_reset_var,
                               help_key="ssb_bar_reset")
-        # 17/12/2026 (người dùng yêu cầu, mặc định TẮT): đóng lệnh xong chờ nến M1 đó đóng mới đặt cặp mới;
-        # lệnh khớp trượt giá quá ngưỡng -> SL tính lại từ giá khớp, có lãi thì SL về giá khớp
-        self.ssb_wait_bar_var = tk.BooleanVar(value=False)
-        self._add_checkbutton(scalp_frame, "   Đóng lệnh xong chờ hết nến M1 mới đặt cặp mới", self.ssb_wait_bar_var,
-                              help_key="ssb_wait_bar")
+
+        _grp8(scalp_frame, "SL VÀ BẢO VỆ LỆNH")
+        self.ssb_sl_price_var = self._add_labeled_entry(
+            scalp_frame, "SL ban đầu khi khớp, đảo chiều = TP (Giá):", "0.55", help_key="ssb_sl_price",
+            pip_pk=_pk8, pip_label="SL ban đầu khi khớp (pip):"
+        )
+        # 17/12/2026 (người dùng duyệt, mặc định TẮT): lệnh âm đủ N giá thì dời TP bám giá để giảm lỗ
+        self.ssb_loss_tp_price_var = self._add_labeled_entry(
+            scalp_frame, "Dời TP khi lệnh âm (Giá, 0=Tắt):", "0", help_key="ssb_loss_tp_price",
+            pip_pk=_pk8, pip_label="Dời TP khi lệnh âm (pip, 0=Tắt):"
+        )
+        # 17/12/2026 (người dùng yêu cầu, mặc định TẮT): lệnh khớp trượt giá quá ngưỡng -> SL tính lại từ giá khớp, có lãi thì SL về giá khớp
         self.ssb_slip_guard_var = tk.BooleanVar(value=False)
         self._add_checkbutton(scalp_frame, "Lệnh khớp trượt giá: SL tính lại từ giá khớp, có lãi thì SL về giá khớp",
                               self.ssb_slip_guard_var, help_key="ssb_slip_guard")
@@ -16327,12 +16385,45 @@ class KronosDesktopApp:
             scalp_frame, "Khoảng gần Entry lệnh trước (Giá):", "1.5", help_key="ssb_near_be_price",
             pip_pk=_pk8, pip_label="Khoảng gần Entry lệnh trước (pip):"
         )
+
+        _grp8(scalp_frame2, "CHỐT LỜI VÀ TRƯỢT SL")
+        self.ssb_tp_price_var = self._add_labeled_entry(
+            scalp_frame2, "TP an toàn đặt sẵn, đảo chiều = SL (Giá, 0=Tắt):", "15.0", help_key="ssb_tp_price",
+            pip_pk=_pk8, pip_label="TP an toàn đặt sẵn (pip, 0=Tắt):"
+        )
+        self.ssb_trail_price_var = self._add_labeled_entry(
+            scalp_frame2, "Trượt SL bám giá liên tục (Giá, 0=Tắt):", "0.35", help_key="ssb_trail_price",
+            pip_pk=_pk8, pip_label="Trượt SL bám giá liên tục (pip, 0=Tắt):"
+        )
+        # 16/12/2026 (người dùng yêu cầu, mặc định TẮT): trượt SL chỉ khi khóa được Entry + spread
+        self.ssb_trail_be_spread_var = tk.BooleanVar(value=False)
+        self._add_checkbutton(scalp_frame2, "   Chỉ trượt SL khi khóa được Entry + spread", self.ssb_trail_be_spread_var,
+                              help_key="ssb_trail_be_spread")
+        # 17/12/2026 (người dùng duyệt, mặc định TẮT): cách thường - chỉ trượt SL sau khi giá chạm mốc TP (TP không đặt lên sàn)
+        self.ssb_trail_from_tp_var = tk.BooleanVar(value=False)
+        self._add_checkbutton(scalp_frame2, "   Chỉ trượt SL sau khi giá chạm mốc TP (không đặt TP lên sàn)", self.ssb_trail_from_tp_var,
+                              help_key="ssb_trail_from_tp")
+
+        _grp8(scalp_frame2, "NGHỈ GIỮA CÁC LỆNH")
+        self.ssb_cooldown_sec_var = self._add_labeled_entry(
+            scalp_frame2, "Nghỉ sau khi đóng lệnh (giây):", "3", help_key="ssb_cooldown_sec"
+        )
+        # 17/12/2026 (người dùng yêu cầu, mặc định TẮT): đóng lệnh xong chờ nến M1 đó đóng mới đặt cặp mới
+        self.ssb_wait_bar_var = tk.BooleanVar(value=False)
+        self._add_checkbutton(scalp_frame2, "Đóng lệnh xong chờ hết nến M1 mới đặt cặp mới", self.ssb_wait_bar_var,
+                              help_key="ssb_wait_bar")
+        # 17/12/2026 (người dùng yêu cầu, 0 = tắt): lệnh chạm hết SL ban đầu -> nghỉ đặt cặp mới N phút
+        self.ssb_sl_pause_mins_var = self._add_labeled_entry(
+            scalp_frame2, "Chạm hết SL thì nghỉ (phút, 0=Tắt):", "0", help_key="ssb_sl_pause_mins"
+        )
+
+        _grp8(scalp_frame2, "GỠ VỐN")
         # 16/12/2026 (người dùng yêu cầu, mặc định TẮT): gỡ vốn - sổ lỗ trong ngày còn lỗ thì cặp mới đặt TP = % TP cài đặt
         self.ssb_recover_var = tk.BooleanVar(value=False)
-        self._add_checkbutton(scalp_frame, "Gỡ vốn: còn lỗ trong ngày thì hạ TP, gỡ xong TP như cài đặt", self.ssb_recover_var,
+        self._add_checkbutton(scalp_frame2, "Gỡ vốn: còn lỗ trong ngày thì hạ TP, gỡ xong TP như cài đặt", self.ssb_recover_var,
                               help_key="ssb_recover")
         self.ssb_recover_pct_var = self._add_labeled_entry(
-            scalp_frame, "TP khi đang gỡ vốn (% TP cài đặt):", "50", help_key="ssb_recover_pct"
+            scalp_frame2, "TP khi đang gỡ vốn (% TP cài đặt):", "50", help_key="ssb_recover_pct"
         )
         try:
             self._bind_param_children(self.ssb_recover_var, [self.ssb_recover_pct_var])
@@ -16370,6 +16461,8 @@ class KronosDesktopApp:
             pass
 
         legacy_frame = tk.Frame(mode_box, bg=PANEL_BG)
+        legacy_frame2 = tk.Frame(mode_box, bg=PANEL_BG)
+        bep_frame = tk.Frame(mode_box, bg=PANEL_BG)  # ô BE+ dùng chung (Siêu Scalp: cho ô Vào lại gần Entry lệnh trước)
         self.ssb_sl_usd_var = self._add_labeled_entry(
             legacy_frame, "SL (USD):", "5", help_key="ssb_sl_usd",
             hint={"mode": "usd", "pk": _pk8, "lot_fn": _lot8, "symbol_fn": _sym8, "zero_off": True}
@@ -16380,10 +16473,10 @@ class KronosDesktopApp:
         )
         self.ssb_be_price_var = self._add_labeled_entry(legacy_frame, "Dời BE khi lãi (Giá, 0=Tắt):", "3", help_key="ssb_be_price",
                                                         pip_pk=_pk8, pip_label="Dời BE khi lãi (pip, 0=Tắt):")
-        self.ssb_be_plus_var = self._add_labeled_entry(legacy_frame, "Giá BE+ (Giá):", "0.2", help_key="ssb_be_plus",
+        self.ssb_be_plus_var = self._add_labeled_entry(bep_frame, "Giá BE+ (Giá):", "0.2", help_key="ssb_be_plus",
                                                        pip_pk=_pk8, pip_label="BE+ (pip):")
         self.ssb_trail_usd_var = self._add_labeled_entry(
-            legacy_frame, "Trượt SL mỗi bậc lãi (USD, 0=Tắt):", "0", help_key="ssb_trail_usd",
+            legacy_frame2, "Trượt SL mỗi bậc lãi (USD, 0=Tắt):", "0", help_key="ssb_trail_usd",
             hint={"mode": "usd", "pk": _pk8, "lot_fn": _lot8, "symbol_fn": _sym8, "zero_off": True}
         )
 
@@ -16396,11 +16489,14 @@ class KronosDesktopApp:
         def _sync_mode_fields(*_a):
             try:
                 is_sc = (str(self.ssb_mode_var.get()).strip() == self.SS_MODE_SCALP)
+                # Thứ tự khung theo cách đặt lệnh (17/12/2026): ô BE+ nằm giữa 2 phần của mỗi cách
+                order = [scalp_frame, bep_frame, scalp_frame2] if is_sc else [legacy_frame, bep_frame, legacy_frame2]
+                if list(mode_box.pack_slaves()) != order:
+                    for fr in mode_box.pack_slaves():
+                        fr.pack_forget()
+                    for fr in order:
+                        fr.pack(fill=tk.X)
                 if is_sc:
-                    if legacy_frame.winfo_manager():
-                        legacy_frame.pack_forget()
-                    if not scalp_frame.winfo_manager():
-                        scalp_frame.pack(fill=tk.X)
                     if not self._loading_settings:
                         try:
                             cur_d = float(str(self.ssb_dist_var.get()).strip().replace(",", ".") or "0")
@@ -16414,10 +16510,6 @@ class KronosDesktopApp:
                              "1 bên khớp -> hủy ngay bên kia, gắn SL sát và trượt SL bám giá liên tục. Đóng lệnh -> nghỉ vài giây rồi đặt cặp mới."
                     )
                 else:
-                    if scalp_frame.winfo_manager():
-                        scalp_frame.pack_forget()
-                    if not legacy_frame.winfo_manager():
-                        legacy_frame.pack(fill=tk.X)
                     desc_lbl.config(
                         text="Một bên khớp thì hủy bên kia. Nến mới đóng mà chưa khớp: đặt lại theo nến mới. Đang có lệnh: chờ lệnh đóng, "
                              "sửa thông số lúc này không áp vào lệnh đang chạy, chỉ áp dụng khi hết lệnh."
@@ -16508,7 +16600,8 @@ class KronosDesktopApp:
                 "trail_from_tp": self._cfg_flag(cfg, "ssb_trail_from_tp"), "loss_tp_price": _f("ssb_loss_tp_price"),
                 "wait_bar": self._cfg_flag(cfg, "ssb_wait_bar"),
                 "slip_guard": self._cfg_flag(cfg, "ssb_slip_guard"), "slip_price": _f("ssb_slip_price"),
-                "near_be": self._cfg_flag(cfg, "ssb_near_be"), "near_be_price": _f("ssb_near_be_price")}
+                "near_be": self._cfg_flag(cfg, "ssb_near_be"), "near_be_price": _f("ssb_near_be_price"),
+                "sl_pause_mins": _f("ssb_sl_pause_mins")}
 
     @staticmethod
     def _ss_tp_mark_on(cfg: dict) -> bool:
