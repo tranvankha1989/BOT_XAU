@@ -74,6 +74,19 @@ class TestChot50(unittest.TestCase):
         app._dispatch_pos_action_async.reset_mock()
         self.assertEqual(self._step(p, 4206.20, 4206.40, app=app)[1], [4206.05])
 
+    def test_chua_toi_1r_cung_giu_sl_cu(self):
+        # Người dùng báo 17/12: lệnh chưa tới 1R vẫn bị trượt SL bám giá -> giờ giữ SL ban đầu tới mốc TP
+        p = _p(958, price_open=4201.00, price_current=4202.00, sl=4198.00, tp=4216.0)
+        self.assertEqual(self._step(p, 4202.00, 4202.20, half=False)[1], [4201.85])
+        self.assertEqual(self._step(p, 4202.00, 4202.20), ([], [], mock.ANY))
+        # Không có mốc TP: chưa chốt nửa thì giữ SL cũ
+        p2 = _p(959, price_open=4201.00, price_current=4202.00, sl=4198.00, tp=0.0)
+        self.assertEqual(self._step(p2, 4202.00, 4202.20)[:2], ([], []))
+        # Mốc TP (comment) đã chạm trước 1R thì được trượt
+        p3 = _p(960, price_open=4201.00, price_current=4202.50, sl=4198.00, tp=0.0)
+        p3.comment = "KR_SS T1.0"
+        self.assertEqual(self._step(p3, 4202.50, 4202.70, trail_from_tp=1.0)[1], [4202.35])
+
     def test_nua_con_lai_bo_qua_near_be_va_hold_be(self):
         p = _p(957, vol=0.02, price_open=4201.00, price_current=4201.60, sl=4198.00, tp=4216.0)
         p.time = TT - 3600

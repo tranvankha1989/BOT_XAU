@@ -92,7 +92,8 @@ class TestDangKy(unittest.TestCase):
         self.assertEqual(param_rules.validate_param_values({"ssb_sl_pause_mins": "0"}), [])
         self.assertTrue(param_rules.validate_param_values({"ssb_sl_pause_mins": "-1"}))
         # Mục 8 có các nhóm tiêu đề
-        for g in ("CÁCH ĐẶT LỆNH CHỜ", "SL VÀ BẢO VỆ LỆNH", "CHỐT LỜI VÀ TRƯỢT SL", "NGHỈ GIỮA CÁC LỆNH", "GỠ VỐN"):
+        for g in ("CÁCH ĐẶT LỆNH CHỜ", "SL VÀ TP KHI KHỚP", "GỒNG LỆNH VÀ TRƯỢT SL", "DỜI SL VỀ ENTRY + BE+",
+                  "NGHỈ GIỮA CÁC LỆNH", "GỠ VỐN"):
             self.assertIn(f'_grp8(scalp_frame', src)
             self.assertIn(f'"{g}"', src)
 
