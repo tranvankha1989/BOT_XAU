@@ -1,6 +1,6 @@
 {
-  "version": "1.4.23",
+  "version": "1.4.24",
   "name": "Trading AI PRO by Kha Tran Design",
   "release_date": "2026-12-17",
-  "description": "Phiên bản v1.4.23 (Siêu Scalp: giảm độ trễ dời SL cho scalp M1):\n- Sàn từ chối SL mới vì giá vừa chạy qua: bot tính lại theo giá mới và gửi lại sau 0.1 giây (trước đây nghỉ 0.5 giây); bị từ chối 5 lần liền mới nghỉ 0.5 giây để sàn không khóa auto trading.\n- Luồng Siêu Scalp xem giá mỗi 0.05 giây (trước 0.1 giây); lệnh sửa SL/TP không còn chờ khoảng đệm 55ms.\n- Khoảng cách SL tối thiểu tính cả vùng sàn khóa sửa lệnh (freeze level) để ít bị từ chối hơn.\n- EA KronosSieuScalp v1.18 (thư mục ea): sửa SL bị từ chối thì thử lại sau 50ms, tự kiểm tra mỗi 50ms."
+  "description": "Phiên bản v1.4.24 (Siêu Scalp: sửa ô Kéo lệnh chờ theo màu nến M1):\n- Bật ô này: lệnh chờ vẫn kéo bám giá liên tục, nhưng chỉ 1 bên theo nến M1 vừa đóng: nến trước XANH chỉ kéo lệnh BUY, nến trước ĐỎ chỉ kéo lệnh SELL, nến không đổi giá thì cả 2 đứng yên (cả kiểu đánh đảo chiều).\n- Bản cũ chỉ kéo 1 lần khi nến đóng và ngược màu (nến đỏ kéo BUY), đã sửa đúng yêu cầu.\n- EA KronosSieuScalp v1.19 (thư mục ea): ô InpPendByCandle cùng luật mới."
 }
