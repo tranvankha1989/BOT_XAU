@@ -22,9 +22,11 @@
 //|   muc do thi cat ngay, co lai thi SL ve gia khop roi truot thuong.|
 //| v1.18 (17/12/2026): sua SL bi tu choi vi gia vua chay qua -> gui  |
 //|   lai sau 50ms theo gia moi (toi da 5 lan lien), timer 50ms.      |
+//| v1.19 (17/12/2026): InpPendByCandle = van keo lenh cho lien tuc   |
+//|   nhung chi 1 ben theo nen M1 vua dong: xanh keo BUY, do keo SELL.|
 //+------------------------------------------------------------------+
 #property copyright "Kronos"
-#property version   "1.18"
+#property version   "1.19"
 #property description "Sieu Scalp 2 dau: BUY STOP + SELL STOP (hoac dao chieu SELL LIMIT + BUY LIMIT) bam gia, truot SL tung tick."
 
 #include <Trade\Trade.mqh>
@@ -45,7 +47,7 @@ input double InpRecoverPct    = 50.0;     // TP khi dang go von (% TP cai dat, 1
 input bool   InpWaitBar       = false;    // Dong lenh xong cho het nen M1 dang chay moi dat cap moi
 input bool   InpSlipGuard     = false;    // Lenh khop truot gia: SL tinh lai tu gia khop, co lai thi SL ve gia khop
 input double InpSlipMax       = 0.5;      // Truot Entry toi da (gia) truoc khi xu ly lenh truot (Vang 0.5 = 5 pip)
-input bool   InpPendByCandle  = false;    // Keo lenh cho theo mau nen M1 (do keo lenh tren xuong, xanh keo lenh duoi len)
+input bool   InpPendByCandle  = false;    // Keo lenh cho theo mau nen M1 (nen truoc xanh chi keo BUY, do chi keo SELL)
 input double InpTP            = 15.0;     // TP an toan dat san (gia, 0 = khong dat); dao chieu = SL (phai > 0)
 input int    InpCooldownSec   = 3;        // Nghi sau khi dong lenh (giay)
 input double InpMaxSpread     = 0.5;      // Spread toi da de dat cap moi (gia, 0 = khong loc)
@@ -57,7 +59,6 @@ bool     g_had_pos       = false;
 ulong    g_last_close_ms = 0;
 ulong    g_place_retry_ms = 0;
 ulong    g_mod_block_ms  = 0;
-datetime g_last_bar      = 0;
 string   g_status        = "";
 ulong    g_halt_ms       = 0;        // san tat giao dich tu dong -> ngung gui lenh toi moc nay
 ulong    g_del_block_ms  = 0;        // huy lenh cho bi tu choi -> cho moc nay moi huy lai
@@ -442,21 +443,15 @@ void TrailPend(ulong bT, double bPx, ulong sT, double sPx)
    bool allowBuy = true, allowSell = true;
    if(InpPendByCandle)
      {
-      datetime bt = iTime(_Symbol, PERIOD_M1, 1);
-      if(bt == 0 || bt == g_last_bar)
-         return;
-      g_last_bar = bt;
+      // v1.19: van keo lien tuc, chi 1 ben theo nen M1 VUA DONG: xanh -> chi keo lenh BUY, do -> chi keo lenh SELL,
+      // nen khong doi gia -> ca 2 dung yen (ca kieu thuan lan dao chieu)
       double o = iOpen(_Symbol, PERIOD_M1, 1), c = iClose(_Symbol, PERIOD_M1, 1);
-      // nen xanh -> chi keo lenh duoi len; nen do -> chi keo lenh tren xuong
-      // (thuan: tren = BUY STOP, duoi = SELL STOP; dao chieu: tren = SELL LIMIT, duoi = BUY LIMIT)
+      if(o <= 0.0 || c <= 0.0)
+         return;
       if(c > o)
-        {
-         if(InpReverse) allowSell = false; else allowBuy = false;
-        }
+         allowSell = false;
       else if(c < o)
-        {
-         if(InpReverse) allowBuy = false; else allowSell = false;
-        }
+         allowBuy = false;
       else
          return;
      }
@@ -634,7 +629,6 @@ void PlacePair()
       Print("Dat cap lenh cho loi: ", trade.ResultRetcode(), " ", trade.ResultRetcodeDescription());
       return;
      }
-   g_last_bar = iTime(_Symbol, PERIOD_M1, 1);   // kieu theo mau nen: chi xet nen dong SAU luc dat cap
   }
 
 //--- vong chinh ---------------------------------------------------------

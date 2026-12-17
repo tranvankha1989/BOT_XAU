@@ -294,8 +294,8 @@ PARAM_HELP_GUIDE = {
     },
     "ssb_pend_candle": {
         "title": "Mục 8: Kéo lệnh chờ theo màu nến M1",
-        "what_is_it": "Chỉ dùng cho chế độ 'Bám giá liên tục (Siêu Scalp)'. BẬT: lệnh chờ KHÔNG kéo liên tục theo từng nhịp giá; mỗi khi 1 nến M1 đóng: nến ĐỎ -> kéo BUY STOP xuống sát giá (Ask + khoảng cách), nến XANH -> kéo SELL STOP lên sát giá (Bid - khoảng cách), nến không đổi giá thì để yên. Vẫn chỉ kéo 1 chiều và theo Bước kéo lệnh chờ. TẮT: kéo liên tục như cũ.",
-        "how_to_set": "- TẮT (Mặc định).\n- BẬT: vào ít lệnh hơn. Chạy thử trên 4 ngày tick (16/12/2026): lãi/lỗ trung bình mỗi lệnh không tốt hơn, lệnh lỗ nặng nhất lớn hơn (lệnh chờ đứng xa lâu rồi khớp lúc giá giật)."
+        "what_is_it": "Chỉ dùng cho chế độ 'Bám giá liên tục (Siêu Scalp)'. BẬT: lệnh chờ vẫn kéo liên tục theo giá nhưng chỉ 1 bên, theo màu nến M1 VỪA ĐÓNG: nến XANH -> chỉ kéo lệnh BUY (BUY STOP xuống sát giá; đánh đảo chiều: BUY LIMIT lên), lệnh SELL đứng yên; nến ĐỎ -> chỉ kéo lệnh SELL (SELL STOP lên sát giá; đánh đảo chiều: SELL LIMIT xuống), lệnh BUY đứng yên; nến không đổi giá -> cả 2 đứng yên. Vẫn chỉ kéo 1 chiều và theo Bước kéo lệnh chờ. TẮT: kéo cả 2 bên như cũ.",
+        "how_to_set": "- TẮT (Mặc định).\n- BẬT: ưu tiên vào lệnh theo hướng nến M1 vừa đóng (17/12/2026 đổi theo yêu cầu người dùng, chưa chạy thử)."
     },
     "ssb_recover": {
         "title": "Mục 8: Gỡ vốn (còn lỗ trong ngày thì hạ TP)",
@@ -15003,26 +15003,25 @@ class KronosDesktopApp:
         gap = max(float(getattr(info, "trade_stops_level", 0) or 0) * pt, pt)
         allow = {"buy": True, "sell": True}
         if cfg.get("pend_candle"):
-            # Ô "Kéo lệnh chờ theo màu nến M1" (16/12/2026): chỉ kéo 1 lần mỗi khi 1 nến M1 đóng (nến đóng SAU lúc đặt cặp):
-            # nến đỏ -> kéo BUY STOP xuống, nến xanh -> kéo SELL STOP lên, nến không đổi giá -> để yên
-            with self._mt5_lock:
-                rates = mt5.copy_rates_from_pos(sym, mt5.TIMEFRAME_M1, 1, 1)
-            if rates is None or len(rates) == 0:
-                return
-            r_t = int(rates[0]["time"])
-            r_o, r_c = float(rates[0]["open"]), float(rates[0]["close"])
-            if "cc_t" not in pr:
-                pr["cc_t"] = r_t
-                return
-            if int(pr.get("cc_t") or 0) == r_t:
-                return
-            pr["cc_t"] = r_t
-            # Cặp đảo chiều (rev): lệnh phía trên là SELL LIMIT, phía dưới là BUY LIMIT -> nến đỏ kéo SELL LIMIT xuống, xanh kéo BUY LIMIT lên
-            up_k, dn_k = ("sell", "buy") if pr.get("rev") else ("buy", "sell")
-            if r_c > r_o:
-                allow[up_k] = False
-            elif r_c < r_o:
-                allow[dn_k] = False
+            # Ô "Kéo lệnh chờ theo màu nến M1" (17/12/2026, người dùng sửa yêu cầu): vẫn kéo LIÊN TỤC như thường,
+            # nhưng chỉ kéo 1 bên theo màu nến M1 VỪA ĐÓNG: xanh -> chỉ kéo lệnh BUY, đỏ -> chỉ kéo lệnh SELL,
+            # nến không đổi giá -> để yên. Màu nến nhớ ở pr['cc_dir'], chỉ đọc lại nến khi sang phút mới (pr['cc_m'])
+            cur_m = int(getattr(tick, "time", 0) or 0) // 60
+            if pr.get("cc_m") != cur_m or "cc_dir" not in pr:
+                with self._mt5_lock:
+                    rates = mt5.copy_rates_from_pos(sym, mt5.TIMEFRAME_M1, 1, 1)
+                if rates is None or len(rates) == 0:
+                    return
+                r_o, r_c = float(rates[0]["open"]), float(rates[0]["close"])
+                pr["cc_dir"] = 1 if r_c > r_o else (-1 if r_c < r_o else 0)
+                # Đầu phút mới sàn có thể chưa dựng xong nến: chưa đúng nến vừa đóng thì lần sau đọc lại
+                if int(rates[0]["time"]) >= (cur_m - 1) * 60:
+                    pr["cc_m"] = cur_m
+            cc_dir = int(pr.get("cc_dir") or 0)
+            if cc_dir > 0:
+                allow["sell"] = False
+            elif cc_dir < 0:
+                allow["buy"] = False
             else:
                 return
         log_ts = self.__dict__.setdefault("_ss_pend_log_ts", {})
@@ -16213,7 +16212,7 @@ class KronosDesktopApp:
             pip_pk=_pk8, pip_label="Dời TP khi lệnh âm (pip, 0=Tắt):"
         )
         self.ssb_pend_candle_var = tk.BooleanVar(value=False)
-        self._add_checkbutton(scalp_frame, "   Kéo lệnh chờ theo màu nến M1 (đỏ kéo lệnh trên xuống, xanh kéo lệnh dưới lên)", self.ssb_pend_candle_var,
+        self._add_checkbutton(scalp_frame, "   Kéo lệnh chờ theo màu nến M1 (nến trước xanh chỉ kéo BUY, đỏ chỉ kéo SELL)", self.ssb_pend_candle_var,
                               help_key="ssb_pend_candle")
         # 16/12/2026 (người dùng yêu cầu, mặc định TẮT): mỗi nến M1 đóng mà cặp chờ chưa khớp -> hủy và đặt lại cặp mới
         self.ssb_bar_reset_var = tk.BooleanVar(value=False)
