@@ -99,6 +99,15 @@ class TestLenhTruoc(unittest.TestCase):
         with mock.patch.object(b, "mt5", self._mt5(None)):
             self.assertIsNone(app._ss_prev_entry("XAUUSDm", p))
 
+    def test_lenh_truoc_dong_qua_15_phut_khong_tinh(self):
+        T = self.T
+        app = _app([])
+        p = SimpleNamespace(ticket=90, identifier=90, time=T, price_open=4201.0)
+        for dong, ky_vong in ((T - 15 * 60, (4200.2, True)), (T - 15 * 60 - 1, 0), (T - 3600, 0)):
+            deals = [self._d(77, 0, dong - 60, 4200.2, 0), self._d(77, 1, dong)]
+            with mock.patch.object(b, "mt5", self._mt5(deals)):
+                self.assertEqual(app._ss_prev_entry("XAUUSDm", p), ky_vong)
+
 
 class TestDangKy(unittest.TestCase):
     def test_du_6_buoc_mac_dinh_tat(self):

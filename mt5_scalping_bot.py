@@ -324,7 +324,7 @@ PARAM_HELP_GUIDE = {
     },
     "ssb_near_be": {
         "title": "Mục 8: Vào lại gần Entry lệnh trước: có lãi là SL về Entry",
-        "what_is_it": "Chỉ dùng cho chế độ 'Bám giá liên tục (Siêu Scalp)'. Lệnh mới khớp CÙNG CHIỀU với lệnh 2 đầu vừa đóng gần nhất và giá vào 2 lệnh cách nhau không quá ô 'Khoảng gần Entry lệnh trước' (vùng giá vừa bị quét) -> lệnh mới vừa có lãi đủ để sàn cho đặt SL là dời SL về Entry + BE+ ngay, không chờ mốc TP. Sau đó trượt SL như thường khi tốt hơn. Lệnh khác chiều hoặc vào xa Entry lệnh trước: quản lý như cũ.",
+        "what_is_it": "Chỉ dùng cho chế độ 'Bám giá liên tục (Siêu Scalp)'. Lệnh mới khớp CÙNG CHIỀU với lệnh 2 đầu vừa đóng gần nhất (đóng trong vòng 15 phút trước lúc lệnh mới mở; lâu hơn thì không tính) và giá vào 2 lệnh cách nhau không quá ô 'Khoảng gần Entry lệnh trước' (vùng giá vừa bị quét) -> lệnh mới vừa có lãi đủ để sàn cho đặt SL là dời SL về Entry + BE+ ngay, không chờ mốc TP. Sau đó trượt SL như thường khi tốt hơn. Lệnh khác chiều hoặc vào xa Entry lệnh trước: quản lý như cũ.",
         "how_to_set": "- TẮT (Mặc định).\n- BE+ lấy theo ô BE+ của Mục 8 (0 = đúng Entry).\n- Thêm 17/12/2026 theo yêu cầu người dùng, chưa chạy thử."
     },
     "ssb_near_be_price": {
@@ -14578,7 +14578,8 @@ class KronosDesktopApp:
         return 0
 
     def _ss_prev_entry(self, symbol: str, p):
-        """Lệnh 2 đầu (Magic SS thật/ảo) đóng gần nhất trên mã này TRƯỚC lúc lệnh p mở: (giá vào, là BUY?); 0 = không có; None = lỗi đọc."""
+        """Lệnh 2 đầu (Magic SS thật/ảo) đóng gần nhất trên mã này TRƯỚC lúc lệnh p mở, trong SS_NEAR_BE_WINDOW_SEC: (giá vào, là BUY?);
+        0 = không có / đóng quá lâu; None = lỗi đọc."""
         q_from = datetime.fromtimestamp(int(time.time()) - 86400)
         q_to = datetime.fromtimestamp(int(time.time()) + 86400)
         with self._mt5_lock:
@@ -14596,6 +14597,9 @@ class KronosDesktopApp:
                 continue
             if self._resolve_position_magic(d.position_id, entry_by_pos) not in mg:
                 continue
+            # 17/12/2026 (người dùng yêu cầu): lệnh trước đóng quá 15 phút trước lúc lệnh này mở thì không tính (giờ máy chủ cả hai)
+            if p_t > 0 and p_t - int(d.time) > self.SS_NEAR_BE_WINDOW_SEC:
+                return 0
             ed = entry_by_pos.get(d.position_id)
             if ed is None:
                 return 0
@@ -16289,6 +16293,7 @@ class KronosDesktopApp:
     # băng, 10004/10020/10021 giá đổi): gửi lại ngay theo giá mới, tối đa SS_QUICK_RETRY_MAX lần liền rồi mới nghỉ 0.5 giây
     SS_QUICK_RETRY_CODES = frozenset({10004, 10011, 10015, 10016, 10020, 10021, 10029})
     SS_QUICK_RETRY_MAX = 5
+    SS_NEAR_BE_WINDOW_SEC = 15 * 60  # 17/12/2026 (người dùng yêu cầu): ô Vào lại gần Entry lệnh trước chỉ xét lệnh trước đóng trong 15 phút
 
     def _ss_tick_sync(self):
         """_ss_tick(trail_sync=True) từ luồng nền (vòng AUTO hoặc luồng nhanh): chỉ 1 luồng chạy mỗi lúc, luồng kia bỏ nhịp."""
