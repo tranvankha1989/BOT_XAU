@@ -98,5 +98,60 @@ class TestTelegramMode(unittest.TestCase):
         self.assertIn("- buy limit / sell limit", txt)
 
 
+class TestTelegramChot50(unittest.TestCase):
+    def _app(self, active="XAUUSD", can=True, half=False, lot="0.04"):
+        app, smap = make_app(active=active, can=can)
+        smap["ssb_half_1r"] = FakeVar(half)
+        app.profile_settings["XAUUSD"].update(ssb_half_1r=half, ssb_lot=lot, trade_method=b.TRADE_METHODS[1],
+                                              ssb_mode=b.KronosDesktopApp.SS_MODE_SCALP)
+        app._get_profile_cfg = lambda pk: app.profile_settings[pk]
+        return app, smap
+
+    def _txt(self, app):
+        return app._telegram_send_with_keyboard.call_args[0][2]
+
+    def test_bat_tat(self):
+        for t in ("chot50 on", "/chot50 bat", "Chốt 50 bật", "CHOT50 ON"):
+            app, smap = self._app()
+            app._handle_telegram_command(t, "1", "T")
+            self.assertIs(smap["ssb_half_1r"].v, True)
+            app.save_user_settings.assert_called_once()
+            app.apply_live_settings_and_rescan.assert_called_once()
+            self.assertIn("ĐÃ BẬT Ô CHỐT 50% TẠI 1R", self._txt(app))
+            self.assertNotIn("không chia đôi", self._txt(app))
+        app, smap = self._app(half=True)
+        app._handle_telegram_command("chot50 off", "1", "T")
+        self.assertIs(smap["ssb_half_1r"].v, False)
+        self.assertIn("ĐÃ TẮT", self._txt(app))
+
+    def test_xem_khong_doi(self):
+        app, smap = self._app(half=True)
+        app._handle_telegram_command("chot50 xem", "1", "T")
+        self.assertIs(smap["ssb_half_1r"].v, True)
+        app.save_user_settings.assert_not_called()
+        self.assertIn("ĐANG BẬT", self._txt(app))
+
+    def test_lot_nho_thi_nhac(self):
+        app, _ = self._app(lot="0.01")
+        app._handle_telegram_command("chot50 on", "1", "T")
+        self.assertIn("không chia đôi", self._txt(app))
+
+    def test_tab_khac_va_nguoi_khac(self):
+        app, smap = self._app(active="BTCUSD")
+        app._handle_telegram_command("chot50 on", "1", "T")
+        self.assertIs(smap["ssb_half_1r"].v, False)
+        self.assertIs(app.profile_settings["XAUUSD"]["ssb_half_1r"], True)
+        app.apply_live_settings_and_rescan.assert_not_called()
+        app, smap = self._app(can=False)
+        app._handle_telegram_command("chot50 on", "1", "T")
+        self.assertIs(smap["ssb_half_1r"].v, False)
+        app.save_user_settings.assert_not_called()
+
+    def test_huong_dan_co_lenh(self):
+        app, _ = make_app()
+        app._handle_telegram_command("abc", "1", "T")
+        self.assertIn("- chot50 on / chot50 off / chot50 xem", app._telegram_api_call.call_args[0][2]["text"])
+
+
 if __name__ == "__main__":
     unittest.main()
