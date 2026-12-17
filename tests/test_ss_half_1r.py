@@ -70,24 +70,35 @@ class TestChot50(unittest.TestCase):
         app = _app([p])
         self.assertEqual(self._step(p, 4202.90, 4203.10, app=app, trail_from_tp=2.0)[:2], ([], []))  # bật ô, chưa 1R: giữ SL
 
-    def test_chot_nua_roi_thi_truot_sl(self):
-        p = _p(956, vol=0.02, price_open=4201.00, price_current=4204.50, sl=4198.00, tp=0.0)
+    def test_chot_nua_roi_khong_truot_sl_2r_ve_entry(self):
+        p = _p(956, vol=0.02, price_open=4201.00, price_current=4205.00, sl=4198.00, tp=4251.0)
         app = _app([p])
-        app._mm_managed_map()["956"] = {"sym": "XAUUSDm", "sl": 4198.0, "tp": 0.0, "pend": [], "v0": 0.04}
-        halves, sls, _ = self._step(p, 4204.50, 4204.70, app=app)
-        self.assertEqual((halves, sls), ([], [4204.35]))
+        app._mm_managed_map()["956"] = {"sym": "XAUUSDm", "sl": 4198.0, "tp": 4251.0, "pend": [], "v0": 0.04}
+        self.assertEqual(self._step(p, 4205.00, 4205.20, app=app, half_be_r=2.0)[:2], ([], []))  # chưa 2R: giữ SL
+        p.price_current = 4207.10
+        app._dispatch_pos_action_async.reset_mock()
+        halves, sls, app = self._step(p, 4207.10, 4207.30, app=app, half_be_r=2.0)
+        self.assertEqual((halves, sls), ([], [4201.20]))  # 2R -> Entry + BE+ 0.2
+        self.assertTrue(any("lãi đủ 2R" in str(c.kwargs.get("log_msg")) for c in app._dispatch_pos_action_async.call_args_list))
+        # 2R tắt (0): giữ SL ban đầu
+        app2 = _app([p])
+        app2._mm_managed_map()["956"] = {"sym": "XAUUSDm", "sl": 4198.0, "tp": 4251.0, "pend": [], "v0": 0.04}
+        self.assertEqual(self._step(p, 4207.10, 4207.30, app=app2, half_be_r=0.0)[:2], ([], []))
 
-    def test_go_tp_chot_loi_tren_san(self):
-        p = _p(961, price_open=4201.00, price_current=4202.00, sl=4198.00, tp=4203.0)
+    def test_gan_tp_cho_lenh_chua_co_tp(self):
+        p = _p(961, price_open=4201.00, price_current=4202.00, sl=4198.00, tp=0.0)
         app = _app([p])
-        self._step(p, 4202.00, 4202.20, app=app)
+        self._step(p, 4202.00, 4202.20, app=app, half_tp_price=50.0)
         tps = [(c.args[3], c.args[4]) for c in app._dispatch_pos_action_async.call_args_list if c.args[0][0] == "MANUAL_TRAIL"]
-        self.assertEqual(tps, [(4198.00, 0.0)])
-        # TP giảm lỗ (dưới Entry của BUY) thì giữ
+        self.assertEqual(tps, [(4198.00, 4251.0)])
+        # đã có TP (kể cả TP giảm lỗ) thì giữ; ô TP = 0 thì không gắn
         p2 = _p(962, price_open=4201.00, price_current=4200.00, sl=4198.00, tp=4200.80)
         app2 = _app([p2])
-        self._step(p2, 4200.00, 4200.20, app=app2)
+        self._step(p2, 4200.00, 4200.20, app=app2, half_tp_price=50.0)
         self.assertEqual(app2._dispatch_pos_action_async.call_count, 0)
+        app3 = _app([p])
+        self._step(p, 4202.00, 4202.20, app=app3)
+        self.assertEqual(app3._dispatch_pos_action_async.call_count, 0)
 
     def test_nua_con_lai_bo_qua_near_be_va_hold_be(self):
         p = _p(957, vol=0.02, price_open=4201.00, price_current=4201.60, sl=4198.00, tp=0.0)
@@ -171,6 +182,10 @@ class TestDangKy(unittest.TestCase):
     def test_du_6_buoc_mac_dinh_tat(self):
         for pk in ("XAUUSD", "BTCUSD"):
             self.assertIs(b.DEFAULT_PROFILE_SETTINGS[pk]["ssb_half_1r"], False)
+            self.assertEqual(b.DEFAULT_PROFILE_SETTINGS[pk]["ssb_half_be_r"], "2")
+        self.assertIn("ssb_half_be_r", b.KronosDesktopApp.SETTINGS_SECTION_MAP[8][1])
+        self.assertIn("ssb_half_be_r", b.PARAM_HELP_GUIDE)
+        self.assertEqual(param_rules.PARENT_OF["ssb_half_be_r"], "ssb_half_1r")
         self.assertIn("ssb_half_1r", b.KronosDesktopApp.SETTINGS_SECTION_MAP[8][1])
         self.assertIn("ssb_half_1r", b.PARAM_HELP_GUIDE)
         self.assertNotIn("\n", b.PARAM_HELP_GUIDE["ssb_half_1r"]["what_is_it"])
@@ -196,10 +211,11 @@ class TestDangKy(unittest.TestCase):
         app._get_profile_cfg = mock.Mock(return_value=pcfg)
         frozen = app._ss_bot_cfg("XAUUSD")
         app._ss_mgr_cfg("XAUUSD", "XAUUSDm|ss", rows=[{"x": 1}], used=frozen)  # đang có lệnh: chụp thông số
-        pcfg.update(ssb_half_1r=True, ssb_trail_price="9")
+        pcfg.update(ssb_half_1r=True, ssb_dist="9")
         c = app._ss_mgr_cfg("XAUUSD", "XAUUSDm|ss")
-        self.assertEqual((c["half_1r"], c["near_be"], c["hold_be_mins"], c["tp_price"]), (True, False, 0.0, 0.0))
-        self.assertEqual(c["trail_price"], frozen["trail_price"])  # ô khác vẫn giữ bản chụp
+        self.assertEqual((c["half_1r"], c["near_be"], c["hold_be_mins"], c["trail_price"], c["half_be_r"]),
+                         (True, False, 0.0, 0.0, 2.0))
+        self.assertEqual(c["dist"], frozen["dist"])  # ô khác vẫn giữ bản chụp
         pcfg["ssb_half_1r"] = False
         self.assertIs(app._ss_mgr_cfg("XAUUSD", "XAUUSDm|ss"), app._ss_frozen_cfg["XAUUSDm|ss"])
 
@@ -211,8 +227,8 @@ class TestDangKy(unittest.TestCase):
         self.assertEqual((c["near_be"], c["hold_be_mins"]), (True, 5.0))
         pcfg.update(ssb_half_1r=True, ssb_trail_from_tp=True)
         c = app._ss_bot_cfg("XAUUSD")
-        self.assertEqual((c["near_be"], c["hold_be_mins"], c["half_1r"], c["tp_price"], c["trail_from_tp"]),
-                         (False, 0.0, True, 0.0, False))
+        self.assertEqual((c["near_be"], c["hold_be_mins"], c["half_1r"], c["tp_price"], c["trail_from_tp"],
+                          c["trail_price"], c["half_be_r"]), (False, 0.0, True, 15.0, False, 0.0, 2.0))
         pcfg["ssb_reverse"] = True  # đánh đảo chiều: ô không dùng
         c = app._ss_bot_cfg("XAUUSD")
         self.assertEqual((c["half_1r"], c["near_be"]), (False, True))

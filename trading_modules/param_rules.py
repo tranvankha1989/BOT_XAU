@@ -24,6 +24,7 @@ PARAM_NAMES = {
     "ssb_near_be_price": "Mục 8: Khoảng gần Entry lệnh trước",
     "ssb_sl_pause_mins": "Mục 8: Chạm hết SL thì nghỉ (phút)",
     "ssb_hold_be_mins": "Mục 8: Lệnh giữ quá N phút thì về Entry + BE+",
+    "ssb_half_be_r": "Mục 8: Lãi đủ N R thì SL về Entry + BE+",
     "ssb_sl_usd": "Mục 8: SL (USD)",
     "ssb_tp_usd": "Mục 8: Chốt lời (USD)",
     "ssb_be_price": "Mục 8: Dời BE khi lãi",
@@ -84,6 +85,7 @@ NUMERIC_RULES = {
     "ssb_near_be_price": ("float", 0.0, False, None),
     "ssb_sl_pause_mins": ("float", 0.0, True, 1440.0),
     "ssb_hold_be_mins": ("float", 0.0, True, 1440.0),
+    "ssb_half_be_r": ("float", 0.0, True, 50.0),
     "ssb_sl_usd": ("float", 0.0, True, None),
     "ssb_tp_usd": ("float", 0.0, True, None),
     "ssb_be_price": ("float", 0.0, True, None),
@@ -144,6 +146,7 @@ PARENT_OF = {
     "ssb_recover_pct": "ssb_recover",
     "ssb_slip_price": "ssb_slip_guard",
     "ssb_near_be_price": "ssb_near_be",
+    "ssb_half_be_r": "ssb_half_1r",
 }
 NUMERIC_PARENTS = frozenset({"basket_tp_usd", "max_consec_loss", "ai_selfcheck_n"})
 
