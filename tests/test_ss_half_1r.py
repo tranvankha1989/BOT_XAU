@@ -42,56 +42,58 @@ class TestChot50(unittest.TestCase):
         return halves, sls, app
 
     def test_lai_du_1r_thi_chot_nua_khoi_luong(self):
-        p = _p(951, price_open=4201.00, price_current=4204.10, sl=4198.00, tp=4216.0)
+        p = _p(951, price_open=4201.00, price_current=4204.10, sl=4198.00, tp=0.0)
         halves, sls, _ = self._step(p, 4204.10, 4204.30)
         self.assertEqual((halves, sls), ([0.02], []))
-        p2 = _p(952, vol=0.05, typ=1, price_open=4199.00, price_current=4195.90, sl=4202.00, tp=4184.0)
+        p2 = _p(952, vol=0.05, typ=1, price_open=4199.00, price_current=4195.90, sl=4202.00, tp=0.0)
         self.assertEqual(self._step(p2, 4195.70, 4195.90)[0], [0.02])
 
     def test_chua_du_1r_hoac_tat_o_thi_khong_chot(self):
-        p = _p(953, price_open=4201.00, price_current=4203.80, sl=4198.00, tp=4216.0)
+        p = _p(953, price_open=4201.00, price_current=4203.80, sl=4198.00, tp=0.0)
         self.assertEqual(self._step(p, 4203.80, 4204.00)[0], [])
-        p2 = _p(954, price_open=4201.00, price_current=4204.10, sl=4198.00, tp=4216.0)
+        p2 = _p(954, price_open=4201.00, price_current=4204.10, sl=4198.00, tp=0.0)
         self.assertEqual(self._step(p2, 4204.10, 4204.30, half=False)[0], [])
 
     def test_lot_001_khong_chia_doi(self):
-        p = _p(955, vol=0.01, price_open=4201.00, price_current=4204.10, sl=4198.00, tp=4216.0)
+        p = _p(955, vol=0.01, price_open=4201.00, price_current=4204.10, sl=4198.00, tp=0.0)
         halves, _, app = self._step(p, 4204.10, 4204.30)
         self.assertEqual(halves, [])
         self.assertTrue(any("không chia đôi" in str(c.args[0]) for c in app.log.call_args_list))
 
-    def test_nua_con_lai_giu_sl_cu_toi_moc_tp(self):
-        # Không bật ô: trượt SL bám giá ngay
-        p = _p(956, vol=0.02, price_open=4201.00, price_current=4204.50, sl=4198.00, tp=4206.0)
-        self.assertEqual(self._step(p, 4204.50, 4204.70, half=False)[1], [4204.35])
-        # Bật ô, lệnh đã chốt nửa (v0 0.04 > 0.02): giữ SL cũ, không trượt, không chốt lần 2
+    def test_chua_chot_nua_giu_sl_ban_dau_ke_ca_qua_moc_tp(self):
+        # Người dùng báo 17/12: mốc TP 2 giá < 1R 3 giá làm bot trượt SL trước 1R -> giờ bỏ mốc TP, giữ SL tới khi chốt nửa
+        p = _p(958, price_open=4201.00, price_current=4202.50, sl=4198.00, tp=0.0)
+        p.comment = "KR_SS T2.0"
+        self.assertEqual(self._step(p, 4202.50, 4202.70, half=False, trail_from_tp=2.0)[1], [])  # tắt ô: chưa tới mốc
+        p.price_current = 4203.20
+        self.assertEqual(self._step(p, 4203.20, 4203.40, half=False, trail_from_tp=2.0)[1], [4203.05])  # tắt ô: qua mốc trượt
         app = _app([p])
-        app._mm_managed_map()["956"] = {"sym": "XAUUSDm", "sl": 4198.0, "tp": 4206.0, "pend": [], "v0": 0.04}
-        halves, sls, _ = self._step(p, 4204.50, 4204.70, app=app)
-        self.assertEqual((halves, sls), ([], []))
-        # Giá chạm mốc TP (đặt trên sàn) -> trượt như thường
-        p.price_current = 4206.20
-        app._dispatch_pos_action_async.reset_mock()
-        self.assertEqual(self._step(p, 4206.20, 4206.40, app=app)[1], [4206.05])
+        self.assertEqual(self._step(p, 4202.90, 4203.10, app=app, trail_from_tp=2.0)[:2], ([], []))  # bật ô, chưa 1R: giữ SL
 
-    def test_chua_toi_1r_cung_giu_sl_cu(self):
-        # Người dùng báo 17/12: lệnh chưa tới 1R vẫn bị trượt SL bám giá -> giờ giữ SL ban đầu tới mốc TP
-        p = _p(958, price_open=4201.00, price_current=4202.00, sl=4198.00, tp=4216.0)
-        self.assertEqual(self._step(p, 4202.00, 4202.20, half=False)[1], [4201.85])
-        self.assertEqual(self._step(p, 4202.00, 4202.20), ([], [], mock.ANY))
-        # Không có mốc TP: chưa chốt nửa thì giữ SL cũ
-        p2 = _p(959, price_open=4201.00, price_current=4202.00, sl=4198.00, tp=0.0)
-        self.assertEqual(self._step(p2, 4202.00, 4202.20)[:2], ([], []))
-        # Mốc TP (comment) đã chạm trước 1R thì được trượt
-        p3 = _p(960, price_open=4201.00, price_current=4202.50, sl=4198.00, tp=0.0)
-        p3.comment = "KR_SS T1.0"
-        self.assertEqual(self._step(p3, 4202.50, 4202.70, trail_from_tp=1.0)[1], [4202.35])
+    def test_chot_nua_roi_thi_truot_sl(self):
+        p = _p(956, vol=0.02, price_open=4201.00, price_current=4204.50, sl=4198.00, tp=0.0)
+        app = _app([p])
+        app._mm_managed_map()["956"] = {"sym": "XAUUSDm", "sl": 4198.0, "tp": 0.0, "pend": [], "v0": 0.04}
+        halves, sls, _ = self._step(p, 4204.50, 4204.70, app=app)
+        self.assertEqual((halves, sls), ([], [4204.35]))
+
+    def test_go_tp_chot_loi_tren_san(self):
+        p = _p(961, price_open=4201.00, price_current=4202.00, sl=4198.00, tp=4203.0)
+        app = _app([p])
+        self._step(p, 4202.00, 4202.20, app=app)
+        tps = [(c.args[3], c.args[4]) for c in app._dispatch_pos_action_async.call_args_list if c.args[0][0] == "MANUAL_TRAIL"]
+        self.assertEqual(tps, [(4198.00, 0.0)])
+        # TP giảm lỗ (dưới Entry của BUY) thì giữ
+        p2 = _p(962, price_open=4201.00, price_current=4200.00, sl=4198.00, tp=4200.80)
+        app2 = _app([p2])
+        self._step(p2, 4200.00, 4200.20, app=app2)
+        self.assertEqual(app2._dispatch_pos_action_async.call_count, 0)
 
     def test_nua_con_lai_bo_qua_near_be_va_hold_be(self):
-        p = _p(957, vol=0.02, price_open=4201.00, price_current=4201.60, sl=4198.00, tp=4216.0)
+        p = _p(957, vol=0.02, price_open=4201.00, price_current=4201.60, sl=4198.00, tp=0.0)
         p.time = TT - 3600
         app = _app([p])
-        app._mm_managed_map()["957"] = {"sym": "XAUUSDm", "sl": 4198.0, "tp": 4216.0, "pend": [], "half": True}
+        app._mm_managed_map()["957"] = {"sym": "XAUUSDm", "sl": 4198.0, "tp": 0.0, "pend": [], "half": True}
         app._ss_near_prev_entry = mock.Mock(return_value=True)
         halves, sls, _ = self._step(p, 4201.60, 4201.80, app=app, trail_price=0.0, near_be_price=1.5, hold_be_mins=5.0)
         self.assertEqual((halves, sls), ([], []))
@@ -165,7 +167,7 @@ class TestDangKy(unittest.TestCase):
         app._ss_mgr_cfg("XAUUSD", "XAUUSDm|ss", rows=[{"x": 1}], used=frozen)  # đang có lệnh: chụp thông số
         pcfg.update(ssb_half_1r=True, ssb_trail_price="9")
         c = app._ss_mgr_cfg("XAUUSD", "XAUUSDm|ss")
-        self.assertEqual((c["half_1r"], c["near_be"], c["hold_be_mins"]), (True, False, 0.0))
+        self.assertEqual((c["half_1r"], c["near_be"], c["hold_be_mins"], c["tp_price"]), (True, False, 0.0, 0.0))
         self.assertEqual(c["trail_price"], frozen["trail_price"])  # ô khác vẫn giữ bản chụp
         pcfg["ssb_half_1r"] = False
         self.assertIs(app._ss_mgr_cfg("XAUUSD", "XAUUSDm|ss"), app._ss_frozen_cfg["XAUUSDm|ss"])
@@ -176,9 +178,13 @@ class TestDangKy(unittest.TestCase):
         app._get_profile_cfg = mock.Mock(return_value=pcfg)
         c = app._ss_bot_cfg("XAUUSD")
         self.assertEqual((c["near_be"], c["hold_be_mins"]), (True, 5.0))
-        pcfg["ssb_half_1r"] = True
+        pcfg.update(ssb_half_1r=True, ssb_trail_from_tp=True)
         c = app._ss_bot_cfg("XAUUSD")
-        self.assertEqual((c["near_be"], c["hold_be_mins"], c["half_1r"]), (False, 0.0, True))
+        self.assertEqual((c["near_be"], c["hold_be_mins"], c["half_1r"], c["tp_price"], c["trail_from_tp"]),
+                         (False, 0.0, True, 0.0, False))
+        pcfg["ssb_reverse"] = True  # đánh đảo chiều: ô không dùng
+        c = app._ss_bot_cfg("XAUUSD")
+        self.assertEqual((c["half_1r"], c["near_be"]), (False, True))
 
 
 class TestLamMo(unittest.TestCase):
