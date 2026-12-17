@@ -1,6 +1,6 @@
 {
-  "version": "1.4.27",
+  "version": "1.4.28",
   "name": "Trading AI PRO by Kha Tran Design",
   "release_date": "2026-12-17",
-  "description": "Phiên bản v1.4.27 (Siêu Scalp: chốt 50% tại 1R để gồng lệnh):\n- Ô mới Mục 8 nhóm Chốt lời và trượt SL: 'Chốt 50% tại 1R, nửa còn lại giữ SL cũ tới mốc TP' (mặc định tắt). Lãi đủ 1R (= SL ban đầu) thì đóng nửa lệnh; nửa còn lại giữ SL cũ, không dời về Entry, chạm mốc TP mới trượt SL. Lot phải từ 0.02 trở lên.\n- Ô 'Vào lại gần Entry lệnh trước' chỉ tính lệnh trước đóng trong vòng 15 phút (trước đây dò cả ngày).\n- EA KronosSieuScalp chưa có ô chốt 50%."
+  "description": "Phiên bản v1.4.28 (Siêu Scalp: ô chốt 50% tại 1R làm mờ ô không dùng):\n- Tích ô 'Chốt 50% tại 1R, nửa còn lại giữ SL cũ tới mốc TP' thì 3 ô 'Vào lại gần Entry lệnh trước', 'Khoảng gần Entry lệnh trước', 'Lệnh giữ quá N phút thì về Entry + BE+' bị làm mờ, bot cũng bỏ qua hẳn 2 luật kéo SL về Entry này (giữ SL cũ từ lúc vào lệnh).\n- Bỏ tích thì 3 ô dùng lại như cũ, giá trị đã nhập vẫn giữ."
 }
