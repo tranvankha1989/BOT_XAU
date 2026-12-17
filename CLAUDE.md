@@ -81,6 +81,7 @@ Magic riêng lấy bằng `self._get_profile_magic_number(pk)`.
 | `ssb_trail_price` (> 0, Mục 8) | `ssb_trail_be_spread` (16/12, tắt: chỉ trượt SL khi SL mới >= Entry + spread tick), `ssb_trail_from_tp` (17/12, tắt: chỉ trượt SL sau khi giá chạm mốc TP) |
 | `ssb_slip_guard` (Mục 8, 17/12) | `ssb_slip_price` (Trượt Entry tối đa, giá 0.5 = 5 pip) |
 | `ssb_near_be` (Mục 8, 17/12) | `ssb_near_be_price` (Khoảng gần Entry lệnh trước, giá 1.5) |
+| `ssb_half_1r` BẬT (Mục 8, 17/12, ngược: `invert=True`) | làm mờ `ssb_near_be` (+ con qua `block_var`) và `ssb_hold_be_mins`; `_ss_bot_cfg` cũng bỏ 2 ô đó khi bật |
 | `ssb_pend_step` (> 0, Mục 8) | `ssb_pend_candle` (16/12, sửa 17/12 theo người dùng; tắt: vẫn kéo lệnh chờ liên tục nhưng chỉ 1 bên theo nến M1 VỪA ĐÓNG: xanh chỉ kéo BUY, đỏ chỉ kéo SELL, không đổi giá thì đứng yên; màu nhớ ở `pr['cc_dir']`, đọc lại nến khi sang phút `pr['cc_m']`; EA v1.19) |
 `be_plus_price` dùng chung cho BE, giữ lệnh, đảo chiều nên không là con của mục nào.
 
@@ -113,7 +114,7 @@ thêm nơi đóng lệnh mới thì truyền `reason` cho `_close_single_pos` v�
 - Sau mỗi thay đổi: `python -m py_compile mt5_scalping_bot.py` rồi chạy toàn bộ test.
 
 ## Cách chạy
-- Test: `python -m unittest discover -s tests` (hiện **1050 test**, toàn bộ mock).
+- Test: `python -m unittest discover -s tests` (hiện **1052 test**, toàn bộ mock).
 - Backtest (chỉ đọc dữ liệu MT5, mọi lệnh gửi bị chặn): `python tools/run_backtest.py --profile XAUUSD --symbol XAUUSDm --start 2026-11-03 --end 2026-11-07 --threads 6`
   (cờ: `--precision S1`, `--no-ai`, `--seed`, `--trend-filter on|off`, `--structure-conflict-mode neutral|analysis|scalp`; `--threads` tối đa = số lõi vật lý).
   Mặc định chế độ nến. Đừng tối ưu tham số theo số backtest.
