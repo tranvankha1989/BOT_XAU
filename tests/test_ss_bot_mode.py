@@ -256,7 +256,7 @@ class TestSsModeConfig(unittest.TestCase):
         keys = b.KronosDesktopApp.SETTINGS_SECTION_MAP[8][1]
         for k in keys:
             self.assertIn(k, b.PARAM_HELP_GUIDE)
-            if k not in ("ssb_mode", "ssb_trail_be_spread", "ssb_pend_candle", "ssb_reverse", "ssb_bar_reset", "ssb_recover", "ssb_trail_from_tp"):  # ô tích không có luật ô số
+            if k not in ("ssb_mode", "ssb_trail_be_spread", "ssb_pend_candle", "ssb_reverse", "ssb_bar_reset", "ssb_recover", "ssb_trail_from_tp", "ssb_wait_bar", "ssb_slip_guard"):  # ô tích không có luật ô số
                 self.assertIn(k, param_rules.NUMERIC_RULES)
 
 
