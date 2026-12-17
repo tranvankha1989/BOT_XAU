@@ -20,9 +20,11 @@
 //|   moi dat cap moi; InpSlipGuard = lenh khop truot xau hon gia     |
 //|   lenh cho qua InpSlipMax -> SL tinh lai tu gia khop, gia da qua  |
 //|   muc do thi cat ngay, co lai thi SL ve gia khop roi truot thuong.|
+//| v1.18 (17/12/2026): sua SL bi tu choi vi gia vua chay qua -> gui  |
+//|   lai sau 50ms theo gia moi (toi da 5 lan lien), timer 50ms.      |
 //+------------------------------------------------------------------+
 #property copyright "Kronos"
-#property version   "1.17"
+#property version   "1.18"
 #property description "Sieu Scalp 2 dau: BUY STOP + SELL STOP (hoac dao chieu SELL LIMIT + BUY LIMIT) bam gia, truot SL tung tick."
 
 #include <Trade\Trade.mqh>
@@ -60,6 +62,7 @@ string   g_status        = "";
 ulong    g_halt_ms       = 0;        // san tat giao dich tu dong -> ngung gui lenh toi moc nay
 ulong    g_del_block_ms  = 0;        // huy lenh cho bi tu choi -> cho moc nay moi huy lai
 ulong    g_pmod_block_ms = 0;
+int      g_quick_fail    = 0;        // so lan lien sua SL bi tu choi vi gia vua chay qua (v1.18)
 datetime g_wait_until    = 0;        // InpWaitBar: chua dat cap moi truoc moc nay (gio san)
 ulong    g_slip_t        = 0;        // InpSlipGuard: lenh da tra gia lenh cho
 double   g_slip_pend     = 0.0;
@@ -380,9 +383,25 @@ void ManagePos(ulong t)
          return;
       if(!trade.PositionModify(t, (newSL > 0.0) ? newSL : sl, newTP))
         {
-         g_mod_block_ms = GetTickCount64() + 300;   // san tu choi -> thu lai sau 0.3 giay theo gia moi
+         // v1.18: tu choi vi gia vua chay qua muc SL/TP -> thu lai sau 50ms theo gia moi (toi da 5 lan lien), loi khac nghi 0.3 giay
+         uint rc = trade.ResultRetcode();
+         bool quick = (rc == TRADE_RETCODE_INVALID_STOPS || rc == TRADE_RETCODE_FROZEN || rc == TRADE_RETCODE_ERROR
+                       || rc == TRADE_RETCODE_INVALID_PRICE || rc == TRADE_RETCODE_PRICE_CHANGED || rc == TRADE_RETCODE_PRICE_OFF
+                       || rc == TRADE_RETCODE_REQUOTE);
+         if(quick && g_quick_fail < 5)
+           {
+            g_quick_fail++;
+            g_mod_block_ms = GetTickCount64() + 50;
+           }
+         else
+           {
+            g_quick_fail = 0;
+            g_mod_block_ms = GetTickCount64() + 300;
+           }
          NoteFail();
         }
+      else
+         g_quick_fail = 0;
      }
    double lockNow = (newSL > 0.0) ? (isBuy ? newSL - open : open - newSL) : 0.0;
    g_status = StringFormat("Dang co lenh %s #%I64u | SL %s (%+.2f gia so voi Entry) | TP %s",
@@ -706,7 +725,7 @@ int OnInit()
    trade.SetTypeFillingBySymbol(_Symbol);
    trade.SetAsyncMode(false);
    trade.LogLevel(LOG_LEVEL_ERRORS);
-   EventSetMillisecondTimer(250);      // khong co tick van kiem tra (het thoi gian nghi, dat cap moi)
+   EventSetMillisecondTimer(50);       // khong co tick van kiem tra (het thoi gian nghi, dat cap moi); v1.18: 250 -> 50ms
    Print("KronosSieuScalp chay tren ", _Symbol, " | Magic ", InpMagic, " | ",
          InpReverse ? "DAO CHIEU (SELL LIMIT tren, BUY LIMIT duoi)" : "THUAN (BUY STOP tren, SELL STOP duoi)",
          " | cach ", InpDist, " | SL ", SlDist(), " | truot ", InpTrail, " | TP ", TpDist());

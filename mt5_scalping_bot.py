@@ -12353,9 +12353,10 @@ class KronosDesktopApp:
         }
 
         with self._mt5_lock:
-            # Khoảng đệm an toàn 55ms giữa 2 lệnh liên tiếp bắn vào MT5
+            # Khoảng đệm an toàn 55ms giữa 2 lệnh liên tiếp bắn vào MT5; lệnh SỬA SL/TP không chờ (17/12/2026, người dùng muốn
+            # trễ thấp nhất khi scalp M1: order_send chạy tuần tự trong khóa nên sửa SL ngay sau lệnh khác không bị Busy)
             elapsed = time.monotonic() - self._last_mt5_order_mono
-            if 0.0 <= elapsed < 0.055:
+            if 0.0 <= elapsed < 0.055 and request.get("action") != getattr(mt5, "TRADE_ACTION_SLTP", 6):
                 time.sleep(0.055 - elapsed)
 
             sym_info = mt5.symbol_info(symbol) if symbol else None
@@ -15436,6 +15437,12 @@ class KronosDesktopApp:
         digits = sym_info.digits if sym_info else 2
         pt_sym = float(getattr(sym_info, "point", 0.0) or 0.0) or (10 ** -digits)
         broker_stop_d = max(float(getattr(sym_info, "trade_stops_level", 0) or 0) * pt_sym, pt_sym)
+        if kind == "ss":
+            # 17/12/2026: tính cả vùng đóng băng của sàn (freeze level, như EA) để SL gửi đi ít bị từ chối
+            try:
+                broker_stop_d = max(broker_stop_d, float(getattr(sym_info, "trade_freeze_level", 0) or 0) * pt_sym)
+            except (TypeError, ValueError):
+                pass
         # Siêu Scalp (16/12/2026, người dùng yêu cầu chạy mượt từng tick): SL nhích theo từng điểm giá nhỏ nhất của sàn
         # (trước đây chỉ nhích khi hơn SL cũ >= 0.05)
         scalp_step_d = pt_sym
@@ -15740,8 +15747,11 @@ class KronosDesktopApp:
                     if is_ui_thread:
                         self._dispatch_pos_action_async(("MANUAL_TRAIL", p.ticket), self._modify_sltp_fast, p, p.sl, cand_t,
                                                         log_msg=log_m)
-                    elif self._modify_sltp_fast(p, p.sl, cand_t) and log_m:
-                        self.log(log_m)
+                    elif self._modify_sltp_fast(p, p.sl, cand_t):
+                        if log_m:
+                            self.log(log_m)
+                    else:
+                        tr_send[p.ticket] = now_tr - self.SS_SL_MIN_GAP + self.SS_SL_RETRY_GAP
             elif scalp_tr_target is not None:
                 cand = scalp_tr_target
                 lock_px = (cand - p.price_open) if is_buy else (p.price_open - cand)
@@ -15769,8 +15779,11 @@ class KronosDesktopApp:
                     if is_ui_thread:
                         self._dispatch_pos_action_async(("MANUAL_TRAIL", p.ticket), self._modify_sltp_fast, p, cand, p.tp,
                                                         log_msg=log_m)
-                    elif self._modify_sltp_fast(p, cand, p.tp) and log_m:
-                        self.log(log_m)
+                    elif self._modify_sltp_fast(p, cand, p.tp):
+                        if log_m:
+                            self.log(log_m)
+                    else:
+                        tr_send[p.ticket] = now_tr - self.SS_SL_MIN_GAP + self.SS_SL_RETRY_GAP
             elif tr_target is not None:
                 cand, k_step, lock_d = tr_target[:3]
                 lock_usd = lock_d * vol * usd_per_price_lot
@@ -16039,7 +16052,12 @@ class KronosDesktopApp:
         )
 
     SS_SL_MIN_GAP = 0.3  # giây tối thiểu giữa 2 lần sửa SL bám giá của 1 lệnh Siêu Scalp (~3 lần/giây, người dùng duyệt 16/12/2026)
-    SS_FAST_SEC = 0.1  # nhịp luồng nhanh Siêu Scalp khi có lệnh mở hoặc cặp chờ (giây; 16/12/2026: 0.25 -> 0.1 chạy mượt theo tick)
+    SS_FAST_SEC = 0.05  # nhịp luồng nhanh Siêu Scalp khi có lệnh mở hoặc cặp chờ (giây; 16/12: 0.25 -> 0.1; 17/12: 0.05 trễ thấp nhất)
+    SS_SL_RETRY_GAP = 0.1  # 17/12/2026: sửa SL bị sàn từ chối -> gửi lại theo giá mới sau 0.1 giây (không chờ đủ SS_SL_MIN_GAP)
+    # Mã từ chối do giá vừa chạy qua mức SL/TP gửi đi (10011 'bad stops' của Exness, 10015/10016 sai giá/sai SL, 10029 vùng đóng
+    # băng, 10004/10020/10021 giá đổi): gửi lại ngay theo giá mới, tối đa SS_QUICK_RETRY_MAX lần liền rồi mới nghỉ 0.5 giây
+    SS_QUICK_RETRY_CODES = frozenset({10004, 10011, 10015, 10016, 10020, 10021, 10029})
+    SS_QUICK_RETRY_MAX = 5
 
     def _ss_tick_sync(self):
         """_ss_tick(trail_sync=True) từ luồng nền (vòng AUTO hoặc luồng nhanh): chỉ 1 luồng chạy mỗi lúc, luồng kia bỏ nhịp."""
@@ -18867,8 +18885,10 @@ class KronosDesktopApp:
             return 0.0
 
     def _modify_position_sltp(self, pos, new_sl: float, new_tp: float, allow_widen_sl: bool = False,
-                              fail_backoff: float = 15.0) -> bool:
+                              fail_backoff: float = 15.0, quick_retry: bool = False) -> bool:
         # fail_backoff (16/12/2026): số giây nghỉ sau khi sàn từ chối sửa SL/TP; lệnh Siêu Scalp dùng 0.5 giây (_modify_sltp_fast)
+        # quick_retry (17/12/2026, Siêu Scalp): sàn từ chối vì giá vừa chạy qua mức SL (SS_QUICK_RETRY_CODES) thì KHÔNG nghỉ,
+        # nhịp sau tính lại SL theo giá mới gửi ngay; quá SS_QUICK_RETRY_MAX lần liền thì nghỉ fail_backoff như cũ
         with self._mt5_lock:
             sym_info = mt5.symbol_info(pos.symbol)
             digits = sym_info.digits if sym_info else 2
@@ -18915,22 +18935,31 @@ class KronosDesktopApp:
                 "sl": r_sl,
                 "tp": r_tp
             }
-            ok, _, _ = self._send_mt5_order_with_retry(req, pos.symbol, context_tag=f"MODIFY_SLTP_#{pos.ticket}", max_retries=2)
+            ok, res_m, _ = self._send_mt5_order_with_retry(req, pos.symbol, context_tag=f"MODIFY_SLTP_#{pos.ticket}", max_retries=2)
+            qmap = self.__dict__.setdefault("_ss_quick_fail", {})
             if ok:
                 self._modify_fail_until.pop(pos.ticket, None)
                 self._modify_fail_log_ts.pop(pos.ticket, None)
+                qmap.pop(pos.ticket, None)
             else:
                 now_m = time.monotonic()
-                self._modify_fail_until[pos.ticket] = now_m + max(float(fail_backoff), 0.0)
-                if now_m - self._modify_fail_log_ts.get(pos.ticket, -1e9) >= 15.0:
+                back = max(float(fail_backoff), 0.0)
+                if quick_retry and getattr(res_m, "retcode", None) in self.SS_QUICK_RETRY_CODES \
+                        and qmap.get(pos.ticket, 0) < self.SS_QUICK_RETRY_MAX:
+                    qmap[pos.ticket] = qmap.get(pos.ticket, 0) + 1
+                    back = 0.0
+                else:
+                    qmap.pop(pos.ticket, None)
+                self._modify_fail_until[pos.ticket] = now_m + back
+                if back > 0 and now_m - self._modify_fail_log_ts.get(pos.ticket, -1e9) >= 15.0:
                     self._modify_fail_log_ts[pos.ticket] = now_m
-                    self.log(f"⚠️ [MODIFY_SLTP] Sửa SL/TP #{pos.ticket} thất bại -> tạm nghỉ {float(fail_backoff):g} giây rồi mới thử lại.")
+                    self.log(f"⚠️ [MODIFY_SLTP] Sửa SL/TP #{pos.ticket} thất bại -> tạm nghỉ {back:g} giây rồi mới thử lại.")
             return ok
 
     def _modify_sltp_fast(self, pos, new_sl: float, new_tp: float) -> bool:
         """Sửa SL lệnh Siêu Scalp (16/12/2026, người dùng duyệt): sàn từ chối thì chỉ nghỉ 0.5 giây (không 15 giây) rồi thử lại
         theo giá mới, để SL bám giá liên tục và lệnh vừa khớp không chạy lâu mà không có SL."""
-        return self._modify_position_sltp(pos, new_sl, new_tp, fail_backoff=0.5)
+        return self._modify_position_sltp(pos, new_sl, new_tp, fail_backoff=0.5, quick_retry=True)
 
     def _close_single_pos(self, pos, reason: str = None) -> tuple:
         """Đóng 1 lệnh. reason: mã lý do ngắn (TIME, BE, GOV, REV...) ghi vào comment MT5 dạng KR_<mã> để tra lại."""

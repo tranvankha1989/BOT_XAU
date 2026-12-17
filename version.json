@@ -1,6 +1,6 @@
 {
-  "version": "1.4.22",
+  "version": "1.4.23",
   "name": "Trading AI PRO by Kha Tran Design",
   "release_date": "2026-12-17",
-  "description": "Phiên bản v1.4.22 (Siêu Scalp: chờ hết nến M1 sau khi đóng lệnh + xử lý lệnh khớp trượt giá):\n- Mục 8 có ô mới 'Đóng lệnh xong chờ hết nến M1 mới đặt cặp mới' (mặc định TẮT): lệnh vừa đóng trong cây nến M1 nào thì bot chờ cây nến đó đóng rồi mới đặt cặp lệnh chờ mới.\n- Mục 8 có ô mới 'Lệnh khớp trượt giá' + ô 'Trượt Entry tối đa' (mặc định TẮT, 5 pip): lệnh khớp xấu hơn giá lệnh chờ quá số pip này thì SL dời về cách giá khớp đúng ô SL ban đầu (lỗ không quá mức cài); giá đã đi ngược quá mức đó thì cắt ngay; có lãi thì SL về đúng giá khớp (chạm SL không lỗ), giá chạy tiếp thì trượt SL như bình thường.\n- EA KronosSieuScalp v1.17 (thư mục ea): thêm InpWaitBar / InpSlipGuard / InpSlipMax cùng luật."
+  "description": "Phiên bản v1.4.23 (Siêu Scalp: giảm độ trễ dời SL cho scalp M1):\n- Sàn từ chối SL mới vì giá vừa chạy qua: bot tính lại theo giá mới và gửi lại sau 0.1 giây (trước đây nghỉ 0.5 giây); bị từ chối 5 lần liền mới nghỉ 0.5 giây để sàn không khóa auto trading.\n- Luồng Siêu Scalp xem giá mỗi 0.05 giây (trước 0.1 giây); lệnh sửa SL/TP không còn chờ khoảng đệm 55ms.\n- Khoảng cách SL tối thiểu tính cả vùng sàn khóa sửa lệnh (freeze level) để ít bị từ chối hơn.\n- EA KronosSieuScalp v1.18 (thư mục ea): sửa SL bị từ chối thì thử lại sau 50ms, tự kiểm tra mỗi 50ms."
 }
