@@ -39,6 +39,12 @@ Magic riêng lấy bằng `self._get_profile_magic_number(pk)`.
 - Sửa file bằng script qua Bash heredoc: ký tự `\` có thể bị mất (`"\\n"` thành xuống dòng thật, `\t` thành tab).
   Tạo `\` bằng `bytes([92])`/`chr(92)` hoặc dùng `/`, rồi `py_compile` và kiểm tra nội dung chuỗi.
 
+## Giao diện phải gọn gàng, dễ hiểu (bắt buộc, người dùng yêu cầu 17/12/2026)
+- Mỗi khi thêm tính năng hoặc đổi giao diện: đặt ô vào ĐÚNG NHÓM theo ý nghĩa (không nối thêm xuống cuối Mục), sắp xếp lại cả Mục nếu thứ tự cũ không còn hợp lý.
+- Mục dài chia nhóm có tiêu đề `─── TÊN NHÓM ───` (mẫu `_grp` Mục 2, `_grp8` Mục 8); ô con thụt lề dưới ô cha; ô dùng chung cho nhiều chế độ không bị ẩn ở chế độ cần nó.
+- Nhãn ngắn, rõ, cùng một kiểu viết trong Mục (đơn vị trong ngoặc, '0=Tắt' khi 0 là tắt); không dùng icon/emoji trên nút/nhãn mới.
+- Chỉ đổi vị trí/cách trình bày thì giữ nguyên khóa cấu hình và luật; báo người dùng bố cục mới khi bàn giao.
+
 ## Thêm thông số cấu hình mới (bắt buộc đủ 6 bước)
 1. Khóa mặc định trong `DEFAULT_PROFILE_SETTINGS` cho CẢ `XAUUSD` và `BTCUSD` (tính năng mới đổi luật: mặc định TẮT).
 2. Ô giao diện (`tk.BooleanVar` + `_add_checkbutton`, hoặc `_add_labeled_entry` / `_add_labeled_combo`) trong đúng Mục.
