@@ -20,6 +20,7 @@ PARAM_NAMES = {
     "ssb_loss_tp_price": "Mục 8: Dời TP khi lệnh âm",
     "ssb_cooldown_sec": "Mục 8: Nghỉ sau khi đóng lệnh (giây)",
     "ssb_recover_pct": "Mục 8: TP khi đang gỡ vốn (% TP cài đặt)",
+    "ssb_slip_price": "Mục 8: Trượt Entry tối đa",
     "ssb_sl_usd": "Mục 8: SL (USD)",
     "ssb_tp_usd": "Mục 8: Chốt lời (USD)",
     "ssb_be_price": "Mục 8: Dời BE khi lãi",
@@ -76,6 +77,7 @@ NUMERIC_RULES = {
     "ssb_loss_tp_price": ("float", 0.0, True, None),
     "ssb_cooldown_sec": ("float", 0.0, True, None),
     "ssb_recover_pct": ("float", 0.0, False, 100.0),
+    "ssb_slip_price": ("float", 0.0, False, None),
     "ssb_sl_usd": ("float", 0.0, True, None),
     "ssb_tp_usd": ("float", 0.0, True, None),
     "ssb_be_price": ("float", 0.0, True, None),
@@ -134,6 +136,7 @@ PARENT_OF = {
     "ai_selfcheck_candles": "ai_selfcheck_n",
     "ai_selfcheck_min_pct": "ai_selfcheck_n",
     "ssb_recover_pct": "ssb_recover",
+    "ssb_slip_price": "ssb_slip_guard",
 }
 NUMERIC_PARENTS = frozenset({"basket_tp_usd", "max_consec_loss", "ai_selfcheck_n"})
 

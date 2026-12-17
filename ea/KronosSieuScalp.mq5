@@ -16,9 +16,13 @@
 //| v1.16 (17/12/2026, kieu thuan): InpTrailFromTP = chi truot SL sau |
 //|   khi gia cham moc TP (TP khong dat len san, moc ghi o comment);  |
 //|   InpLossTP > 0 = lenh am tu muc nay thi truot TP de giam lo.     |
+//| v1.17 (17/12/2026): InpWaitBar = dong lenh xong cho het nen M1    |
+//|   moi dat cap moi; InpSlipGuard = lenh khop truot xau hon gia     |
+//|   lenh cho qua InpSlipMax -> SL tinh lai tu gia khop, gia da qua  |
+//|   muc do thi cat ngay, co lai thi SL ve gia khop roi truot thuong.|
 //+------------------------------------------------------------------+
 #property copyright "Kronos"
-#property version   "1.16"
+#property version   "1.17"
 #property description "Sieu Scalp 2 dau: BUY STOP + SELL STOP (hoac dao chieu SELL LIMIT + BUY LIMIT) bam gia, truot SL tung tick."
 
 #include <Trade\Trade.mqh>
@@ -36,6 +40,9 @@ input double InpLossTP        = 0.0;      // Kieu thuan: lenh am tu muc nay thi 
 input bool   InpBarReset      = false;    // Moi nen M1 dong ma cap cho chua khop: huy ca cap va dat lai quanh gia hien tai
 input bool   InpRecover       = false;    // Go von: so lo trong ngay con lo thi cap moi dat TP = InpRecoverPct % TP cai dat
 input double InpRecoverPct    = 50.0;     // TP khi dang go von (% TP cai dat, 1-99)
+input bool   InpWaitBar       = false;    // Dong lenh xong cho het nen M1 dang chay moi dat cap moi
+input bool   InpSlipGuard     = false;    // Lenh khop truot gia: SL tinh lai tu gia khop, co lai thi SL ve gia khop
+input double InpSlipMax       = 0.5;      // Truot Entry toi da (gia) truoc khi xu ly lenh truot (Vang 0.5 = 5 pip)
 input bool   InpPendByCandle  = false;    // Keo lenh cho theo mau nen M1 (do keo lenh tren xuong, xanh keo lenh duoi len)
 input double InpTP            = 15.0;     // TP an toan dat san (gia, 0 = khong dat); dao chieu = SL (phai > 0)
 input int    InpCooldownSec   = 3;        // Nghi sau khi dong lenh (giay)
@@ -53,6 +60,9 @@ string   g_status        = "";
 ulong    g_halt_ms       = 0;        // san tat giao dich tu dong -> ngung gui lenh toi moc nay
 ulong    g_del_block_ms  = 0;        // huy lenh cho bi tu choi -> cho moc nay moi huy lai
 ulong    g_pmod_block_ms = 0;
+datetime g_wait_until    = 0;        // InpWaitBar: chua dat cap moi truoc moc nay (gio san)
+ulong    g_slip_t        = 0;        // InpSlipGuard: lenh da tra gia lenh cho
+double   g_slip_pend     = 0.0;
 datetime g_pair_bar      = 0;        // nen M1 da dong luc thay cap cho (cho InpBarReset)        // keo lenh cho bi tu choi -> cho moc nay moi keo lai
 
 // Sau moi lan gui lenh bi tu choi: san tat giao dich tu dong / qua nhieu yeu cau -> nghi 60 giay
@@ -131,6 +141,62 @@ double TpMarkOf()
          return v;
      }
    return InpTP;
+  }
+
+// Gia lenh cho da khop thanh lenh nay (lenh mo = ticket lenh cho, POSITION_IDENTIFIER); 0 = khong doc duoc
+double PendPxOf(ulong t)
+  {
+   if(t == g_slip_t)
+      return g_slip_pend;
+   ulong oid = (ulong)PositionGetInteger(POSITION_IDENTIFIER);
+   double px = 0.0;
+   if(oid > 0 && HistoryOrderSelect(oid))
+      px = HistoryOrderGetDouble(oid, ORDER_PRICE_OPEN);
+   g_slip_t = t;
+   g_slip_pend = px;
+   return px;
+  }
+
+// Gio san cua lan dong lenh EA gan nhat tren ma nay trong 1 gio qua (0 = khong co)
+datetime LastCloseTime()
+  {
+   datetime now = TimeCurrent();
+   if(!HistorySelect(now - 3600, now + 60))
+      return 0;
+   int total = HistoryDealsTotal();
+   ulong mine[];
+   int nm = 0;
+   for(int i = 0; i < total; i++)
+     {
+      ulong d = HistoryDealGetTicket(i);
+      if(d == 0 || HistoryDealGetInteger(d, DEAL_ENTRY) != DEAL_ENTRY_IN)
+         continue;
+      if(HistoryDealGetInteger(d, DEAL_MAGIC) != InpMagic || HistoryDealGetString(d, DEAL_SYMBOL) != _Symbol)
+         continue;
+      ArrayResize(mine, nm + 1);
+      mine[nm++] = (ulong)HistoryDealGetInteger(d, DEAL_POSITION_ID);
+     }
+   datetime last = 0;
+   for(int i = 0; i < total; i++)
+     {
+      ulong d = HistoryDealGetTicket(i);
+      if(d == 0 || HistoryDealGetString(d, DEAL_SYMBOL) != _Symbol)
+         continue;
+      long en = HistoryDealGetInteger(d, DEAL_ENTRY);
+      if(en != DEAL_ENTRY_OUT && en != DEAL_ENTRY_OUT_BY && en != DEAL_ENTRY_INOUT)
+         continue;
+      bool own = (HistoryDealGetInteger(d, DEAL_MAGIC) == InpMagic);
+      ulong pid = (ulong)HistoryDealGetInteger(d, DEAL_POSITION_ID);
+      for(int k = 0; k < nm && !own; k++)
+         if(mine[k] == pid)
+            own = true;
+      if(!own)
+         continue;
+      datetime tm = (datetime)HistoryDealGetInteger(d, DEAL_TIME);
+      if(tm > last)
+         last = tm;
+     }
+   return last;
   }
 
 bool IsMine()
@@ -269,6 +335,39 @@ void ManagePos(ulong t)
             bool better = (newSL <= 0.0) || (isBuy ? (cand >= newSL + Pt() * 0.5) : (cand <= newSL - Pt() * 0.5));
             if(better)
                newSL = cand;
+           }
+        }
+     }
+
+   // v1.17: lenh khop truot xau hon gia lenh cho qua InpSlipMax -> SL = gia khop -/+ SL ban dau (chi siet); gia da qua muc do
+   // thi cat ngay; gia di thuan du xa (san cho dat) thi SL ve dung gia khop (cham SL khong lo); truot SL thuong van chay khi tot hon
+   if(InpSlipGuard && InpSlipMax > 0.0 && slD > 0.0 && newSL > 0.0)
+     {
+      double pend = PendPxOf(t);
+      double slip = (pend > 0.0) ? (isBuy ? open - pend : pend - open) : 0.0;
+      if(slip > InpSlipMax + Pt() * 0.5)
+        {
+         static ulong s_logged = 0;
+         if(s_logged != t)
+           {
+            s_logged = t;
+            Print("Lenh #", t, " khop truot ", DoubleToString(slip, _Digits), " gia so voi lenh cho -> SL tinh lai tu gia khop");
+           }
+         double base = Norm(isBuy ? open - slD : open + slD);
+         double mvS = isBuy ? (px - open) : (open - px);
+         if(mvS > 0.0 && (isBuy ? (Norm(open) <= px - gap) : (Norm(open) >= px + gap)))
+            base = Norm(open);
+         bool tighter = isBuy ? (base >= newSL + Pt() * 0.5) : (base <= newSL - Pt() * 0.5);
+         if(tighter)
+           {
+            if(isBuy ? (px <= base) : (px >= base))
+              {
+               if(trade.PositionClose(t, InpDeviation))
+                  Print("Lenh khop truot gia, gia da qua SL tinh tu gia khop -> cat lo ngay #", t);
+               return;
+              }
+            if(isBuy ? (base <= px - gap) : (base >= px + gap))
+               newSL = base;
            }
         }
      }
@@ -432,6 +531,24 @@ void PlacePair()
      {
       g_status = "Nghi sau khi dong lenh";
       return;
+     }
+   if(InpWaitBar)
+     {
+      // v1.17: lenh vua dong trong nen M1 dang chay -> cho nen do dong moi dat cap moi
+      datetime nowS = TimeCurrent();
+      if(nowS < g_wait_until)
+        {
+         g_status = "Cho het nen M1 sau khi dong lenh";
+         return;
+        }
+      datetime curBar = iTime(_Symbol, PERIOD_M1, 0);
+      datetime lc = LastCloseTime();
+      if(curBar > 0 && lc >= curBar)
+        {
+         g_wait_until = curBar + 60;
+         g_status = "Cho het nen M1 sau khi dong lenh";
+         return;
+        }
      }
    double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
    double ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);

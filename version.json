@@ -1,6 +1,6 @@
 {
-  "version": "1.4.21",
+  "version": "1.4.22",
   "name": "Trading AI PRO by Kha Tran Design",
   "release_date": "2026-12-17",
-  "description": "Phiên bản v1.4.21 (Siêu Scalp: trượt SL sau mốc TP, dời TP khi lệnh âm + lệnh Telegram đổi chế độ):\n- Mục 8 có ô mới 'Chỉ trượt SL sau khi giá chạm mốc TP (không đặt TP lên sàn)' (mặc định TẮT): giá chạm mốc TP thì lệnh không đóng mà SL bắt đầu bám giá cách đúng khoảng trượt.\n- Mục 8 có ô mới 'Dời TP khi lệnh âm' (mặc định 0 = TẮT): lệnh BUY STOP / SELL STOP khớp xong mà âm đủ số pip này thì TP dời về Entry rồi bám giá để giảm lỗ.\n- Telegram: gõ 'buy limit' / 'sell limit' để chuyển sang Buy Sell 2 đầu và BẬT đánh đảo chiều; 'buy stop' / 'sell stop' để TẮT đánh đảo chiều; 'phân tích ai' / 'phantichai' để về chế độ Phân tích AI (Kronos).\n- Tin hướng dẫn lệnh Telegram xếp lại mỗi lệnh 1 dòng.\n- EA KronosSieuScalp v1.16 (thư mục ea): thêm InpTrailFromTP / InpLossTP cùng luật."
+  "description": "Phiên bản v1.4.22 (Siêu Scalp: chờ hết nến M1 sau khi đóng lệnh + xử lý lệnh khớp trượt giá):\n- Mục 8 có ô mới 'Đóng lệnh xong chờ hết nến M1 mới đặt cặp mới' (mặc định TẮT): lệnh vừa đóng trong cây nến M1 nào thì bot chờ cây nến đó đóng rồi mới đặt cặp lệnh chờ mới.\n- Mục 8 có ô mới 'Lệnh khớp trượt giá' + ô 'Trượt Entry tối đa' (mặc định TẮT, 5 pip): lệnh khớp xấu hơn giá lệnh chờ quá số pip này thì SL dời về cách giá khớp đúng ô SL ban đầu (lỗ không quá mức cài); giá đã đi ngược quá mức đó thì cắt ngay; có lãi thì SL về đúng giá khớp (chạm SL không lỗ), giá chạy tiếp thì trượt SL như bình thường.\n- EA KronosSieuScalp v1.17 (thư mục ea): thêm InpWaitBar / InpSlipGuard / InpSlipMax cùng luật."
 }
