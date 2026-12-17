@@ -324,7 +324,7 @@ PARAM_HELP_GUIDE = {
     },
     "ssb_near_be": {
         "title": "Mục 8: Vào lại gần Entry lệnh trước: có lãi là SL về Entry",
-        "what_is_it": "Chỉ dùng cho chế độ 'Bám giá liên tục (Siêu Scalp)'. Lệnh mới khớp CÙNG CHIỀU với lệnh 2 đầu vừa đóng gần nhất và giá vào 2 lệnh cách nhau không quá ô 'Khoảng gần Entry lệnh trước' (vùng giá vừa bị quét) -> lệnh mới vừa có lãi đủ để sàn cho đặt SL là dời SL về Entry + BE+ ngay, không chờ mốc TP. Sau đó trượt SL như thường khi tốt hơn. Lệnh khác chiều hoặc vào xa Entry lệnh trước: quản lý như cũ.",
+        "what_is_it": "Chỉ dùng cho chế độ 'Bám giá liên tục (Siêu Scalp)'. Lệnh mới khớp CÙNG CHIỀU với lệnh 2 đầu vừa đóng gần nhất (đóng trong vòng 15 phút trước lúc lệnh mới mở; lâu hơn thì không tính) và giá vào 2 lệnh cách nhau không quá ô 'Khoảng gần Entry lệnh trước' (vùng giá vừa bị quét) -> lệnh mới vừa có lãi đủ để sàn cho đặt SL là dời SL về Entry + BE+ ngay, không chờ mốc TP. Sau đó trượt SL như thường khi tốt hơn. Lệnh khác chiều hoặc vào xa Entry lệnh trước: quản lý như cũ.",
         "how_to_set": "- TẮT (Mặc định).\n- BE+ lấy theo ô BE+ của Mục 8 (0 = đúng Entry).\n- Thêm 17/12/2026 theo yêu cầu người dùng, chưa chạy thử."
     },
     "ssb_near_be_price": {
@@ -341,6 +341,11 @@ PARAM_HELP_GUIDE = {
         "title": "Mục 8: Lệnh giữ quá N phút thì về Entry + BE+",
         "what_is_it": "Chỉ dùng cho chế độ 'Bám giá liên tục (Siêu Scalp)'. Lệnh 2 đầu mở quá số phút này (giá đi tới đi lui chưa chạy) -> bot ưu tiên an toàn: lãi đủ để sàn cho đặt thì SL về Entry + BE+ ngay; lệnh đang âm hoặc lãi chưa đủ thì TP về Entry + BE+ (giá hồi về đó là thoát, không lỗ). Lệnh có SL khóa từ Entry trở lên vẫn trượt SL như thường. Khi bật: mọi lệnh 2 đầu đang mở đều đã có SL khóa từ Entry trở lên thì bot được đặt cặp lệnh chờ mới (không giới hạn số lệnh).",
         "how_to_set": "- 0 = Tắt (Mặc định).\n- Ví dụ 5: lệnh quá 5 phút thì về hòa vốn + BE+.\n- BE+ lấy theo ô BE+ của Mục 8.\n- Thêm 17/12/2026 theo yêu cầu người dùng, chưa chạy thử."
+    },
+    "ssb_half_1r": {
+        "title": "Mục 8: Chốt 50% tại 1R, nửa còn lại giữ SL cũ",
+        "what_is_it": "Chỉ dùng cho chế độ 'Bám giá liên tục (Siêu Scalp)'. 1R = khoảng SL ban đầu của lệnh. Lệnh 2 đầu lãi đủ 1R -> bot đóng một nửa khối lượng (cầm chắc nửa R). Nửa còn lại GIỮ NGUYÊN SL cũ để có chỗ thở, gồng theo sóng: không dời SL về Entry (ô 'Vào lại gần Entry lệnh trước' và 'Lệnh giữ quá N phút' không áp dụng cho nửa này), chỉ bắt đầu trượt SL khi giá chạm mốc TP (mốc TP của lệnh hoặc TP đặt trên sàn). Giá quay về SL cũ thì nửa còn lại lỗ nửa R, cả lệnh hòa.",
+        "how_to_set": "- TẮT (Mặc định).\n- Lot ở Mục 8 phải từ 0.02 trở lên (0.01 không chia đôi được, bot bỏ qua và ghi nhật ký).\n- Mỗi lệnh chỉ chốt 50% một lần.\n- Thêm 17/12/2026 theo yêu cầu người dùng, chưa chạy thử."
     },
     "ssb_bar_reset": {
         "title": "Mục 8: Đặt lại cặp lệnh chờ mỗi nến M1",
@@ -927,6 +932,7 @@ DEFAULT_PROFILE_SETTINGS = {
         "ssb_near_be_price": "1.5",
         "ssb_sl_pause_mins": "0",
         "ssb_hold_be_mins": "0",
+        "ssb_half_1r": False,
         "scenarios": "8",
         "consensus": "75",
         "max_dispersion": "2.5",
@@ -1035,6 +1041,7 @@ DEFAULT_PROFILE_SETTINGS = {
         "ssb_near_be_price": "1.5",
         "ssb_sl_pause_mins": "0",
         "ssb_hold_be_mins": "0",
+        "ssb_half_1r": False,
         "scenarios": "8",
         "consensus": "75",
         "max_dispersion": "2.5",
@@ -7206,6 +7213,7 @@ class KronosDesktopApp:
             "ssb_near_be_price": self.ssb_near_be_price_var,
             "ssb_sl_pause_mins": self.ssb_sl_pause_mins_var,
             "ssb_hold_be_mins": self.ssb_hold_be_mins_var,
+            "ssb_half_1r": self.ssb_half_1r_var,
             "scenarios": self.scenarios_var,
             "consensus": self.consensus_var,
             "max_dispersion": self.max_dispersion_var,
@@ -7861,7 +7869,7 @@ class KronosDesktopApp:
         3: ("Mục 3: Quản lý lệnh & Chốt lời", ["auto_be", "be_trigger_r", "auto_trail", "trail_dist_r", "auto_rev_close", "rev_consensus", "rev_be_consensus", "rev_min_move", "be_plus_price", "rev_loss_mode", "basket_tp_usd", "basket_cooldown_mins", "max_hold_mins", "max_hold_action", "daily_tp_usd", "daily_sl_usd", "max_consec_loss", "cooldown_mins", "fast_sl_cooldown_candles", "fast_sl_same_dir", "sl_dir_pause_mins", "recovery_close", "stack_half_be", "recovery_mode", "ai_selfcheck_n", "ai_selfcheck_candles", "ai_selfcheck_min_pct"]),
         4: ("Mục 4: Phân tích AI & Mô hình", ["engine", "model", "hf_space", "hf_token", "lookback", "pred_len", "ai_temperature", "debug_trace"]),
         5: ("Mục 5: Thông báo & Điều khiển Telegram", ["telegram_enabled", "telegram_bot_token", "telegram_chat_id", "telegram_admin_ids", "telegram_notify_open", "telegram_notify_close"]),
-        8: ("Mục 8: Buy Sell 2 đầu", ["ssb_mode", "ssb_dist", "ssb_pend_step", "ssb_lot", "ssb_sl_price", "ssb_trail_price", "ssb_tp_price", "ssb_cooldown_sec", "ssb_sl_usd", "ssb_tp_usd", "ssb_be_price", "ssb_be_plus", "ssb_trail_usd", "ssb_trail_be_spread", "ssb_pend_candle", "ssb_reverse", "ssb_bar_reset", "ssb_recover", "ssb_recover_pct", "ssb_trail_from_tp", "ssb_loss_tp_price", "ssb_wait_bar", "ssb_slip_guard", "ssb_slip_price", "ssb_near_be", "ssb_near_be_price", "ssb_sl_pause_mins", "ssb_hold_be_mins"]),
+        8: ("Mục 8: Buy Sell 2 đầu", ["ssb_mode", "ssb_dist", "ssb_pend_step", "ssb_lot", "ssb_sl_price", "ssb_trail_price", "ssb_tp_price", "ssb_cooldown_sec", "ssb_sl_usd", "ssb_tp_usd", "ssb_be_price", "ssb_be_plus", "ssb_trail_usd", "ssb_trail_be_spread", "ssb_pend_candle", "ssb_reverse", "ssb_bar_reset", "ssb_recover", "ssb_recover_pct", "ssb_trail_from_tp", "ssb_loss_tp_price", "ssb_wait_bar", "ssb_slip_guard", "ssb_slip_price", "ssb_near_be", "ssb_near_be_price", "ssb_sl_pause_mins", "ssb_hold_be_mins", "ssb_half_1r"]),
     }
 
     def _get_effective_defaults(self, pk: str) -> dict:
@@ -11528,6 +11536,7 @@ class KronosDesktopApp:
                     "kr_manual": "ĐÓNG TAY", "kr_all": "ĐÓNG TẤT CẢ (TAY)", "kr_mtp": "CHỐT LỜI LỆNH TAY (USD)",
                     "kr_cpall": "ĐÓNG HẾT / ĐÓNG-HỦY (NÚT TELEGRAM)", "kr_cphalf": "CHỐT 50% COPY KÈO (TELEGRAM)",
                     "kr_cptp1h": "CHỐT 50% TẠI TP1 (COPY KÈO)", "kr_p50px": "CHỐT 50% THEO GIÁ (TELEGRAM)",
+                    "kr_ssh": "CHỐT 50% TẠI 1R (BOT 2 ĐẦU)",
                 }
                 for _k in sorted(_kr_reasons, key=len, reverse=True):
                     if _k in cmt:
@@ -13926,6 +13935,11 @@ class KronosDesktopApp:
                             mg[str(k)] = {"sym": str(r.get("sym", "")), "sl": float(r.get("sl", 0) or 0),
                                           "tp": float(r.get("tp", 0) or 0),
                                           "pend": [float(x) for x in (r.get("pend") or [])][-5:]}
+                            # Ô 'Chốt 50% tại 1R' (17/12/2026): khối lượng ban đầu + đã chốt nửa, giữ qua lần mở app sau
+                            if r.get("v0"):
+                                mg[str(k)]["v0"] = float(r.get("v0") or 0)
+                            if r.get("half"):
+                                mg[str(k)]["half"] = True
                 except Exception:
                     mg = {}
             self.__dict__["_mm_managed"] = mg
@@ -14578,7 +14592,8 @@ class KronosDesktopApp:
         return 0
 
     def _ss_prev_entry(self, symbol: str, p):
-        """Lệnh 2 đầu (Magic SS thật/ảo) đóng gần nhất trên mã này TRƯỚC lúc lệnh p mở: (giá vào, là BUY?); 0 = không có; None = lỗi đọc."""
+        """Lệnh 2 đầu (Magic SS thật/ảo) đóng gần nhất trên mã này TRƯỚC lúc lệnh p mở, trong SS_NEAR_BE_WINDOW_SEC: (giá vào, là BUY?);
+        0 = không có / đóng quá lâu; None = lỗi đọc."""
         q_from = datetime.fromtimestamp(int(time.time()) - 86400)
         q_to = datetime.fromtimestamp(int(time.time()) + 86400)
         with self._mt5_lock:
@@ -14596,6 +14611,9 @@ class KronosDesktopApp:
                 continue
             if self._resolve_position_magic(d.position_id, entry_by_pos) not in mg:
                 continue
+            # 17/12/2026 (người dùng yêu cầu): lệnh trước đóng quá 15 phút trước lúc lệnh này mở thì không tính (giờ máy chủ cả hai)
+            if p_t > 0 and p_t - int(d.time) > self.SS_NEAR_BE_WINDOW_SEC:
+                return 0
             ed = entry_by_pos.get(d.position_id)
             if ed is None:
                 return 0
@@ -14630,6 +14648,38 @@ class KronosDesktopApp:
         cache[p.ticket] = ok
         tries.pop(p.ticket, None)
         return ok
+
+    def _ss_half_close(self, p, half_vol: float, symbol: str, digits: int, lbl: str) -> tuple:
+        """Ô 'Chốt 50% tại 1R' (17/12/2026): đóng half_vol lot của lệnh p (KR_SSH), thành công thì ghi 'half' vào bản ghi
+        _mm_managed_map để không chốt lần 2. Đọc lại lệnh trước khi đóng: khối lượng đã nhỏ hơn ảnh chụp -> coi như đã chốt."""
+        vol_snap = float(getattr(p, "volume", 0.0) or 0.0)
+        cur = self._positions_get_checked(symbol=symbol)
+        if cur is None:
+            return False, "không đọc được lệnh"
+        live = next((q for q in cur if int(q.ticket) == int(p.ticket)), None)
+        mg = self._mm_managed_map()
+        rec = mg.get(str(p.ticket))
+        if live is None:
+            return False, "lệnh đã đóng"
+        if float(getattr(live, "volume", 0.0) or 0.0) < vol_snap - 1e-9:
+            if rec is not None and not rec.get("half"):
+                rec["half"] = True
+                self._mm_managed_save()
+            return False, "đã chốt trước đó"
+        part = types.SimpleNamespace(ticket=p.ticket, symbol=symbol, type=p.type, volume=half_vol, magic=p.magic,
+                                     profit=float(getattr(live, "profit", 0.0) or 0.0) * (half_vol / vol_snap if vol_snap > 0 else 1.0))
+        ok, msg = self._close_single_pos(part, reason="SSH")
+        side = "BUY" if p.type == mt5.POSITION_TYPE_BUY else "SELL"
+        if ok:
+            if rec is not None:
+                rec["half"] = True
+                self._mm_managed_save()
+            self.log(f"[{lbl} {symbol}] {side} #{p.ticket} lãi đủ 1R -> chốt 50%: đóng {half_vol:g} lot (khoảng {part.profit:+.2f}$), "
+                     f"còn {max(round(vol_snap - half_vol, 8), 0.0):g} lot giữ SL cũ {float(getattr(live, 'sl', 0.0) or 0.0):.{digits}f}, "
+                     "chạm mốc TP mới trượt SL.")
+        else:
+            self.log(f"[{lbl} {symbol}] {side} #{p.ticket} chốt 50% tại 1R chưa được: {msg} (3 giây sau thử lại)")
+        return ok, msg
 
     @staticmethod
     def _ss_pos_locked(p) -> bool:
@@ -15550,8 +15600,11 @@ class KronosDesktopApp:
                         kind: str = "manual", sl_price: float = 0.0, trail_price: float = 0.0,
                         trail_be_spread: bool = False, trail_tp: bool = False, trail_from_tp: float = 0.0,
                         loss_tp_price: float = 0.0, slip_price: float = 0.0, near_be_price: float = 0.0,
-                        hold_be_mins: float = 0.0):
-        """hold_be_mins > 0 (17/12/2026, Siêu Scalp, người dùng yêu cầu): lệnh mở quá N phút (giờ máy chủ) -> SL về Entry + be_plus
+                        hold_be_mins: float = 0.0, half_1r: bool = False):
+        """half_1r (17/12/2026, Siêu Scalp, người dùng duyệt): lệnh lãi đủ 1R (1R = sl_price, không có thì |Entry - SL đầu tiên|)
+        -> đóng 50% khối lượng (KR_SSH) 1 lần; nửa còn lại giữ SL cũ: không áp dụng near_be / hold_be, chỉ trượt SL khi giá chạm
+        mốc TP (mốc comment hoặc TP trên sàn).
+        hold_be_mins > 0 (17/12/2026, Siêu Scalp, người dùng yêu cầu): lệnh mở quá N phút (giờ máy chủ) -> SL về Entry + be_plus
         khi sàn cho đặt; chưa được (âm / lãi chưa đủ) thì TP về Entry + be_plus.
         near_be_price > 0 (17/12/2026, Siêu Scalp, người dùng yêu cầu): lệnh 2 đầu đóng gần nhất CÙNG CHIỀU có Entry cách Entry
         lệnh này <= near_be_price -> lệnh vừa có lãi đủ (sàn cho đặt) là SL về Entry + be_plus ngay, không chờ mốc TP.
@@ -15767,8 +15820,48 @@ class KronosDesktopApp:
                         tp_mark_d = float(m_mk.group(1))
                 except (TypeError, ValueError):
                     pass
+            # Chốt 50% tại 1R (17/12/2026, người dùng duyệt, ô ssb_half_1r): lãi đủ 1R -> đóng nửa khối lượng 1 lần; nửa còn lại
+            # giữ SL cũ (không dời về Entry), chỉ trượt SL khi giá chạm mốc TP. Khối lượng ban đầu nhớ ở bản ghi _mm_managed_map
+            # ('v0', lưu file) -> khởi động lại app vẫn biết lệnh đã chốt nửa (khối lượng nhỏ hơn v0)
+            half_done, half_now, half_vol, half_hold = False, False, 0.0, False
+            if kind == "ss" and half_1r:
+                try:
+                    rec_h = mg.get(str(p.ticket))
+                    hv0 = st.setdefault("half_v0", {})
+                    for k_v in [k for k in hv0 if k not in open_t]:
+                        hv0.pop(k_v, None)
+                    v0 = float((rec_h or {}).get("v0", 0.0) or 0.0) or float(hv0.get(p.ticket, 0.0))
+                    if v0 <= 0 and vol > 0:
+                        v0 = hv0[p.ticket] = vol
+                        if rec_h is not None:
+                            rec_h["v0"] = vol
+                            self._mm_managed_save()
+                    half_done = bool((rec_h or {}).get("half")) or (v0 > 0 and vol < v0 - 1e-9)
+                    if half_done:
+                        mk_h = tp_mark_d
+                        if mk_h <= 0:
+                            tp_cur = float(getattr(p, "tp", 0.0) or 0.0)
+                            mk_h = abs(tp_cur - p.price_open) if tp_cur > 0 else 0.0
+                        half_hold = mk_h > 0 and move_now < mk_h - 1e-9
+                    else:
+                        r_eff = sl_dist if sl_dist > 0 else float(one_r or 0.0)
+                        if act and r_eff > 0 and move_now >= r_eff - 1e-9:
+                            v_step = float(getattr(sym_info, "volume_step", 0.01) or 0.01)
+                            v_min = float(getattr(sym_info, "volume_min", v_step) or v_step)
+                            half_vol = round(math.floor(vol / 2.0 / v_step + 1e-9) * v_step, 8)
+                            if half_vol >= v_min - 1e-9:
+                                half_now = True
+                            else:
+                                h_small = st.setdefault("half_small", set())
+                                h_small.intersection_update(open_t)
+                                if p.ticket not in h_small:
+                                    h_small.add(p.ticket)
+                                    self.log(f"[{_lbl} {symbol}] {side} #{p.ticket} lãi đủ 1R nhưng chỉ {vol:g} lot, không chia đôi "
+                                             f"được (tối thiểu {v_min:g} lot) -> không chốt 50%, quản lý như thường.")
+                except Exception as e_hf:
+                    self.log_error("SS_HALF_1R", e_hf, show_in_ui=False)
             if act and trail_price > 0 and not trail_tp and not (sl <= 0 and p.ticket in sl_done) and move_now > 0 \
-                    and (tp_mark_d <= 0 or move_now >= tp_mark_d - 1e-9):
+                    and (tp_mark_d <= 0 or move_now >= tp_mark_d - 1e-9) and not half_hold:
                 cand_p = round((px_now - trail_price) if is_buy else (px_now + trail_price), digits)
                 if sl <= 0 and sl_dist > 0:
                     init_p = round((p.price_open - sl_dist) if is_buy else (p.price_open + sl_dist), digits)
@@ -15822,7 +15915,7 @@ class KronosDesktopApp:
             # Vào lại gần Entry lệnh trước (17/12/2026, người dùng yêu cầu, ô ssb_near_be): lệnh 2 đầu đóng gần nhất cùng chiều có
             # Entry cách Entry lệnh này <= near_be_price -> vừa có lãi đủ (sàn cho đặt) là SL về Entry + BE+ ngay, không chờ mốc TP;
             # trượt SL thường vẫn được lấy khi tốt hơn
-            if act and kind == "ss" and near_be_price > 0 and move_now > 0 and slip_cut is None \
+            if act and kind == "ss" and near_be_price > 0 and move_now > 0 and slip_cut is None and not half_done \
                     and not (sl <= 0 and p.ticket in sl_done):
                 try:
                     if self._ss_near_prev_entry(st, p, symbol, near_be_price, open_t, is_buy, digits, side, _lbl):
@@ -15838,7 +15931,7 @@ class KronosDesktopApp:
             # Lệnh giữ quá N phút (17/12/2026, người dùng yêu cầu, ô ssb_hold_be_mins): giá đi tới đi lui chưa chạy -> ưu tiên an toàn:
             # SL về Entry + BE+ khi sàn cho đặt; chưa được (lệnh âm / lãi chưa đủ) thì TP về Entry + BE+ (giá hồi về đó là thoát)
             hold_be_tp = False
-            if act and kind == "ss" and hold_be_mins > 0 and slip_cut is None and ss_tick is not None \
+            if act and kind == "ss" and hold_be_mins > 0 and slip_cut is None and ss_tick is not None and not half_done \
                     and not (sl <= 0 and p.ticket in sl_done):
                 try:
                     t_now_srv = int(getattr(ss_tick, "time", 0) or 0)
@@ -15959,6 +16052,18 @@ class KronosDesktopApp:
                         ok, msg = self._close_single_pos(p, "SSL")
                         if ok:
                             self.log(f"{log_pre}{msg}")
+            elif half_now:
+                status = f"Lãi đủ 1R -> chốt 50% ({half_vol:g}/{vol:g} lot), nửa còn lại giữ SL cũ"
+                h_try = st.setdefault("half_try", {})
+                for k_t in [k for k in h_try if k not in open_t]:
+                    h_try.pop(k_t, None)
+                now_m = time.monotonic()
+                if now_m - h_try.get(p.ticket, -1e9) >= 3.0:  # đóng lỗi (sàn từ chối) thì 3 giây sau mới thử lại
+                    h_try[p.ticket] = now_m
+                    if is_ui_thread:
+                        self._dispatch_pos_action_async(("SS_HALF", p.ticket), self._ss_half_close, p, half_vol, symbol, digits, _lbl)
+                    else:
+                        self._ss_half_close(p, half_vol, symbol, digits, _lbl)
             elif scalp_tp_target is not None:
                 cand_t = scalp_tp_target
                 off_t = (cand_t - p.price_open) if is_buy else (p.price_open - cand_t)
@@ -16280,6 +16385,7 @@ class KronosDesktopApp:
             slip_price=float(c.get("slip_price", 0.0) or 0.0) if (is_scalp_ss and c.get("slip_guard")) else 0.0,
             near_be_price=float(c.get("near_be_price", 0.0) or 0.0) if (is_scalp_ss and c.get("near_be")) else 0.0,
             hold_be_mins=float(c.get("hold_be_mins", 0.0) or 0.0) if is_scalp_ss else 0.0,
+            half_1r=bool(c.get("half_1r")) and is_scalp_ss,
         )
 
     SS_SL_MIN_GAP = 0.3  # giây tối thiểu giữa 2 lần sửa SL bám giá của 1 lệnh Siêu Scalp (~3 lần/giây, người dùng duyệt 16/12/2026)
@@ -16289,6 +16395,7 @@ class KronosDesktopApp:
     # băng, 10004/10020/10021 giá đổi): gửi lại ngay theo giá mới, tối đa SS_QUICK_RETRY_MAX lần liền rồi mới nghỉ 0.5 giây
     SS_QUICK_RETRY_CODES = frozenset({10004, 10011, 10015, 10016, 10020, 10021, 10029})
     SS_QUICK_RETRY_MAX = 5
+    SS_NEAR_BE_WINDOW_SEC = 15 * 60  # 17/12/2026 (người dùng yêu cầu): ô Vào lại gần Entry lệnh trước chỉ xét lệnh trước đóng trong 15 phút
 
     def _ss_tick_sync(self):
         """_ss_tick(trail_sync=True) từ luồng nền (vòng AUTO hoặc luồng nhanh): chỉ 1 luồng chạy mỗi lúc, luồng kia bỏ nhịp."""
@@ -16467,6 +16574,10 @@ class KronosDesktopApp:
             scalp_frame2, "TP an toàn đặt sẵn, đảo chiều = SL (Giá, 0=Tắt):", "15.0", help_key="ssb_tp_price",
             pip_pk=_pk8, pip_label="TP an toàn đặt sẵn (pip, 0=Tắt):"
         )
+        # 17/12/2026 (người dùng duyệt, mặc định TẮT): lãi 1R thì chốt 50%, nửa còn lại giữ SL cũ tới mốc TP rồi mới trượt SL
+        self.ssb_half_1r_var = tk.BooleanVar(value=False)
+        self._add_checkbutton(scalp_frame2, "Chốt 50% tại 1R, nửa còn lại giữ SL cũ tới mốc TP", self.ssb_half_1r_var,
+                              help_key="ssb_half_1r")
         self.ssb_trail_price_var = self._add_labeled_entry(
             scalp_frame2, "Trượt SL bám giá liên tục (Giá, 0=Tắt):", "0.35", help_key="ssb_trail_price",
             pip_pk=_pk8, pip_label="Trượt SL bám giá liên tục (pip, 0=Tắt):"
@@ -16677,7 +16788,8 @@ class KronosDesktopApp:
                 "wait_bar": self._cfg_flag(cfg, "ssb_wait_bar"),
                 "slip_guard": self._cfg_flag(cfg, "ssb_slip_guard"), "slip_price": _f("ssb_slip_price"),
                 "near_be": self._cfg_flag(cfg, "ssb_near_be"), "near_be_price": _f("ssb_near_be_price"),
-                "sl_pause_mins": _f("ssb_sl_pause_mins"), "hold_be_mins": _f("ssb_hold_be_mins")}
+                "sl_pause_mins": _f("ssb_sl_pause_mins"), "hold_be_mins": _f("ssb_hold_be_mins"),
+                "half_1r": self._cfg_flag(cfg, "ssb_half_1r")}
 
     @staticmethod
     def _ss_tp_mark_on(cfg: dict) -> bool:
