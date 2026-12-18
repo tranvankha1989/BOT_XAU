@@ -1,6 +1,6 @@
 """
 trading_modules/param_rules.py
-Luật kiểm tra thông số người dùng nhập trên Menu (18/12/2026: bỏ bot tự động -> chỉ còn ô Mục 1 và Mục 5 Telegram).
+Luật kiểm tra thông số người dùng nhập trên Menu (18/12/2026: bỏ bot tự động -> chỉ còn ô Mục 1 và Mục 2 Telegram).
 CHỈ dùng cho giao diện (tô đỏ ô sai, tô cam ô cần lưu ý, chặn nút Lưu): KHÔNG đổi luật giao dịch.
 Hàm thuần, không Tk, không MT5.
 """
