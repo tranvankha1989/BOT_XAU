@@ -121,10 +121,6 @@ class TestTgResend(unittest.TestCase):
         app._telegram_send_ai_report(TOKEN, "1")
         return app._telegram_send_with_keyboard.call_count
 
-    def test_anh_tra_loi_cham_khong_gui_them_chu(self):
-        self.assertEqual(self._ai_report("sent_slow"), 0)
-        self.assertEqual(self._ai_report("not_sent"), 1)
-
 
 if __name__ == "__main__":
     unittest.main()

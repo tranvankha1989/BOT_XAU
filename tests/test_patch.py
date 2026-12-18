@@ -1,49 +1,9 @@
 import os
 import sys, threading, unittest
-from datetime import datetime, timezone, timedelta
 from types import SimpleNamespace
 from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import mt5_scalping_bot as b
-
-TZ = timezone(timedelta(hours=7))
-def blocked(ts, win):
-    return b.is_trading_window_blocked(datetime.strptime(ts, "%Y-%m-%d %H:%M").replace(tzinfo=TZ), {"blocked_trading_windows": win})[0]
-
-class TestWindow(unittest.TestCase):
-    # 2026-11-12 = Thursday, 2026-11-13 = Friday
-    def test_weekly_overnight(self):
-        w = "THU 22:00-02:00"
-        self.assertTrue(blocked("2026-11-12 22:00", w))
-        self.assertTrue(blocked("2026-11-12 23:59", w))
-        self.assertTrue(blocked("2026-11-13 00:00", w))
-        self.assertTrue(blocked("2026-11-13 02:00", w))
-        self.assertFalse(blocked("2026-11-13 02:01", w))
-        self.assertFalse(blocked("2026-11-12 21:59", w))
-        self.assertFalse(blocked("2026-11-12 01:00", w))  # sáng thứ Năm không chặn
-        self.assertFalse(blocked("2026-11-14 01:00", w))
-    def test_weekly_normal_and_minutes_not_string(self):
-        self.assertTrue(blocked("2026-11-12 9:30", "THU 9:00-10:00"))   # "H:MM" không đệm 0
-        self.assertFalse(blocked("2026-11-12 10:01", "THU 9:00-10:00"))
-        self.assertFalse(blocked("2026-11-13 09:30", "THU 9:00-10:00"))
-        self.assertTrue(blocked("2026-11-12 10:00", "T5 9:00-10:00"))
-    def test_fixed_date(self):
-        self.assertTrue(blocked("2026-11-12 19:30", "2026-11-12 19:25-20:00"))
-        self.assertFalse(blocked("2026-11-12 20:01", "2026-11-12 19:25-20:00"))
-        w = "2026-11-12 22:00-02:00"
-        self.assertTrue(blocked("2026-11-12 23:00", w))
-        self.assertTrue(blocked("2026-11-13 01:30", w))
-        self.assertFalse(blocked("2026-11-13 02:01", w))
-        self.assertFalse(blocked("2026-11-12 01:00", w))
-        self.assertFalse(blocked("2026-11-14 01:00", w))
-    def test_daily(self):
-        self.assertTrue(blocked("2026-11-12 5:00", "4:00-6:00"))
-        self.assertFalse(blocked("2026-11-12 6:01", "4:00-6:00"))
-        self.assertTrue(blocked("2026-11-12 23:00", "22:00-02:00"))
-        self.assertTrue(blocked("2026-11-13 01:00", "22:00-02:00"))
-        self.assertFalse(blocked("2026-11-13 12:00", "22:00-02:00"))
-    def test_multi(self):
-        self.assertTrue(blocked("2026-11-12 05:00", "THU 22:00-02:00; 04:00-06:00"))
 
 class TestModify(unittest.TestCase):
     def mk(self, ok):

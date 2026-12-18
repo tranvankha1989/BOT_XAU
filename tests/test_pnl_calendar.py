@@ -126,16 +126,16 @@ class TestHistoryBar(TkBase):
             root=self.root,
             hist_start_var=tk.StringVar(master=self.root), hist_end_var=tk.StringVar(master=self.root),
             hist_symbol_var=tk.StringVar(master=self.root, value=sym),
-            hist_include_manual_var=tk.BooleanVar(master=self.root, value=manual),
             hist_range_btn=tk.Button(self.root),
             _hist_quick_btns={k: tk.Button(self.root) for k in ("today", "yesterday", "7d", "30d", "month")},
         )
         return app
 
     def test_filter_args(self):
-        self.assertEqual(self.make_app()._hist_filter_args(), (None, None, "BOT_ALL"))
-        self.assertEqual(self.make_app("XAUUSD")._hist_filter_args(), ("XAUUSDm", "XAUUSD", "PROFILE"))
-        self.assertEqual(self.make_app("BTCUSD", True)._hist_filter_args(), ("BTCUSDm", None, "ALL"))
+        # 18/12/2026 (bỏ bot tự động): luôn mọi lệnh (tay + copy kèo), chỉ lọc theo mã
+        self.assertEqual(self.make_app()._hist_filter_args(), (None, None, "ALL"))
+        self.assertEqual(self.make_app("XAUUSD")._hist_filter_args(), ("XAUUSDm", None, "ALL"))
+        self.assertEqual(self.make_app("BTCUSD")._hist_filter_args(), ("BTCUSDm", None, "ALL"))
 
     def test_range_button_and_active_chip(self):
         app = self.make_app()
@@ -157,7 +157,7 @@ class TestHistoryBar(TkBase):
         d = app._hist_fetch_daily_pnl("2026-11-01", "2026-11-30")
         self.assertEqual(d["2026-11-13"]["pnl"], 50.0)
         kw = app._get_closed_deals_by_range.call_args.kwargs
-        self.assertEqual((kw["symbol"], kw["profile_key"], kw["magic_scope"]), ("XAUUSDm", "XAUUSD", "PROFILE"))
+        self.assertEqual((kw["symbol"], kw["profile_key"], kw["magic_scope"]), ("XAUUSDm", None, "ALL"))
         self.assertFalse(kw["store_cache"])  # không ghi bộ đệm dùng chung của luật SL nhanh/chuỗi thua
 
 

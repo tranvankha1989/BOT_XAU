@@ -12,7 +12,7 @@ import mt5_scalping_bot as b
 import gen_misc_golden as gg
 from misc_cases import tick_cases, tol_cases
 from trading_modules.symbol_profile import symbol_tolerances
-from trading_modules.tick_resample import resample_ticks_to_s1
+
 
 G = json.load(open(os.path.join(ROOT, "tests", "golden", "misc_golden.json"), encoding="utf-8"))
 
@@ -31,16 +31,6 @@ class TestMisc(unittest.TestCase):
         r2 = symbol_tolerances("XAUUSDm", 0.24, 0.3)
         self.assertFalse(r2["is_btc"])
         self.assertEqual(r2["min_stop_dist"], max(0.3 * 1.2, 0.24 * 1.2, 0.50))
-
-    def test_resample_giong_golden(self):
-        app = object.__new__(b.KronosDesktopApp)
-        cases = tick_cases()
-        self.assertEqual(len(cases), len(G["ticks"]))
-        for name, arr in cases:
-            exp = G["ticks"][name]
-            self.assertEqual([list(x) for x in resample_ticks_to_s1(arr)], exp, name)
-            self.assertEqual([list(x) for x in app._resample_ticks_to_s1(arr)], exp, name)
-        self.assertEqual(resample_ticks_to_s1(None), [])
 
 
 if __name__ == "__main__":

@@ -87,31 +87,5 @@ class TestModifySltp(unittest.TestCase):
         self.assertIsNone(self.sent())
 
 
-class TestFreshTick(unittest.TestCase):
-    def setUp(self):
-        self.m = types.SimpleNamespace(symbol_info_tick=mock.Mock())
-        p = mock.patch.object(b, "mt5", self.m)
-        p.start()
-        self.addCleanup(p.stop)
-        self.app = object.__new__(b.KronosDesktopApp)
-        self.app.__dict__.update(_mt5_lock=threading.RLock())
-
-    def tick(self, age, offset=3 * 3600):
-        return SimpleNamespace(time=int(time.time()) + offset - age, bid=2000.0, ask=2000.3)
-
-    def test_none(self):
-        self.m.symbol_info_tick.return_value = None
-        self.assertIsNone(self.app._get_fresh_tick(SYM))
-
-    def test_moi(self):
-        self.m.symbol_info_tick.return_value = self.tick(1)
-        self.assertIsNotNone(self.app._get_fresh_tick(SYM))
-
-    def test_cu(self):
-        for off in (3 * 3600, 0, -5 * 3600):
-            self.m.symbol_info_tick.return_value = self.tick(60, off)
-            self.assertIsNone(self.app._get_fresh_tick(SYM))
-
-
 if __name__ == "__main__":
     unittest.main()

@@ -25,7 +25,7 @@ import threading
 import calendar
 import urllib.request
 import urllib.error
-from typing import Optional, Dict, Any, Tuple
+from typing import Optional
 from datetime import datetime, timedelta, timezone, date
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
@@ -43,7 +43,7 @@ def _load_packed_trading_modules():
             return
         import marshal
         names = sorted((k for k in raw if k == "trading_modules" or k.startswith("trading_modules.")),
-                       key=lambda k: (k != "trading_modules", k != "trading_modules.indicators", k))
+                       key=lambda k: (k != "trading_modules", k))
         for k in names:
             m = sys.modules.get(k)
             if m is not None and not getattr(m, "_packed_loaded", False):
@@ -54,46 +54,6 @@ def _load_packed_trading_modules():
 
 
 _load_packed_trading_modules()
-from trading_modules.structure import analyze_structure_context, nearest_swing_dist, heikin_ashi_colors
-from trading_modules.price_action import evaluate_price_action
-from trading_modules.swing_structure import analyze_swing_structure
-import gc
-import torch
-import torch.nn.functional as F
-
-# Cấu hình giới hạn luồng PyTorch CPU: Giữ CPU hoạt động mát mẻ ở mức an toàn (tối đa 4 luồng hoặc 50% CPU),
-# chống sốc tải AVX-512/AVX2 gây sụt áp nguồn (Kernel-Power Event ID 41) hoặc quá nhiệt bo mạch chủ.
-try:
-    _cpu_cnt = os.cpu_count() or 4
-    _safe_threads = min(4, max(1, _cpu_cnt // 2))
-    torch.set_num_threads(_safe_threads)
-    if hasattr(torch, "set_num_interop_threads"):
-        try:
-            torch.set_num_interop_threads(min(2, max(1, _safe_threads // 2)))
-        except Exception:
-            pass
-except Exception:
-    pass
-
-AI_THREAD_CHOICES = ["Auto", "2", "4", "6", "8"]
-
-
-def resolve_ai_threads(value, cpu_count=None) -> tuple:
-    """Số luồng PyTorch cho phân tích AI theo ô 'Số luồng AI'. Không bao giờ vượt mức an toàn min(4, CPU logic // 2)
-    (chống Kernel-Power 41). Trả (số luồng, bị hạ về mức an toàn hay không). 'Auto'/rỗng/sai -> mức an toàn."""
-    cpu = cpu_count or os.cpu_count() or 4
-    cap = min(4, max(1, cpu // 2))
-    try:
-        n = int(str(value).strip())
-    except (ValueError, TypeError):
-        return cap, False
-    if n < 1:
-        return cap, False
-    if n > cap:
-        return cap, True
-    return n, False
-
-
 import matplotlib
 matplotlib.use("TkAgg")
 from matplotlib.figure import Figure
@@ -101,22 +61,12 @@ from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.patches import Rectangle
 from matplotlib.collections import LineCollection, PolyCollection
 
-from model import Kronos, KronosTokenizer, KronosPredictor
-from model.kronos import calc_time_stamps, sample_from_logits
-
 # Thử import MetaTrader5
 try:
     import MetaTrader5 as mt5
     MT5_AVAILABLE = True
 except ImportError:
     MT5_AVAILABLE = False
-
-# Thử import gradio_client
-try:
-    from gradio_client import Client
-    HF_CLIENT_AVAILABLE = True
-except ImportError:
-    HF_CLIENT_AVAILABLE = False
 
 # Múi giờ Việt Nam (UTC+7 / GMT+7) cố định để tính PnL và reset giới hạn ngày (không phụ thuộc giờ OS máy hay giờ Server MT5)
 VN_TZ = timezone(timedelta(hours=7))
@@ -137,35 +87,6 @@ try:
 except Exception:
     pass
 
-MODEL_CONFIGS = {
-    "AI-Gold-Exness (Chuyên sâu Exness)": {
-        "model": "Kronos-Gold-Exness",
-        "tokenizer": "Kronos-Tokenizer-Gold-Exness",
-        "fallback_model": "NeoQuasar/Kronos-base",
-        "fallback_tokenizer": "NeoQuasar/Kronos-Tokenizer-base",
-        "max_context": 512,
-        "is_custom": True,
-    },
-    "AI-base (102.3M - Mạnh nhất)": {
-        "model": "NeoQuasar/Kronos-base",
-        "tokenizer": "NeoQuasar/Kronos-Tokenizer-base",
-        "max_context": 512,
-        "is_custom": False,
-    },
-    "AI-small (24.7M - Nhanh)": {
-        "model": "NeoQuasar/Kronos-small",
-        "tokenizer": "NeoQuasar/Kronos-Tokenizer-base",
-        "max_context": 512,
-        "is_custom": False,
-    },
-    "AI-mini (4.1M - Siêu nhẹ)": {
-        "model": "NeoQuasar/Kronos-mini",
-        "tokenizer": "NeoQuasar/Kronos-Tokenizer-2k",
-        "max_context": 2048,
-        "is_custom": False,
-    }
-}
-
 BG_DARK = "#10141d"
 PANEL_BG = "#19202c"
 SECTION_HEADER_BG = "#232d3f"
@@ -183,337 +104,16 @@ CYAN_LIVE = "#00e5ff"
 PARAM_HELP_GUIDE = {
     # ─── MỤC 1: CÀI ĐẶT CƠ BẢN ───
     "symbol": {
-        "title": "Mã giao dịch MT5 (Symbol)",
-        "what_is_it": "Tên cặp tiền hoặc hàng hóa giao dịch được khai báo trên sàn MT5 (ví dụ: XAUUSD, XAUUSDm, BTCUSD, EURUSD, GBPUSD...). Ký tự đuôi như 'm', 'c', 'pro' phụ thuộc vào loại tài khoản và sàn môi giới (Exness, ICMarkets, XM...).",
-        "how_to_set": "- Kiểm tra chính xác tên mã hiển thị trong cửa sổ Market Watch trên MT5 của bạn.\n- Tài khoản Standard Exness: Nhập 'XAUUSDm'. Tài khoản Pro/Zero: Nhập 'XAUUSD'.\n- Khi đổi mã, bot sẽ tự động nhận diện giá Bid/Ask, cấu trúc Spread và nạp cấu hình riêng của mã đó."
-    },
-    "analysis_tf": {
-        "title": "Khung phân tích AI (Analysis Timeframe)",
-        "what_is_it": "Khung thời gian nến mà mô hình Deep Learning phân tích ngữ cảnh lớn để dự báo xu hướng đa kịch bản (Ensemble) trong các bước tiếp theo.",
-        "how_to_set": "- M15 (Khuyên dùng chuẩn): Cho góc nhìn đa chu kỳ 90 phút cực kỳ tin cậy, khử nhiễu tốt cho vàng XAUUSD.\n- H1: Dành cho giao dịch theo sóng lớn trong ngày (Day Trading).\n- M5: Dành cho thị trường biến động nhanh hoặc đánh siêu lướt sóng."
-    },
-    "tf": {
-        "title": "Khung vào lệnh Scalp (Scalp Timeframe)",
-        "what_is_it": "Khung thời gian nến thực thi giao dịch. Bot sẽ quét các điều kiện Entry, tính toán biên độ nến ATR, độ giãn Spread và kích hoạt lệnh tại khung này.",
-        "how_to_set": "- M5 (Khuyên dùng chuẩn): Điểm cân bằng hoàn hảo cho Scalping vàng, nến đủ ổn định và tỷ lệ tín hiệu giả thấp.\n- M1: Chỉ nên dùng khi tài khoản có Spread cực thấp (< 0.20$) và muốn nhịp lệnh nhanh.\n- Khung vào lệnh nên nhỏ hơn hoặc bằng Khung phân tích AI."
-    },
-    "lot": {
-        "title": "Khối lượng vào lệnh (Lot Size)",
-        "what_is_it": "Số lot giao dịch cố định được mở cho mỗi lệnh giao dịch mới (hoặc mỗi lệnh nhồi).",
-        "how_to_set": "- Vốn 200$ - 500$: Cài 0.01 lot.\n- Vốn 1,000$: Cài 0.02 - 0.03 lot.\n- Vốn 3,000$ - 5,000$: Cài 0.05 - 0.10 lot.\n- Nguyên tắc vàng: Giữ tổng rủi ro khi dính SL của tất cả các lệnh không vượt quá 1% - 2% vốn tài khoản."
-    },
-    "max_pos": {
-        "title": "Số lệnh chưa BE tối đa (Max At-Risk Positions)",
-        "what_is_it": "Giới hạn số lượng vị thế ĐANG CHỊU RỦI RO (chưa dời SL về hòa vốn BE) mở đồng thời tối đa của cặp tiền này.\n- QUY TẮC BẢO VỆ: Các lệnh ĐÃ DỜI BE (Risk-Free) sẽ tự động được LOẠI BỎ KHỎI BỘ ĐẾM, cho phép bot tiếp tục nhồi thêm lệnh pullback mới mà vẫn kiểm soát rủi ro tài khoản an toàn tuyệt đối!",
-        "how_to_set": "- Đánh an toàn: Đặt 1 đến 2 lệnh chưa BE.\n- Đánh nhồi sóng dài: Đặt 3 đến 4 lệnh (khi lệnh cũ dời BE, bot sẽ tự động giải phóng hạn mức để mở thêm lệnh mới theo sóng).\n- Cảnh báo: Không nên đặt quá nhiều lệnh chưa BE để tránh rủi ro ký quỹ khi thị trường biến động giật mạnh."
+        "title": "Mã trên MT5 của tab đang mở (Vàng / BTC)",
+        "what_is_it": "Mã dùng cho biểu đồ, lệnh tay và copy kèo của tab đang mở (nút Vàng / BTC trên thanh biểu đồ). Tên mã khai báo trên sàn MT5 (ví dụ: XAUUSD, XAUUSDm, BTCUSD, EURUSD, GBPUSD...). Ký tự đuôi như 'm', 'c', 'pro' phụ thuộc vào loại tài khoản và sàn môi giới (Exness, ICMarkets, XM...).",
+        "how_to_set": "- Kiểm tra chính xác tên mã hiển thị trong cửa sổ Market Watch trên MT5 của bạn.\n- Tài khoản Standard Exness: Nhập 'XAUUSDm'. Tài khoản Pro/Zero: Nhập 'XAUUSD'.\n- Mỗi tab Vàng / BTC nhớ mã riêng."
     },
     "mt5_path": {
         "title": "Đường dẫn MT5 (terminal64.exe)",
         "what_is_it": "Vị trí chương trình MetaTrader 5 mà bot sẽ mở và kết nối. Bot dùng tài khoản đang đăng nhập trên MT5 này (DEMO hay THẬT tùy bạn đăng nhập).",
         "how_to_set": "- Mặc định: C:\\Program Files\\MetaTrader 5\\terminal64.exe\n- Nếu cài MT5 ở thư mục khác (vd. bản MT5 riêng của Exness): bấm chuột phải biểu tượng MT5 > Open file location, rồi dán đường dẫn đầy đủ tới terminal64.exe vào đây và bấm Kết nối MT5.\n- Đường dẫn sai/không tồn tại: bot tự tìm MT5 đang chạy trên máy."
     },
-    "ai_threads": {
-        "title": "Số luồng AI (CPU)",
-        "what_is_it": "Số luồng CPU dùng để chạy phân tích AI. Chỉ ảnh hưởng TỐC ĐỘ, không làm AI chính xác hơn. Hai máy đặt CÙNG số luồng sẽ cho kết quả phân tích AI giống nhau (khác số luồng thì sai số làm tròn khác, đôi khi đổi kịch bản AI). Áp dụng chung cho cả XAUUSD và BTCUSD.",
-        "how_to_set": "- Auto (mặc định): bot tự chọn mức an toàn của máy (tối đa 4 luồng và không quá 1/2 số luồng CPU).\n- Muốn 2 máy ra cùng kết quả: đặt cùng một số trên cả 2 máy, chọn số mà máy YẾU hơn chạy được (vd. 2).\n- Chọn vượt mức an toàn của máy (vd. 6, 8 trên máy 4 luồng): bot tự hạ về mức an toàn và ghi log, để chống quá tải/sập nguồn."
-    },
-    "ssb_mode": {
-        "title": "Mục 8: Đặt lệnh chờ theo",
-        "what_is_it": "Chế độ đặt cặp BUY STOP + SELL STOP của bot 2 đầu:\n- Bám giá liên tục (Siêu Scalp): đặt BUY STOP = Ask + khoảng cách, SELL STOP = Bid - khoảng cách (SL = 0 khi đang chờ, có TP an toàn xa). Khi chưa khớp, bot tự kéo BUY STOP đi xuống khi giá giảm và kéo SELL STOP đi lên khi giá tăng (1 chiều). Một bên khớp -> hủy ngay bên kia, gắn SL sát và trượt SL bám giá liên tục ngay từ lúc vào lệnh. Lệnh đóng -> nghỉ vài giây rồi đặt cặp mới ngay (không chờ nến đóng).\n- Nến M1 / M5 / M15 / M30 / H1 / H4: BUY STOP ở ĐỈNH, SELL STOP ở ĐÁY cây nến VỪA ĐÓNG của khung đó (cộng ô Khoảng cách Entry). Khung này cũng là nhịp đặt lệnh (mỗi nến 1 lần).\n- Giá hiện tại: cách giá lúc nến đóng đúng ô Khoảng cách Entry; nhịp theo Khung vào lệnh ở Mục 1.",
-        "how_to_set": "- Mặc định: Bám giá liên tục (Siêu Scalp) — giống EA Siêu Scalp 2 đầu.\n- Muốn đánh theo đỉnh/đáy nến truyền thống: chọn Nến M5 hoặc Nến M1."
-    },
-    "ssb_dist": {
-        "title": "Mục 8: Khoảng cách Entry (pip)",
-        "what_is_it": "- Bám giá liên tục (Siêu Scalp) / Giá hiện tại: khoảng cách (số pip) từ Ask tới BUY STOP và từ Bid tới SELL STOP (bắt buộc > 0).\n- Đặt theo nến: số pip ĐỆM thêm trên đỉnh / dưới đáy nến (0 = đúng đỉnh/đáy).\nCỡ pip lấy ô '1 pip = ? giá' Mục 6 của mã tab đang mở.",
-        "how_to_set": "- Mặc định Siêu Scalp: Vàng 15 pip (= 1.5 giá), BTC 150 pip (= 150 giá).\n- Đặt theo nến: 0 hoặc đệm nhỏ 2 pip (= 0.2 giá vàng).\n- Bảng Thông số Backtest vẫn ghi theo GIÁ."
-    },
-    "ssb_pend_step": {
-        "title": "Mục 8: Bước kéo lệnh chờ bám giá (pip)",
-        "what_is_it": "Chỉ dùng cho chế độ 'Bám giá liên tục (Siêu Scalp)': khi cặp lệnh chờ chưa khớp, nếu giá giảm làm khoảng cách tới BUY STOP rộng hơn Khoảng cách Entry từ số pip này trở lên thì bot kéo BUY STOP thấp xuống bám theo giá (không bao giờ đẩy lên); ngược lại giá tăng thì bot kéo SELL STOP cao lên bám theo giá (không bao giờ hạ xuống). Khi tick 'Đánh đảo chiều': ngược lại, giá giảm kéo SELL LIMIT (phía trên) xuống, giá tăng kéo BUY LIMIT (phía dưới) lên, vẫn 1 chiều.",
-        "how_to_set": "- Mặc định: Vàng 2 pip (= 0.2 giá), BTC 20 pip (= 20 giá).\n- 0 = Tắt kéo lệnh chờ (giữ cố định mức giá lúc đặt)."
-    },
-    "ssb_lot": {
-        "title": "Mục 8: Lot mỗi lệnh",
-        "what_is_it": "Khối lượng mỗi lệnh chờ BUY STOP / SELL STOP của bot 2 đầu (ô Khối lượng ở Mục 1 không dùng cho kiểu này).",
-        "how_to_set": "- Mặc định 0.01."
-    },
-    "ssb_sl_price": {
-        "title": "Mục 8: SL ban đầu khi khớp (pip)",
-        "what_is_it": "Chỉ dùng cho chế độ 'Bám giá liên tục (Siêu Scalp)': ngay khi 1 đầu khớp lệnh, bot lập tức gắn SL sát cách giá khớp đúng số pip này (BUY ở dưới Entry, SELL ở trên Entry) để cắt lỗ siêu nhỏ nếu giá giật ngược giả (whipsaw). Khi lệnh còn đang chờ thì SL để trống (0) để tự do kéo lệnh chờ bám giá.",
-        "how_to_set": "- Mặc định: Vàng 5.5 pip (= 0.55 giá, tương đương ~0.55$ với 0.01 lot), BTC 55 pip (= 55 giá).\n- Đặt 0 nếu muốn tính SL theo ô SL (USD).\n- Khi tick 'Đánh đảo chiều': ô này thành TP của lệnh (cách giá vào số pip này), 0 = không đặt TP."
-    },
-    "ssb_trail_price": {
-        "title": "Mục 8: Trượt SL bám giá liên tục (pip)",
-        "what_is_it": "Chỉ dùng cho chế độ 'Bám giá liên tục (Siêu Scalp)': ngay từ khi giá bắt đầu đi đúng hướng vượt qua Entry (không cần chờ hòa vốn hay đủ bậc USD), bot kéo SL bám sát sau giá thị trường đúng khoảng cách pip này (BUY: Bid - khoảng trượt; SELL: Ask + khoảng trượt), chỉ tiến không lùi. Giúp thu hẹp lỗ ban đầu rồi khóa lãi từng nhịp sóng.",
-        "how_to_set": "- Mặc định: Vàng 3.5 pip (= 0.35 giá), BTC 35 pip (= 35 giá).\n- 0 = Tắt trượt SL bám giá liên tục.\n- Khi tick 'Đánh đảo chiều': ô này thành TRƯỢT TP KHI LỆNH ÂM (lệnh âm đủ số pip này thì TP bám giá cách số pip này để giá hồi là thoát, giảm lỗ; mức âm tính đã trừ spread nên spread giãn lúc khớp không tự kích hoạt); không trượt SL khi lệnh dương."
-    },
-    "ssb_tp_price": {
-        "title": "Mục 8: TP an toàn đặt sẵn (pip)",
-        "what_is_it": "Chỉ dùng cho chế độ 'Bám giá liên tục (Siêu Scalp)': mức Take Profit bảo hiểm đặt sẵn trên sàn từ lúc tạo lệnh chờ (cách giá khớp số pip này) để phòng trường hợp mất mạng/tắt máy khi giá phóng mạnh. Thực tế lệnh thường chốt sớm hơn nhờ Trượt SL bám giá liên tục.",
-        "how_to_set": "- Mặc định: Vàng 150 pip (= 15 giá), BTC 1500 pip (= 1500 giá).\n- 0 = Không đặt TP sẵn.\n- Khi tick 'Đánh đảo chiều': ô này thành SL của lệnh (cách giá vào số pip này), phải > 0 (= 0 thì bot tính SL theo ô SL (USD))."
-    },
-    "ssb_cooldown_sec": {
-        "title": "Mục 8: Nghỉ sau khi đóng lệnh (giây)",
-        "what_is_it": "Chỉ dùng cho chế độ 'Bám giá liên tục (Siêu Scalp)': sau khi lệnh đang mở đóng xong (chạm SL/Trailing/TP), bot nghỉ số giây này (đồng thời tránh giây chuyển giao đóng/mở nến M1 và kiểm tra Spread tối đa ở Mục 2) rồi tự đặt lại cặp lệnh chờ mới kẹp quanh giá.",
-        "how_to_set": "- Mặc định: 3 giây.\n- 0 = Đặt lại ngay không nghỉ."
-    },
-    "ssb_sl_usd": {
-        "title": "Mục 8: SL (USD)",
-        "what_is_it": "Mỗi lệnh chờ đặt sẵn SL sao cho chạm SL thì lỗ đúng số USD này theo lot (BUY dưới giá khớp, SELL trên giá khớp). Bắt buộc > 0, bằng 0 thì bot không đặt lệnh.",
-        "how_to_set": "- Mặc định 5.\n- Lot 0.01 vàng: 1 USD = 1 giá (5 USD = SL cách 5 giá)."
-    },
-    "ssb_tp_usd": {
-        "title": "Mục 8: Chốt lời (USD)",
-        "what_is_it": "Lệnh lãi từ số USD này trở lên thì bot đóng. Nếu ô Trượt SL > 0 thì chạm Chốt lời KHÔNG đóng mà để SL trượt tiếp (lãi Chốt lời + 1 bậc -> SL khóa Chốt lời...). Bot tự đóng nên app phải đang mở.",
-        "how_to_set": "- 0 = Tắt (Mặc định)."
-    },
-    "ssb_be_price": {
-        "title": "Mục 8: Dời BE khi lãi (pip)",
-        "what_is_it": "Lãi đạt số PIP này (tính từ giá khớp) thì SL dời về Entry + BE+, đúng 1 lần.",
-        "how_to_set": "- 0 = Tắt.\n- Vàng mặc định 30 pip (= 3 giá).\n- Bảng Thông số Backtest vẫn ghi theo GIÁ."
-    },
-    "ssb_be_plus": {
-        "title": "Mục 8: BE+ (pip)",
-        "what_is_it": "Khi dời BE, SL đặt ở Entry cộng thêm số pip này (BUY) / trừ đi (SELL) để có lãi nhỏ bù phí.",
-        "how_to_set": "- Vàng mặc định 2 pip (= 0.2 giá).\n- Bảng Thông số Backtest vẫn ghi theo GIÁ."
-    },
-    "ssb_trail_be_spread": {
-        "title": "Mục 8: Chỉ trượt SL khi khóa được Entry + spread",
-        "what_is_it": "Chỉ dùng cho chế độ 'Bám giá liên tục (Siêu Scalp)' khi ô Trượt SL bám giá > 0. BẬT: SL giữ nguyên ở mức SL ban đầu cho tới khi mức SL mới (giá - khoảng trượt) đã qua giá vào lệnh thêm đúng spread của tick hiện tại; từ đó mới bám giá. Chạm SL lúc đó không còn lỗ lặt vặt. TẮT: trượt SL ngay khi giá vừa vượt Entry (thu hẹp lỗ, có thể đóng lỗ nhẹ).",
-        "how_to_set": "- TẮT (Mặc định).\n- BẬT: ít lệnh lỗ nhẹ hơn nhưng lệnh quay đầu sớm sẽ lỗ nguyên SL ban đầu. Chạy thử trên 4 ngày tick (16/12/2026): tỉ lệ thắng tăng, lãi/lỗ trung bình mỗi lệnh gần như không đổi."
-    },
-    "ssb_trail_from_tp": {
-        "title": "Mục 8: Chỉ trượt SL sau khi giá chạm mốc TP",
-        "what_is_it": "Chỉ dùng cho chế độ 'Bám giá liên tục (Siêu Scalp)' cách thường (BUY STOP + SELL STOP, không đánh đảo chiều), khi ô Trượt SL bám giá > 0 và ô TP an toàn > 0. BẬT: lệnh chờ KHÔNG đặt TP lên sàn, ô TP an toàn thành MỐC TP bot tự nhớ. Lệnh lãi nhưng chưa tới mốc thì SL giữ nguyên SL ban đầu; giá chạm mốc TP thì lệnh KHÔNG đóng mà SL bắt đầu bám giá cách đúng khoảng trượt (lúc chạm mốc: SL = mốc TP - khoảng trượt với BUY, + khoảng trượt với SELL), chỉ tiến không lùi. TẮT: cách cũ, TP đặt sẵn trên sàn và SL trượt ngay khi giá vượt Entry.",
-        "how_to_set": "- TẮT (Mặc định).\n- Sàn không giữ TP: app phải đang mở. Mất kết nối đúng lúc giá chạm mốc thì chưa chốt được (SL vẫn nằm trên sàn nên không lỗ thêm).\n- Ô Gỡ vốn bật thì mốc là TP đã hạ.\n- Đổi ô thì bot hủy cặp chờ đang có và đặt lại sau vài giây."
-    },
-    "ssb_loss_tp_price": {
-        "title": "Mục 8: Dời TP khi lệnh âm (pip)",
-        "what_is_it": "Chỉ dùng cho chế độ 'Bám giá liên tục (Siêu Scalp)' cách thường (BUY STOP + SELL STOP). Lệnh khớp xong mà âm đủ số pip này (tính đã trừ spread: BUY theo giá Ask, SELL theo giá Bid) thì bot dời TP về cách giá đúng số pip đó (lúc bắt đầu TP nằm đúng Entry); giá đi ngược tiếp thì TP đi theo, không lùi ra xa. Giá hồi lại đủ số pip là thoát để giảm lỗ; giá đi 1 mạch thì còn SL chặn.",
-        "how_to_set": "- 0 = Tắt (Mặc định).\n- Ô nhỏ: lệnh âm thoát sớm, lỗ nhỏ, nhưng lệnh có thể quay lại lãi cũng bị đóng gần Entry.\n- Đánh đảo chiều không dùng ô này (đảo chiều dùng ô 'Trượt TP khi lệnh âm')."
-    },
-    "ssb_pend_candle": {
-        "title": "Mục 8: Kéo lệnh chờ theo màu nến M1",
-        "what_is_it": "Chỉ dùng cho chế độ 'Bám giá liên tục (Siêu Scalp)'. BẬT: lệnh chờ vẫn kéo liên tục theo giá nhưng chỉ 1 bên, theo màu nến M1 VỪA ĐÓNG: nến XANH -> chỉ kéo lệnh BUY (BUY STOP xuống sát giá; đánh đảo chiều: BUY LIMIT lên), lệnh SELL đứng yên; nến ĐỎ -> chỉ kéo lệnh SELL (SELL STOP lên sát giá; đánh đảo chiều: SELL LIMIT xuống), lệnh BUY đứng yên; nến không đổi giá -> cả 2 đứng yên. Vẫn chỉ kéo 1 chiều và theo Bước kéo lệnh chờ. TẮT: kéo cả 2 bên như cũ.",
-        "how_to_set": "- TẮT (Mặc định).\n- BẬT: ưu tiên vào lệnh theo hướng nến M1 vừa đóng (17/12/2026 đổi theo yêu cầu người dùng, chưa chạy thử)."
-    },
-    "ssb_recover": {
-        "title": "Mục 8: Gỡ vốn (còn lỗ trong ngày thì hạ TP)",
-        "what_is_it": "Chỉ dùng cho chế độ 'Bám giá liên tục (Siêu Scalp)'. BẬT: bot giữ 1 sổ lỗ trong ngày của lệnh bot 2 đầu: lệnh thua cộng tiền lỗ vào sổ, lệnh thắng trừ ra (sổ không xuống dưới 0). Sổ còn lỗ thì cặp lệnh chờ mới đặt TP bằng ô 'TP khi đang gỡ vốn' (% TP cài đặt); sổ về 0 thì TP trở lại như cài đặt. Sang ngày mới (giờ Việt Nam) sổ tự về 0. Đảo chiều: TP là ô 'TP khi khớp - đảo chiều'. TẮT: TP luôn như cài đặt.",
-        "how_to_set": "- TẮT (Mặc định).\n- TP nhỏ hơn thì lệnh dễ chạm TP hơn nhưng mỗi lệnh thắng ăn ít hơn, spread chiếm phần lớn hơn: tỉ lệ thắng tăng chưa chắc tiền về nhanh hơn. Nên thử bằng Lệnh ảo trước.\n- Chỉ đổi TP lúc đặt cặp lệnh chờ mới; lệnh đang chạy giữ TP đã đặt."
-    },
-    "ssb_recover_pct": {
-        "title": "Mục 8: TP khi đang gỡ vốn (% TP cài đặt)",
-        "what_is_it": "Khi ô Gỡ vốn bật và sổ lỗ trong ngày còn lỗ: TP của cặp lệnh chờ mới = TP cài đặt x số % này. Ví dụ TP 15 pip, ô 50 -> TP 7.5 pip cho tới khi gỡ xong.",
-        "how_to_set": "- Mặc định: 50 (= 1/2 TP).\n- Từ 1 tới 100; 100 = không đổi TP."
-    },
-    "ssb_wait_bar": {
-        "title": "Mục 8: Đóng lệnh xong chờ hết nến M1 mới đặt cặp mới",
-        "what_is_it": "Chỉ dùng cho chế độ 'Bám giá liên tục (Siêu Scalp)'. BẬT: lệnh 2 đầu vừa đóng (chạm SL, TP hay trượt SL) trong cây nến M1 nào thì bot CHƯA đặt cặp lệnh chờ mới, chờ cây nến M1 đó đóng (sang phút mới theo giờ máy chủ MT5) rồi mới đặt. TẮT: đóng lệnh xong đặt cặp mới ngay (sau số giây của ô Nghỉ sau khi đóng lệnh) như cũ.",
-        "how_to_set": "- TẮT (Mặc định).\n- BẬT: vào ít lệnh hơn, tránh vào lại ngay giữa lúc giá đang giật. Thời gian chờ từ 0 tới gần 60 giây tùy lúc đóng lệnh.\n- Ô Nghỉ sau khi đóng lệnh vẫn áp dụng cùng lúc."
-    },
-    "ssb_slip_guard": {
-        "title": "Mục 8: Lệnh khớp trượt giá: SL tính lại từ giá khớp",
-        "what_is_it": "Chỉ dùng cho chế độ 'Bám giá liên tục (Siêu Scalp)'. Giá chạy nhanh làm lệnh chờ khớp ở giá xấu hơn giá đặt (BUY khớp cao hơn, SELL khớp thấp hơn). SL gắn sẵn trên lệnh chờ tính từ giá đặt nên lệnh trượt sẽ lỗ nhiều hơn ô SL. BẬT: lệnh khớp trượt hơn số pip ở ô 'Trượt Entry tối đa' thì bot dời SL về cách GIÁ KHỚP đúng ô SL ban đầu (lỗ tối đa như lệnh không trượt); giá đã đi ngược quá mức đó thì cắt lệnh ngay. Lệnh này có lãi (giá đi thuận đủ xa để sàn cho đặt SL) thì bot dời SL về đúng giá khớp (chạm SL không lỗ); giá chạy tiếp thì trượt SL như bình thường. TẮT: giữ SL tính từ giá đặt (cách cũ).",
-        "how_to_set": "- TẮT (Mặc định).\n- Lệnh khớp trượt ít hơn ngưỡng hoặc khớp giá tốt hơn: không đổi gì.\n- Đánh đảo chiều (lệnh LIMIT) ít khi bị trượt xấu, ô vẫn áp dụng nếu có."
-    },
-    "ssb_slip_price": {
-        "title": "Mục 8: Trượt Entry tối đa (pip)",
-        "what_is_it": "Khi ô 'Lệnh khớp trượt giá' bật: lệnh khớp lệch về phía xấu hơn giá lệnh chờ quá số pip này mới được xử lý (SL tính lại từ giá khớp, có lãi thì dời SL về giá khớp).",
-        "how_to_set": "- Mặc định: 5 pip (Vàng = 0.5 giá).\n- Nhỏ: gần như lệnh trượt nào cũng xử lý. Lớn: chỉ lệnh trượt mạnh."
-    },
-    "ssb_near_be": {
-        "title": "Mục 8: Vào lại gần Entry lệnh trước: có lãi là SL về Entry",
-        "what_is_it": "Chỉ dùng cho chế độ 'Bám giá liên tục (Siêu Scalp)'. Lệnh mới khớp CÙNG CHIỀU với lệnh 2 đầu vừa đóng gần nhất (đóng trong vòng 15 phút trước lúc lệnh mới mở; lâu hơn thì không tính) và giá vào 2 lệnh cách nhau không quá ô 'Khoảng gần Entry lệnh trước' (vùng giá vừa bị quét) -> lệnh mới vừa có lãi đủ để sàn cho đặt SL là dời SL về Entry + BE+ ngay, không chờ mốc TP. Sau đó trượt SL như thường khi tốt hơn. Lệnh khác chiều hoặc vào xa Entry lệnh trước: quản lý như cũ.",
-        "how_to_set": "- TẮT (Mặc định).\n- BE+ lấy theo ô BE+ của Mục 8 (0 = đúng Entry).\n- Thêm 17/12/2026 theo yêu cầu người dùng, chưa chạy thử."
-    },
-    "ssb_near_be_price": {
-        "title": "Mục 8: Khoảng gần Entry lệnh trước (pip)",
-        "what_is_it": "Khi ô 'Vào lại gần Entry lệnh trước' bật: giá vào lệnh mới cách giá vào lệnh 2 đầu vừa đóng (cùng chiều) không quá số pip này thì lệnh mới có lãi là SL về Entry + BE+ ngay.",
-        "how_to_set": "- Mặc định: 15 pip (Vàng = 1.5 giá).\n- Lớn: nhiều lệnh được dời SL sớm hơn. Nhỏ: chỉ lệnh vào gần như đúng chỗ lệnh trước."
-    },
-    "ssb_half_be_r": {
-        "title": "Mục 8: Lãi đủ N R thì SL về Entry + BE+",
-        "what_is_it": "Khi ô 'Chốt 50% tại 1R' bật, hoặc với lệnh B của ô 'Tách 2 lệnh': lệnh 2 đầu đi thuận đủ số R này (1R = Entry tới SL ban đầu) thì bot kéo SL về Entry + BE+ (ô BE+ Mục 8, 0 = đúng Entry). Sau đó lệnh nằm chờ tới khi chạm TP hoặc chạm SL ở Entry, không trượt SL.",
-        "how_to_set": "- Mặc định: 2 (lãi 2R thì SL về Entry).\n- 0 = Tắt (giữ SL ban đầu tới khi chạm TP hoặc SL).\n- Thêm 17/12/2026 theo yêu cầu người dùng, chưa chạy thử."
-    },
-    "ssb_sl_pause_mins": {
-        "title": "Mục 8: Chạm hết SL thì nghỉ (phút)",
-        "what_is_it": "Chỉ dùng cho chế độ 'Bám giá liên tục (Siêu Scalp)'. Lệnh 2 đầu đóng lỗ gần hết SL ban đầu (lỗ từ 90% khoảng SL trở lên, kể cả bị cắt do khớp trượt giá) -> bot không đặt cặp lệnh chờ mới trong số phút này, tính từ lúc lệnh đóng (giờ máy chủ). Lệnh lỗ nhỏ (SL đã trượt, dời TP khi âm) không tính.",
-        "how_to_set": "- 0 = Tắt (Mặc định).\n- Ví dụ 15: chạm hết SL thì nghỉ 15 phút cho thị trường ổn định rồi mới vào lại.\n- Thêm 17/12/2026 theo yêu cầu người dùng, chưa chạy thử."
-    },
-    "ssb_hold_be_mins": {
-        "title": "Mục 8: Lệnh giữ quá N phút thì về Entry + BE+",
-        "what_is_it": "Chỉ dùng cho chế độ 'Bám giá liên tục (Siêu Scalp)'. Lệnh 2 đầu mở quá số phút này (giá đi tới đi lui chưa chạy) -> bot ưu tiên an toàn: lãi đủ để sàn cho đặt thì SL về Entry + BE+ ngay; lệnh đang âm hoặc lãi chưa đủ thì TP về Entry + BE+ (giá hồi về đó là thoát, không lỗ). Lệnh có SL khóa từ Entry trở lên vẫn trượt SL như thường. Khi bật: mọi lệnh 2 đầu đang mở đều đã có SL khóa từ Entry trở lên thì bot được đặt cặp lệnh chờ mới (không giới hạn số lệnh).",
-        "how_to_set": "- 0 = Tắt (Mặc định).\n- Ví dụ 5: lệnh quá 5 phút thì về hòa vốn + BE+.\n- BE+ lấy theo ô BE+ của Mục 8.\n- Thêm 17/12/2026 theo yêu cầu người dùng, chưa chạy thử."
-    },
-    "ssb_half_1r": {
-        "title": "Mục 8: Chốt 50% tại 1R (giữ SL ban đầu, không trượt SL)",
-        "what_is_it": "Chỉ dùng cho chế độ 'Bám giá liên tục (Siêu Scalp)'. 1R = khoảng từ Entry tới SL ban đầu. Từ lúc khớp lệnh bot GIỮ NGUYÊN SL ban đầu, KHÔNG trượt SL (ô 'Trượt SL bám giá' và 2 ô con bị làm mờ). Ô TP dùng để chốt cả lệnh (ví dụ 500 pip; 0 = không đặt TP); lệnh đang mở chưa có TP thì bot gắn TP. Lệnh 2 đầu lãi đủ 1R -> bot đóng một nửa khối lượng (cầm chắc nửa R). Nửa còn lại gồng theo sóng: lãi đủ số R ở ô 'Lãi đủ N R thì SL về Entry + BE+' (mặc định 2R) thì SL về Entry + BE+, rồi nằm chờ chạm TP hoặc SL. Giá quay về SL ban đầu trước đó thì nửa còn lại lỗ nửa R, cả lệnh hòa. Đã chốt nửa thì bot đặt cặp lệnh chờ mới luôn, không chờ nửa còn lại đóng (mọi lệnh đang mở đều đã chốt nửa mới vào tiếp). Chỉ dùng ở cách thường (đánh đảo chiều thì ô bị mờ). Ô 'Lệnh khớp trượt giá' vẫn tính lại SL từ giá khớp nhưng không dời SL về giá khớp khi có lãi. Khi ô này bật, 2 ô 'Vào lại gần Entry lệnh trước' và 'Lệnh giữ quá N phút' bị làm mờ và không dùng (cả trước lẫn sau khi chốt).",
-        "how_to_set": "- TẮT (Mặc định).\n- Lot ở Mục 8 phải từ 0.02 trở lên (0.01 không chia đôi được, bot bỏ qua và ghi nhật ký).\n- Mỗi lệnh chỉ chốt 50% một lần.\n- Thêm 17/12/2026 theo yêu cầu người dùng, chưa chạy thử."
-    },
-    "ssb_split2": {
-        "title": "Mục 8: Tách 2 lệnh (A trượt SL từ 1R, B giữ SL tới TP)",
-        "what_is_it": "Chỉ dùng cho chế độ 'Bám giá liên tục (Siêu Scalp)', cách thường. Mỗi bên đặt 2 lệnh chờ cùng giá, mỗi lệnh nửa lot (lot lẻ thì lệnh B nhiều hơn, ví dụ 0.05 = A 0.02 + B 0.03). Lệnh A: không đặt TP, giữ SL ban đầu tới khi lãi đủ 1R (1R = Entry tới SL ban đầu), từ đó trượt SL bám giá theo ô 'Trượt SL bám giá' -> giá đi xa thì lãi thêm, giá quay đầu thì thoát ở SL đã trượt. Lệnh B: không trượt SL, giữ SL ban đầu; lãi đủ số R ở ô 'Lãi đủ N R thì SL về Entry + BE+' (mặc định 2R) thì SL về Entry + BE+, rồi chờ chạm TP (ô TP Mục 8, 0 = không TP) hoặc SL. Giá quay về SL ban đầu trước 1R thì cả 2 lệnh cùng lỗ như 1 lệnh thường. Bên này khớp thì 2 lệnh chờ bên kia bị hủy. Lệnh A đã khóa SL từ Entry trở lên (hoặc đã đóng) thì bot đặt cặp mới, không chờ lệnh B đóng. Khi bật: ô 'Chốt 50% tại 1R', 'Chỉ trượt SL sau khi giá chạm mốc TP', 'Vào lại gần Entry lệnh trước', 'Lệnh giữ quá N phút' bị làm mờ và không dùng.",
-        "how_to_set": "- TẮT (Mặc định).\n- Lot ở Mục 8 phải từ 0.02 trở lên và ô 'Trượt SL bám giá' phải > 0, nếu không bot đặt 1 lệnh mỗi bên như thường và ghi nhật ký.\n- Mỗi cặp tốn 4 lệnh chờ (gấp đôi yêu cầu gửi sàn khi kéo lệnh chờ).\n- Lệnh đã mở trước khi bật ô được quản lý như cũ.\n- Thêm 17/12/2026 theo yêu cầu người dùng, chưa chạy thử, EA chưa có."
-    },
-    "ssb_bar_reset": {
-        "title": "Mục 8: Đặt lại cặp lệnh chờ mỗi nến M1",
-        "what_is_it": "Chỉ dùng cho chế độ 'Bám giá liên tục (Siêu Scalp)'. BẬT: mỗi khi 1 nến M1 đóng mà cặp lệnh chờ vẫn chưa khớp, bot hủy cả cặp rồi đặt cặp mới quanh giá hiện tại (theo Khoảng cách Entry và các ô SL/TP). Giữa 2 lần đóng nến, lệnh chờ vẫn được kéo như cũ. Đang có lệnh 2 đầu chạy thì không làm gì; đóng lệnh xong đặt cặp mới như thường. TẮT: cặp lệnh chờ đứng tới khi khớp (cách cũ).",
-        "how_to_set": "- TẮT (Mặc định).\n- BẬT: cặp chờ luôn được đặt lại sát giá mỗi phút. Mỗi lần đặt lại tốn 4 yêu cầu gửi sàn (hủy 2, đặt 2); cặp mới đặt sau giây giao nến (cùng chốt tránh giây giao nến của ô Nghỉ sau khi đóng lệnh)."
-    },
-    "ssb_reverse": {
-        "title": "Mục 8: Đánh đảo chiều (SELL LIMIT trên, BUY LIMIT dưới)",
-        "what_is_it": "Chỉ dùng cho chế độ 'Bám giá liên tục (Siêu Scalp)'. BẬT: thay BUY STOP trên + SELL STOP dưới bằng SELL LIMIT = Bid + Khoảng cách Entry (phía trên) và BUY LIMIT = Ask - Khoảng cách Entry (phía dưới): giá vọt lên chạm thì bán, giá rơi xuống chạm thì mua. Hai ô đổi vai: ô 'SL ban đầu khi khớp' thành TP, ô 'TP an toàn đặt sẵn' thành SL (nhãn trên menu đổi theo); SL và TP gắn sẵn trên lệnh chờ. Kéo lệnh chờ vẫn 1 chiều (lệnh trên chỉ kéo xuống, lệnh dưới chỉ kéo lên), 1 bên khớp hủy bên kia, trượt SL như cũ. TẮT: cách cũ.",
-        "how_to_set": "- TẮT (Mặc định) = cách cũ BUY STOP + SELL STOP.\n- Ô 'Trượt SL bám giá' thành TRƯỢT TP KHI LỆNH ÂM: không trượt SL khi lệnh dương (lệnh thắng ăn TP cố định); lệnh âm đủ số pip của ô (tính đã trừ spread: BUY theo giá Ask, SELL theo giá Bid) thì TP kéo về cách giá đúng số pip đó (lúc bắt đầu TP nằm ở Entry), giá đi tiếp thì TP đi theo, không lùi; giá hồi lại đủ số pip là thoát để giảm lỗ. Giá rơi 1 mạch thì còn SL chặn.\n- Đổi ô thì bot hủy cặp chờ đang có và đặt lại theo kiểu mới sau vài giây.\n- Đánh đảo chiều thua khi giá chạy mạnh 1 mạch (lệnh khớp rồi giá đi tiếp ngược chiều lệnh)."
-    },
-    "ssb_trail_usd": {
-        "title": "Mục 8: Trượt SL mỗi bậc lãi (USD)",
-        "what_is_it": "Như lệnh tay: mỗi bậc lãi bằng số USD này thì SL nhích lên 1 bậc (bậc 1 về Entry + BE+, bậc k khóa (k-1) x số này), không lùi. Có ô Chốt lời > 0 thì chỉ trượt sau mốc Chốt lời.",
-        "how_to_set": "- 0 = Tắt (Mặc định)."
-    },
-    "trade_method": {
-        "title": "Cách vào lệnh",
-        "what_is_it": "Cách bot tự vào lệnh khi bật AUTO:\n- Phân tích AI: như trước, AI Kronos phân tích rồi vào lệnh.\n- Buy Sell 2 đầu: KHÔNG chạy AI. Mỗi khi 1 cây nến đóng, bot đặt 1 lệnh BUY STOP và 1 lệnh SELL STOP theo các ô ở Mục 8 (hiện ra khi chọn kiểu này): đặt theo nến, khoảng cách Entry, lot, SL, chốt lời, dời BE, trượt SL. Một bên khớp thì hủy bên kia.\n- Nến mới đóng mà cặp cũ chưa khớp: hủy cặp cũ, đặt lại theo nến mới. Đang có lệnh 2 đầu chưa đóng: không đặt cặp mới. Tắt AUTO: hủy cặp chờ chưa khớp.\n- Bật ô Lệnh ẢO thì lệnh chờ và lệnh khớp đều chạy ảo.",
-        "how_to_set": "- Mặc định: Phân tích AI.\n- Chọn Buy Sell 2 đầu: cài ở Mục 8, bấm LƯU. Ô SL (USD) phải > 0. Ô Khối lượng / Số lệnh tối đa ở Mục 1 và Mục 2, 3 không dùng cho kiểu này.\n- Các giới hạn của bot AI (lỗ tối đa ngày, nghỉ sau chuỗi thua...) KHÔNG áp dụng cho kiểu này."
-    },
-    "paper_trade": {
-        "title": "Lệnh ẢO (không gửi lệnh lên MT5)",
-        "what_is_it": "Bật: bot AI vẫn phân tích và vào lệnh như thường nhưng lệnh KHÔNG gửi lên MT5. Lệnh chạy trong phần mềm theo giá thật: SL/TP khớp theo giá thật, dời BE/trailing vẫn chạy, lãi/lỗ và thống kê tính riêng (Magic ảo riêng, tab Lịch sử khi bật chỉ hiện lệnh ảo). Tin Telegram ghi [LỆNH ẢO]. Copy kèo và lệnh tay vẫn chạy THẬT. Không chép khi Xuất/Nhập cấu hình.",
-        "how_to_set": "- Tắt (Mặc định).\n- Bật để thử AI/cài đặt mới bằng giá thật mà không mất tiền. Lệnh ảo đang mở vẫn tự khớp SL/TP khi bạn tắt chế độ này (chỉ khi app đang mở)."
-    },
-    "magic_number": {
-        "title": "Mã định danh lệnh (Magic Number)",
-        "what_is_it": "Mã số định danh riêng biệt gắn vào mỗi lệnh của bot trên MT5, giúp bot nhận diện và chỉ quản lý đúng các lệnh của mình, hoàn toàn không can thiệp vào lệnh tay của bạn hoặc của bot khác.",
-        "how_to_set": "- Mỗi cặp tiền hoặc mỗi bot nên dùng 1 Magic Number khác nhau (VD: Tab XAUUSD dùng 20260501, Tab BTCUSD dùng 20260502).\n- Lưu ý: Không đổi Magic Number khi đang có lệnh mở, nếu đổi bot sẽ mất quyền quản lý lệnh cũ."
-    },
 
-    # ─── MỤC 2: BỘ LỌC ENTRY & NHỒI LỆNH ───
-    "scenarios": {
-        "title": "Số kịch bản AI (Ensemble Scenarios)",
-        "what_is_it": "Số lượng kịch bản đường đi giá ngẫu nhiên mà mô hình AI mô phỏng (Monte Carlo Ensemble) để tính toán xác suất tăng/giảm trong tương lai.",
-        "how_to_set": "- Khuyên dùng chuẩn: 16 đến 32 kịch bản (Cân bằng lý tưởng giữa tốc độ suy luận và độ chính xác).\n- Nếu máy có GPU mạnh (GTX/RTX) hoặc dùng Cloud: Có thể đặt 32 - 64 kịch bản để dự báo mượt và phân tán chuẩn xác hơn.\n- Lưu ý: Không nên đặt < 8 vì số kịch bản quá ít dễ gây sai lệch xác suất ngẫu nhiên."
-    },
-    "consensus": {
-        "title": "Độ đồng thuận tối thiểu (Consensus %)",
-        "what_is_it": "Tỷ lệ phần trăm tối thiểu các kịch bản AI phải cùng chỉ về một hướng (đồng thuận BUY hoặc đồng thuận SELL) thì mới thỏa điều kiện vào lệnh.",
-        "how_to_set": "- Chuẩn Scalping hiệu quả: 70% - 75% (Cho tỷ lệ vào lệnh hợp lý và Winrate cao).\n- Đánh chọn lọc / Rủi ro thấp: 80% - 85% (Ít lệnh hơn nhưng mỗi lệnh có độ tin cậy rất cao).\n- Tránh đặt < 65% vì tín hiệu bị nhiễu do hai phe Mua và Bán đang giằng co tương đương."
-    },
-    "max_dispersion": {
-        "title": "Độ phân tán tối đa (Max Dispersion x ATR)",
-        "what_is_it": "Đo lường độ lệch / bất đồng giữa các kịch bản dự báo của AI so với biên độ nến ATR. Nếu các đường dự báo tản ra quá xa nhau (thị trường đang biến động hỗn loạn hoặc sắp có tin mạnh), bot sẽ từ chối vào lệnh.",
-        "how_to_set": "- Khuyên dùng: 2.0 đến 2.5 (x ATR).\n- Nếu đặt 0: Tắt bộ lọc phân tán (chấp nhận vào lệnh kể cả khi AI phân vân).\n- Nên duy trì ở mức 2.5 để tự động né các pha quét râu 2 đầu lúc thị trường nhiễu loạn."
-    },
-    "min_move": {
-        "title": "Biên độ dự báo tối thiểu (Min Expected Move)",
-        "what_is_it": "Khoảng cách giá tối thiểu (USD) mà AI dự báo giá sẽ di chuyển tới đỉnh/đáy tiếp theo. Nếu AI dự báo giá chỉ nhích một đoạn quá ngắn, bot sẽ bỏ qua vì lợi nhuận không đủ bù phí giao dịch.",
-        "how_to_set": "- Vàng XAUUSD: Cài đặt từ 1.2$ đến 1.5$ (tương đương 12 - 15 pip).\n- Không nên để < 0.8$ vì biên độ quá hẹp dễ bị nuốt bởi Spread và trượt giá."
-    },
-    "expected_move_k": {
-        "title": "Hệ số k biên độ AI bù chi phí (k x (Spread + Slippage))",
-        "what_is_it": "Hệ số an toàn nhân với chi phí giao dịch ước lượng (Spread + Slippage). Bot yêu cầu biên độ dự báo của AI phải lớn hơn hoặc bằng max(min_move, k * (spread + slippage_est)) để đảm bảo lợi nhuận kỳ vọng luôn vượt trội chi phí sàn.",
-        "how_to_set": "- Mặc định: 3.0 (Biên độ kỳ vọng phải tối thiểu gấp 3 lần chi phí spread + trượt giá).\n- Đánh thận trọng / Giờ biến động: 3.5 - 4.0.\n- Đánh tài khoản siêu rẻ (Zero/Raw Spread): 2.0 - 2.5."
-    },
-    "max_spread": {
-        "title": "Spread tối đa cho phép (Max Spread)",
-        "what_is_it": "Mức chênh lệch tối đa giữa giá Mua (Ask) và giá Bán (Bid) tính bằng USD. Nếu Spread thực tế của sàn vượt quá giá trị này, bot sẽ chặn không cho mở lệnh.",
-        "how_to_set": "- Vàng tài khoản Pro/Zero: 0.25$ - 0.35$ (2.5 - 3.5 pip).\n- Vàng tài khoản Standard: 0.35$ - 0.45$.\n- Bảo vệ cực kỳ quan trọng: Giúp tránh vào lệnh lúc nửa đêm giao phiên (4h-6h sáng) hoặc lúc tin Non-Farm / CPI ra làm giãn Spread."
-    },
-    "sl_atr": {
-        "title": "Khoảng cách SL AI (x ATR14)",
-        "what_is_it": "Hệ số nhân với chỉ số ATR14 để tính điểm Cắt Lỗ (Stop Loss) tự động co giãn theo độ biến động thực tế của thị trường.",
-        "how_to_set": "- Chuẩn Scalping: 1.5 x ATR (Cho khoảng thở tự nhiên, chống bị quét râu nến ngẫu nhiên).\n- Đánh ngắn ép rủi ro: 1.0 - 1.2 x ATR.\n- Phiên Mỹ biến động mạnh: 1.8 - 2.0 x ATR."
-    },
-    "sl_buffer": {
-        "title": "Giá an toàn cộng thêm vào SL (+ Buffer)",
-        "what_is_it": "Khoảng giá cộng dồn thêm ra ngoài vùng cản/đáy dự báo của AI để làm lớp đệm an toàn chống các pha quét râu nến (Spike/Wick). Khoảng này KHÔNG nằm trong ô 'SL tối đa': SL thật xa nhất ≈ SL tối đa + Giá an toàn (ví dụ 3.0 + 2.5 = 5.5 giá).",
-        "how_to_set": "- Vàng XAUUSD: Khuyên dùng 0.3$ đến 0.5$ (3 - 5 pip).\n- Giúp lệnh không bị dính SL oan rồi giá mới quay đầu chạy đúng xu hướng."
-    },
-    "max_sl_price": {
-        "title": "SL tối đa cố định (Max SL Price)",
-        "what_is_it": "Khoảng giá tối đa từ giá vào lệnh tới điểm SL do AI chọn (đỉnh/đáy), CHƯA tính ô 'Giá an toàn cộng thêm vào SL'. Nếu giá hiện tại cách điểm SL của AI xa hơn mức này, bot KHÔNG ép SL lại mà canh giá hồi về gần điểm SL rồi mới vào lệnh. SL thật đặt trên MT5 = điểm SL của AI cộng thêm Giá an toàn, nên SL thật xa nhất ≈ SL tối đa + Giá an toàn (ví dụ 3.0 + 2.5 = 5.5 giá; lot 0.02 ≈ 11$ mỗi lệnh).",
-        "how_to_set": "- Tính mức lỗ chấp nhận được theo tổng: SL tối đa + Giá an toàn (ví dụ muốn SL thật không quá 4.0 giá: đặt 3.0 + 1.0 hoặc 2.0 + 2.0).\n- Đặt nhỏ: SL thật gần hơn nhưng bot phải chờ giá về sát điểm SL nên ít lệnh hơn.\n- Khi TP không đủ 2R, bot có thể tự giảm mức này còn một nửa cho lệnh đó.\n- Nếu nhập 0: Bot để SL tự do theo AI (không giới hạn)."
-    },
-    "rr": {
-        "title": "Tỷ lệ Lợi nhuận / Rủi ro (R:R Ratio)",
-        "what_is_it": "Tỷ lệ giữa khoảng cách Chốt Lời (TP) so với Cắt Lỗ (SL). Ví dụ R:R = 2.0 nghĩa là nếu SL cách 3$ thì TP sẽ tự động được đặt cách 6$.",
-        "how_to_set": "- Khuyên dùng: 1.5 đến 2.0 (Tỷ lệ vàng giúp tài khoản tăng trưởng bền vững kể cả khi Winrate chỉ cần 45%-55%).\n- Nếu nhập 0: Bot sẽ tự động lấy TP theo mục tiêu giá dự báo của mô hình AI."
-    },
-    "min_real_rr": {
-        "title": "RR thật tối thiểu (đã gồm Giá an toàn)",
-        "what_is_it": "Điều kiện THÊM ngay lúc vào lệnh: RR thật = (khoảng cách từ giá hiện tại tới TP) ÷ (khoảng cách từ giá hiện tại tới SL THẬT đặt trên MT5, tức SL AI + Giá an toàn). RR thật nhỏ hơn số này thì bot KHÔNG vào, tiếp tục canh vùng chờ giá hồi về gần SL hơn. Các điều kiện cũ (RR >= 2R đo theo SL AI, chia đôi SL tối đa) vẫn giữ nguyên.",
-        "how_to_set": "- 0 = Tắt: bot chạy như cũ (mặc định).\n- Nên bật khi TP theo AI (R:R = 0) và Giá an toàn lớn: khi đó TP AI có thể gần hơn SL thật (ví dụ BTC Giá an toàn 150: SL thật 260 giá, TP 203 giá).\n- Gợi ý 1.5: chặn lệnh thua nhiều hơn thắng. 2.0: chặt nhất, ít lệnh nhất.\n- Giá khớp thật có thể trượt vài giá nên RR thật của lệnh có thể thấp hơn số này một chút."
-    },
-    "entry_mode": {
-        "title": "Chế độ nhồi lệnh (Entry Mode)",
-        "what_is_it": "Quy tắc chiến thuật khi mở thêm lệnh thứ 2, thứ 3:\n- 'Chỉ nhồi khi đã khóa lãi lệnh trước (Risk-Free)': Chỉ mở lệnh mới khi các lệnh cũ đã được dời SL về hòa vốn hoặc có lãi.\n- 'Nhồi giá tốt hơn (DCA)': Mở thêm lệnh khi giá đi ngược nhưng có giá tốt hơn để hạ giá vốn bình quân. Chỉ so với lệnh cùng chiều CHƯA dời BE (lệnh đã BE không chặn lệnh mới).\n- 'Tự do theo AI': Mở thêm bất cứ khi nào AI báo tín hiệu mới và thỏa khoảng cách tối thiểu.",
-        "how_to_set": "- An toàn nhất: Chọn 'Risk-Free' (Không bao giờ gia tăng rủi ro khi lệnh cũ chưa an toàn).\n- Tận dụng sóng: Chọn 'Nhồi giá tốt hơn (DCA)' kết hợp giới hạn Số lệnh tối đa = 2 hoặc 3."
-    },
-    "allow_opposite_entry": {
-        "title": "Vào lệnh ngược chiều khi lệnh cũ đang âm",
-        "what_is_it": "Khi TẮT (như cũ): đang có lệnh BUY âm (hoặc đang chờ hồi về Entry) thì bot không mở lệnh SELL mới dù AI báo SELL đủ điều kiện (và ngược lại). Khi BẬT: AI báo chiều mới đủ điều kiện thì vẫn vào, lệnh cũ vẫn được quản lý riêng (chờ về Entry / SL / hết giờ).",
-        "how_to_set": "- TẮT (Mặc định): giữ luật cũ.\n- BẬT: không bỏ lỡ tín hiệu đảo chiều; đổi lại có lúc giữ cả BUY và SELL cùng lúc (vẫn tính trong Số lệnh tối đa). Tài khoản phải cho phép lệnh 2 chiều (Hedging)."
-    },
-    "min_entry_spacing": {
-        "title": "Khoảng cách nhồi tối thiểu (Min Spacing)",
-        "what_is_it": "Khoảng cách giá tối thiểu giữa lệnh mới và lệnh đã có gần nhất, chống việc bot vào nhiều lệnh liên tiếp sát sàn sạt nhau tại cùng một mức giá.",
-        "how_to_set": "- Vàng XAUUSD: Đặt 1.0$ đến 1.5$ (10 - 15 pip).\n- Giúp các vị thế được rải đều qua các vùng cản kháng cự/hỗ trợ khác nhau."
-    },
-    "halve_spacing_with_sl": {
-        "title": "Chia đôi khoảng cách nhồi khi siết SL",
-        "what_is_it": "Khi lãi kỳ vọng của AI chưa gấp đôi rủi ro, bot tự siết SL tối đa còn một nửa cho lần phân tích đó. Bật ô này thì lần đó khoảng cách nhồi tối thiểu cũng còn một nửa (ví dụ Vàng 1.0 thành 0.5, BTC 50 thành 25). Các lần phân tích không bị siết SL thì khoảng cách nhồi giữ nguyên.",
-        "how_to_set": "- BẬT (Mặc định, người dùng chọn 20/11/2026).\n- TẮT: khoảng cách nhồi luôn giữ nguyên.\n- Lưu ý: lệnh nhồi nằm gần nhau hơn; giá quay đầu thì nhiều lệnh dễ dính SL cùng lúc. Chỉ có tác dụng khi Khoảng cách nhồi tối thiểu > 0. Chưa kiểm chứng bằng phát lại nhiều ngày."
-    },
-    "one_order_per_candle": {
-        "title": "Chỉ mở tối đa 1 lệnh mỗi cây nến",
-        "what_is_it": "Chặn không cho bot mở quá 1 lệnh trong cùng một cây nến giao dịch (ví dụ nến M5). Ngăn ngừa việc thị trường giật nảy giá làm kích hoạt nhiều lệnh liên tục.",
-        "how_to_set": "- LUÔN TÍCH CHỌN (BẬT). Đây là cơ chế bảo vệ cốt lõi chống spam lệnh khi nến biến động mạnh."
-    },
-    "trend_filter": {
-        "title": "Lọc Cấu Trúc Thị Trường BOS/CHoCH (xác nhận 2 nến)",
-        "what_is_it": "Loại bỏ hoàn toàn các đường MA trễ nải (như EMA34/89). Thay vào đó, bot phân tích trực tiếp Cấu Trúc Đỉnh/Đáy thực tế (Market Structure - Swing Highs/Lows), Phá vỡ cấu trúc (BOS) và Đảo chiều cấu trúc (CHoCH) theo chuẩn Price Action/SMC trên M15 và M5/M1. Khi thị trường đang phá đáy rơi tự do (Bearish BOS), bot sẽ CHẶN 100% tín hiệu BUY cản tàu. Ngược lại khi thị trường đang phá đỉnh tăng mạnh (Bullish BOS), bot sẽ CHẶN 100% tín hiệu SELL cản tàu. Khi có CHoCH đảo chiều hoặc thị trường tích lũy, bot lập tức unblock để vào lệnh không trễ 1 nhịp nến nào. Khi đang canh vùng, bot xét LẠI cấu trúc ngay trước khi khớp lệnh: nếu cấu trúc đã quay ngược chiều thì chưa vào lệnh (vẫn giữ canh vùng).",
-        "how_to_set": "- LUÔN BẬT (Khuyên dùng chuẩn): Phản ứng tức thì theo giá thực (Zero Indicator Lag, không bị trễ nến như MA), bảo vệ tài khoản tối đa."
-    },
-    "confirm_entry_pa": {
-        "title": "Xác nhận lực nến Price Action (Chống bắt dao rơi)",
-        "what_is_it": "Khi giá chạm vào Vùng Canh Giá của AI, bot không khớp lệnh ngay mù quáng mà sẽ quan sát nến Scalping (M1/M5). Nếu nến đang cắm đầu rơi tự do (thân nến đỏ đặc Marubozu), bot sẽ CHỜ và CHỈ khớp lệnh khi xuất hiện tín hiệu lực cầu đỡ giá (rút râu dưới, nến xanh đảo chiều, hoặc bật nảy từ đáy).",
-        "how_to_set": "- LUÔN BẬT (Mặc định): Loại bỏ hoàn toàn tình trạng 'bắt dao rơi' ngay giữa cây nến đang giảm dốc."
-    },
-    "pa_fail_open": {
-        "title": "PA Fail-Open (Chấp nhận vào lệnh khi thiếu dữ liệu/lỗi)",
-        "what_is_it": "Chính sách an toàn khi kiểm tra Price Action. Khi tắt (False - Mặc định), nếu thiếu nến, không lấy được tick hoặc có lỗi ngoại lệ, bot sẽ từ chối vào lệnh để phòng ngừa rủi ro. Khi bật (True), bot sẽ bỏ qua lỗi và cho phép vào lệnh.",
-        "how_to_set": "- TẮT (False - Khuyên dùng): Chế độ an toàn Fail-Safe, bảo vệ tài khoản khi đường truyền mạng hoặc MT5 không ổn định.\n- BẬT (True): Chỉ dùng khi mạng gián đoạn nhưng vẫn muốn bot tận dụng tối đa tín hiệu."
-    },
-    "pa_min_confirmations": {
-        "title": "Số điều kiện Price Action tối thiểu (1-3)",
-        "what_is_it": "Số lượng điều kiện nến PA cần thỏa mãn đồng thời trong 3 tín hiệu:\n1) Rút râu nến (Wick rejection).\n2) Nến đảo chiều (Bullish/Bearish turnaround candle).\n3) Giá bật nảy từ đỉnh/đáy (Tick bounce).\n- Đặt 1: Chỉ cần 1 trong 3 điều kiện (logic OR cũ).\n- Đặt 2: Cần ít nhất 2 điều kiện kết hợp (chắc chắn hơn).\n- Đặt 3: Cần cả 3 điều kiện đồng thời (siêu chọn lọc).",
-        "how_to_set": "- 1 (Mặc định): Giữ nguyên độ nhạy cao của bản chuẩn.\n- 2: Khuyên dùng cho giao dịch đảo chiều để lọc nhiễu tốt hơn.\n- 3: Rất ít lệnh, chỉ vào khi nến có phản ứng cực kỳ mạnh."
-    },
-    "structure_conflict_mode": {
-        "title": "Xử lý xung đột Cấu Trúc Đa Khung (M5 vs M15)",
-        "what_is_it": "Khi khung Scalping (M5) và Khung Phân Tích (M15) cho cấu trúc đối lập nhau (1 khung Tăng, 1 khung Giảm).",
-        "how_to_set": "- Trung lập (không chặn) (Mặc định): Trả về Trung Lập. LƯU Ý: khi 2 khung ngược chiều, bộ lọc cấu trúc KHÔNG chặn cả BUY lẫn SELL (lệnh vẫn được vào).\n- Theo khung vào lệnh: Ưu tiên khung M5 (chặn theo cấu trúc M5).\n- Theo khung AI: Ưu tiên khung M15 (chặn theo cấu trúc M15). Chặt hơn Trung lập khi thị trường lệch pha giữa 2 khung."
-    },
-    "debug_trace": {
-        "title": "Ghi nhật ký debug theo nến (Debug Trace)",
-        "what_is_it": "Khi bật, bot ghi thêm file logs/trace/trace_YYYY-MM-DD.jsonl: số liệu AI và quyết định của từng nến phân tích, lý do từng cổng canh vùng chặn lệnh, và trạng thái lệnh đang mở. Dùng để tra lại vì sao bot vào/không vào/đóng lệnh. KHÔNG đổi luật giao dịch.",
-        "how_to_set": "- TẮT (Mặc định): chạy bình thường.\n- BẬT: khi cần chẩn đoán một ngày giao dịch. Tốn khoảng 1 MB mỗi ngày."
-    },
-    "recovery_close": {
-        "title": "Gỡ vốn (Recovery Close)",
-        "what_is_it": "Khi tổng lãi/lỗ ĐÃ CHỐT trong ngày đang âm, bot dùng 1 lệnh đang lãi (chưa dời BE) có lãi >= phần lỗ cần gỡ để gỡ vốn trước khi giá quay lại hòa vốn. Cách gỡ chọn ở ô 'Cách gỡ vốn' bên dưới. Mỗi lần xử lý cách nhau tối thiểu 20 giây.",
-        "how_to_set": "- TẮT (Mặc định).\n- BẬT: ưu tiên gỡ vốn trong ngày. Mới kiểm thử phát lại 2 ngày, chưa đủ bằng chứng."
-    },
-    "recovery_mode": {
-        "title": "Cách gỡ vốn",
-        "what_is_it": "- 'Dời SL khóa lãi rồi gồng tiếp' (Mặc định): khi lệnh lãi đủ, bot dời SL lên mức khóa đúng phần lỗ cần gỡ + đệm nhỏ (= 'Giá lãi nhỏ cộng vào Entry khi BE+') để bù trượt giá. Giá quay đầu thì chạm SL vẫn gỡ đủ; giá đi tiếp thì lệnh chạy tới TP. Lệnh đã khóa được tính như lệnh đã BE (không còn rủi ro): không bị luật giữ lệnh tối đa xử lý, Trailing vẫn kéo SL lên tiếp.\n- 'Đóng lệnh ngay': đóng lệnh ngay khi lãi vừa đủ gỡ (cách cũ; lúc khớp có thể trượt giá nên tổng ngày còn âm nhẹ).",
-        "how_to_set": "- Bot chỉ dời SL khi lãi đã dư thêm 1 khoảng (đệm BE+ và khoảng cách dừng tối thiểu so với giá), nên phải chờ lãi cao hơn mức cần gỡ một chút.\n- Giá giật mạnh thì SL vẫn có thể trượt quá phần đệm."
-    },
-    "stack_half_be": {
-        "title": "Nhồi lệnh: thoát nửa số lệnh giá xấu ở BE+",
-        "what_is_it": "Khi số lệnh CÙNG CHIỀU chưa dời BE tăng lên n >= 2, bot chọn n/2 lệnh (làm tròn xuống) có giá vào XẤU NHẤT (BUY: giá cao nhất, SELL: giá thấp nhất) và cho các lệnh đó thoát ở hòa vốn: dời TP về Entry + 'Giá BE+', giá hồi về là đóng. Các lệnh giá đẹp giữ nguyên SL/TP để chạy tiếp.\n- 2 lệnh: thoát 1 lệnh xấu, giữ 1.\n- 3 lệnh: thoát lệnh xấu nhất, giữ 2.\n- 4 lệnh: thoát 2, giữ 2 (6 lệnh: thoát 3, giữ 3).\nChỉ chọn lại khi số lệnh TĂNG; lệnh xấu đóng xong không kéo theo lệnh khác.",
-        "how_to_set": "- TẮT (Mặc định).\n- BẬT: khi dùng nhồi lệnh (Số lệnh tối đa >= 2), nhất là chế độ 'Nhồi giá tốt hơn (DCA)'. Đổi lại: khi giá chạy thẳng tới TP, các lệnh bị chọn chỉ lãi khoảng BE+ thay vì đủ TP. Chưa kiểm chứng bằng phát lại nhiều ngày."
-    },
     "manual_be": {
         "title": "Quản lý lệnh vào tay: tự dời SL về BE+",
         "what_is_it": "Bật/tắt RIÊNG từng mã (Vàng, BTC, Dầu), không phụ thuộc bot đang chạy hay dừng (chỉ cần app mở và kết nối MT5). Bot theo dõi lệnh bạn tự vào bằng tay trên MT5 (máy tính hoặc điện thoại, Magic = 0) của mã đặt ở tab XAUUSD (Vàng), tab BTCUSD (BTC) và ô 'Mã trên MT5' của Dầu. Khi lệnh tay đã lãi đạt 'Mức kích hoạt' (mặc định 1R), bot dời SL về Entry + 'Giá BE+'.\n- 1R = khoảng cách từ giá vào tới SL đầu tiên bot thấy trên lệnh (SL còn ở vùng lỗ).\n- Lệnh tay KHÔNG đặt SL: ô 'SL tự đặt' > 0 thì bot đặt SL sao cho chạm SL lỗ đúng số USD đó theo lot của lệnh; = 0 thì bot bỏ qua lệnh.\n- Ô 'Chốt lời' > 0: lệnh nào lãi từ số USD đó trở lên thì bot đóng lệnh đó.\n- Mỗi lệnh bot chỉ dời SL 1 lần; sau đó bạn tự sửa SL thế nào bot cũng không đụng lại.\n- Ngoài 'Chốt lời', bot không đóng lệnh tay; không sửa TP, không nới SL ra xa. Lệnh của bot và lệnh của EA khác (Magic khác 0) không bị ảnh hưởng.",
@@ -533,21 +133,6 @@ PARAM_HELP_GUIDE = {
         "title": "Trượt SL lệnh tay theo lãi (USD)",
         "what_is_it": "Bảo vệ phần lãi của lệnh tay theo bậc USD. VD đặt 2: lãi 2 USD -> SL về Entry + BE+; lãi 4 USD -> SL khóa 2 USD; lãi 6 USD -> khóa 4 USD... SL luôn đi sau phần lãi khoảng 1 bậc, chỉ nhích theo chiều có lãi, không lùi.\n- Nếu ô Chốt lời (USD) > 0: chạm Chốt lời KHÔNG đóng lệnh, trượt chỉ bắt đầu SAU mốc đó. VD Chốt lời 50, bậc 10: lãi dưới 60 chỉ có dời BE; lãi 60 -> SL khóa 50 USD; lãi 70 -> khóa 60 USD... Ô này = 0 thì chạm Chốt lời đóng ngay như cũ.\n- Bot tự đổi USD ra khoảng giá theo lot từng lệnh (tính theo giá, không tính phí/swap). Bạn tự kéo SL cao hơn thì bot không kéo xuống. Lệnh GIỮ (/giu) và lệnh bạn đã bỏ SL bot đặt thì bot không đụng.",
         "how_to_set": "- 0 = TẮT (Mặc định).\n- Nên đặt khoảng nửa số USD của ô Chốt lời; bậc quá nhỏ so với dao động của mã thì dễ bị quét sớm.\n- Telegram: 'set tr2' (Vàng), 'set btc tr2', 'set dau tr2'; 'tr0' = tắt."
-    },
-    "manual_ss_dist": {
-        "title": "Lệnh chờ 2 đầu: khoảng cách",
-        "what_is_it": "Bấm nút 'Đặt BUY STOP + SELL STOP' (hoặc gõ Telegram 'ss'; 'ss btc', 'ss dau' cho mã khác) thì bot đặt cùng lúc 1 lệnh BUY STOP trên giá và 1 lệnh SELL STOP dưới giá, cách giá hiện tại đúng số GIÁ này. Giá phá lên thì khớp BUY, phá xuống thì khớp SELL; một bên khớp thì bot hủy ngay bên còn lại. Lệnh chờ không tự hết hạn; muốn bỏ thì bấm 'Hủy cặp chờ' hoặc gõ 'ss huy'.\n- Lệnh chờ đặt sẵn SL theo ô 'SL tự đặt (USD)', không có TP. Khớp xong bot quản lý như lệnh tay: dời BE, trượt SL, chốt lời theo các ô của mã này.\n- Cần BẬT quản lý lệnh tay của mã và ô 'SL tự đặt' > 0 thì mới đặt được.\n- Không dùng AI.",
-        "how_to_set": "- Ô 'Đặt theo' = Giá hiện tại: số giá tính từ giá lúc bấm (Vàng mặc định 1).\n- Ô 'Đặt theo' = Nến M1/M5/...: số giá ĐỆM thêm trên đỉnh / dưới đáy nến trước; 0 = đặt đúng đỉnh/đáy.\n- Quá sát (vd dưới 1 giá với vàng) thì giá giật nhẹ cũng khớp rồi chạm SL."
-    },
-    "manual_ss_mode": {
-        "title": "Lệnh chờ 2 đầu: đặt theo",
-        "what_is_it": "Chọn cách tính chỗ đặt 2 lệnh chờ:\n- Giá hiện tại: BUY STOP = giá lúc bấm + Khoảng cách, SELL STOP = giá lúc bấm - Khoảng cách.\n- Nến M1 / M5 / M15 / M30 / H1 / H4: BUY STOP ở ĐỈNH, SELL STOP ở ĐÁY của cây nến VỪA ĐÓNG của khung đó (cộng thêm ô Khoảng cách làm đệm). Giá phá khỏi cây nến trước thì khớp.\n- Nếu lúc bấm giá đã vượt đỉnh hoặc đáy nến trước thì bot không đặt, báo chờ nến sau.",
-        "how_to_set": "- Mặc định: Giá hiện tại.\n- Đánh nhanh thường dùng Nến M1 hoặc M5."
-    },
-    "manual_ss_lot": {
-        "title": "Lệnh chờ 2 đầu: lot",
-        "what_is_it": "Khối lượng mỗi lệnh chờ BUY STOP / SELL STOP khi bấm 'Đặt BUY STOP + SELL STOP' hoặc gõ Telegram 'ss'.",
-        "how_to_set": "- Mặc định 0.01.\n- Lot lớn thì số giá tới SL nhỏ lại (SL tính theo USD của ô 'SL tự đặt')."
     },
     "manual_notify": {
         "title": "Báo Telegram lệnh tay",
@@ -586,7 +171,7 @@ PARAM_HELP_GUIDE = {
     },
     "manual_symbol": {
         "title": "Mã dầu trên MT5",
-        "what_is_it": "Tên mã dầu đúng như trong Market Watch của MT5 (Exness: USOILm). Dầu chỉ có quản lý lệnh tay, không có bot AI. Bot chỉ xét lệnh bạn tự vào (Magic = 0) của đúng mã này; lệnh dầu tay cũng hiện ở tab LỆNH TAY, Báo cáo Telegram và tab Lịch sử (chọn Mã USOIL).",
+        "what_is_it": "Tên mã dầu đúng như trong Market Watch của MT5 (Exness: USOILm). Dầu chỉ có quản lý lệnh tay. Bot chỉ xét lệnh bạn tự vào (Magic = 0) của đúng mã này; lệnh dầu tay cũng hiện ở tab LỆNH TAY, Báo cáo Telegram và tab Lịch sử (chọn Mã USOIL).",
         "how_to_set": "- USOILm (Mặc định, tài khoản Exness có đuôi m).\n- Sàn khác thì gõ đúng tên mã của sàn đó (vd USOIL, XTIUSD).\n- Giá BE+ của dầu tính theo giá dầu: 0.02 (Mặc định) = 2 cent."
     },
     "sigcopy_enabled": {
@@ -684,195 +269,18 @@ PARAM_HELP_GUIDE = {
         "what_is_it": "Lớn hơn 0: lệnh copy KHÔNG đặt TP trên sàn; bot nhớ TP của từng lệnh (lệnh 1 TP1, lệnh 2 TP2... theo ô TP) và chỉ kéo SL khi giá chạy QUÁ TP đó. Mỗi lần giá đi thêm 1 bước thì SL khóa thêm 1 bước.\nVí dụ: TP1 cách Entry 100 pip, bước 20 pip: giá đi 120 -> SL khóa 100; giá đi 140 -> SL khóa 120; SL chỉ nhích lên, không lùi.\n- Lệnh không có TP (ô TP = Không đặt TP) thì lấy TP1 của kèo làm mốc; kèo không có TP thì trượt từ Entry (bước 1 SL về Entry + BE+).\n- Lệnh copy đang mở có TP trên sàn khi bạn bật ô này: bot bỏ TP trên sàn và lấy TP đó làm mốc.\n- Lưu ý: tắt app / mất mạng thì lệnh không tự chốt lời, chỉ còn SL trên sàn. Tắt ô này thì lệnh đang mở vẫn không có TP.",
         "how_to_set": "- 0 = Tắt (Mặc định).\n- Vàng: 20 pip = mỗi bước 2 giá."
     },
-    "structure_direction": {
-        "title": "Hướng vào lệnh theo cấu trúc đỉnh/đáy (Thử nghiệm)",
-        "what_is_it": "Khi bật, hướng vào lệnh do cấu trúc đỉnh/đáy xoay M5 quyết định: sóng giảm thì BÁN khi giá hồi về kháng cự và bị từ chối, chỉ MUA khi giá phá đỉnh hồi (đổi cấu trúc); sóng tăng làm ngược lại; đi ngang thì không vào. AI Kronos vẫn phải xác nhận biên độ dự báo.",
-        "how_to_set": "- TẮT (Mặc định, khuyên dùng).\n- Phát lại 17-18/11 khi bật cho kết quả kém hơn, chưa khuyên bật."
-    },
-    "use_confidence_gate": {
-        "title": "Cổng độ tin cậy AI (AI Confidence Gate)",
-        "what_is_it": "Khi bật, hệ thống yêu cầu điểm tin cậy tổng hợp của AI (Confidence %, bao gồm đồng thuận AI, độ phân tán kịch bản và cộng điểm ngữ cảnh Macro/OrderFlow/Wick) phải đạt từ ngưỡng Consensus trở lên mới cho phép vào lệnh thay vì chỉ xét đồng thuận kịch bản thuần.",
-        "how_to_set": "- TẮT (False - Mặc định): Vào lệnh dựa trên tỷ lệ đồng thuận kịch bản AI (Bull/Bear %).\n- BẬT (True): Chế độ siêu chọn lọc, chỉ vào lệnh khi cả kịch bản AI và các tầng ngữ cảnh (Macro/Order-Flow/Râu nến) cùng đồng thuận cao."
-    },
-    "blocked_trading_windows": {
-        "title": "Khung giờ cấm giao dịch (Blocked Trading Windows - UTC+7)",
-        "what_is_it": "Danh sách các khung giờ cấm bot quét tín hiệu và cấm mở lệnh mới (nhằm né tin tức mạnh như CPI, Non-Farm, FOMC, hoặc giờ giao phiên).\nĐịnh dạng:\n- Theo ngày cụ thể: 'YYYY-MM-DD HH:MM-HH:MM' (VD: '2026-11-12 19:25-20:00')\n- Lặp lại hàng tuần: 'THU 19:25-20:00' (hoặc T2..T7, CN, MON..SUN)\n- Lặp lại hàng ngày: 'HH:MM-HH:MM' (VD: '04:00-06:00')\n- Nhiều khung giờ phân tách nhau bằng dấu phẩy ',' hoặc chấm phẩy ';'.\n- Khi đến giờ cấm: Bot hủy vùng đang canh, không mở zone mới nhưng KHÔNG đụng đến các lệnh đã mở.",
-        "how_to_set": "- Nhập ví dụ: 'THU 19:25-20:30, FRI 19:25-21:00' để né tin tức tối thứ 5 và thứ 6.\n- Để trống: Tắt bộ lọc (giao dịch bình thường 24/5)."
-    },
 
-    # ─── MỤC 3: QUẢN LÝ LỆNH & CHỐT LỜI ───
-    "auto_be": {
-        "title": "Tự dời SL về hòa vốn (Break-Even - BE)",
-        "what_is_it": "Khi lệnh đang mở đạt mức lợi nhuận mục tiêu (tính theo R), bot sẽ tự động kéo đường Cắt Lỗ (SL) về đúng giá vào lệnh (Entry) để triệt tiêu hoàn toàn rủi ro thua lỗ.",
-        "how_to_set": "- LUÔN BẬT. Giúp bảo toàn vốn gốc, biến mọi lệnh đạt kỳ vọng ban đầu thành lệnh 'không thể thua'."
-    },
-    "be_trigger_r": {
-        "title": "Mức kích hoạt hòa vốn (BE Trigger R)",
-        "what_is_it": "Mức lợi nhuận (tính theo tỷ lệ R của SL ban đầu) mà lệnh phải đạt được để bot kích hoạt dời SL về hòa vốn.",
-        "how_to_set": "- Chuẩn mực: 1.0R (Ví dụ SL ban đầu là 3$, khi giá lãi đạt 3$ sẽ kéo ngay SL về hòa).\n- Muốn bảo vệ vốn sớm: Đặt 0.8R."
-    },
-    "auto_trail": {
-        "title": "Tự trượt SL khóa lãi (Trailing Stop)",
-        "what_is_it": "Khi giá tiếp tục chạy sâu vào vùng có lãi, bot sẽ tự động trượt đường SL tịnh tiến theo sau giá để khóa lợi nhuận và gồng lãi theo xu hướng.",
-        "how_to_set": "- RẤT NÊN BẬT khi thị trường có xu hướng rõ ràng, giúp tối đa hóa lợi nhuận mà không sợ bị thị trường đảo chiều bất ngờ lấy lại hết lãi."
-    },
-    "trail_dist_r": {
-        "title": "Khoảng cách bám giá Trailing (Trail Distance R)",
-        "what_is_it": "Khoảng cách thả lỏng (tính theo tỷ lệ R) giữa giá hiện tại và đường SL trượt theo sau.",
-        "how_to_set": "- Khuyên dùng: 0.35R đến 0.50R.\n- Khoảng cách này vừa đủ để giá có không gian rung lắc tự nhiên mà không bị dính SL quá sớm, đồng thời vẫn bảo vệ được phần lớn lợi nhuận khi đảo chiều."
-    },
-    "auto_rev_close": {
-        "title": "Bảo vệ đảo chiều thông minh (Reversal Guard)",
-        "what_is_it": "Tính năng bảo vệ chủ động: Khi bạn đang nắm giữ lệnh (ví dụ BUY) nhưng AI phát hiện cấu trúc thị trường bất ngờ đảo chiều sang SELL mạnh mẽ:\n- Nếu lệnh đang CÓ LÃI: Bot sẽ chủ động CHỐT LỜI NGAY để bảo vệ tiền lời.\n- Nếu lệnh đang TẠM LỖ: Bot KHÔNG cắt lỗ tháo chạy, mà nâng TP về sát giá hòa vốn (Entry+) để đón nhịp hồi thoát lệnh an toàn.",
-        "how_to_set": "- LUÔN BẬT (Mặc định). Tính năng này giúp giảm thiểu tối đa các pha lỗ nặng do thị trường quay ngoắt 180 độ."
-    },
-    "rev_consensus": {
-        "title": "Đồng thuận đảo chiều - Lệnh chưa BE (%)",
-        "what_is_it": "Độ đồng thuận của AI theo chiều ngược lại cần đạt tối thiểu bao nhiêu % để kích hoạt cơ chế Bảo vệ đảo chiều cho các lệnh CHƯA DỜI HÒA VỐN (đang chịu rủi ro vốn ban đầu).",
-        "how_to_set": "- Khuyên dùng: 65% đến 75% (Mặc định 75%).\n- Bảo vệ sớm vốn tài khoản khi thị trường có dấu hiệu quay đầu ngược chiều."
-    },
-    "rev_be_consensus": {
-        "title": "Đồng thuận đảo chiều - Lệnh đã BE (0=Tắt, %)",
-        "what_is_it": "Ngưỡng đồng thuận AI tối thiểu theo chiều ngược lại để kích hoạt chốt lời cho các lệnh ĐÃ DỜI HÒA VỐN (BE+).\n- THÔNG MINH: Lệnh đã dời BE là lệnh Risk-Free (hoàn toàn không còn rủi ro mất vốn), do đó cần ngưỡng đồng thuận cao hơn lệnh thường để tránh bị chốt non khi sóng lớn vẫn còn tiếp diễn.\n- Nếu đặt 0: TẮT (Không bao giờ ép chốt lệnh đã BE khi AI đảo chiều, để lệnh tự do gồng lãi theo Trailing Stop hoặc TP).",
-        "how_to_set": "- Khuyên dùng: 85% đến 90% (Mặc định 90%).\n- Đặt = 0 nếu muốn thả rông cho các lệnh đã dời BE tự gồng lãi tối đa."
-    },
-    "rev_min_move": {
-        "title": "Biên độ ngược chiều tối thiểu (Giá)",
-        "what_is_it": "Biên độ giá dự báo ngược chiều tối thiểu để kích hoạt bảo vệ đảo chiều. Nếu đặt 0, chỉ cần AI đạt đủ độ đồng thuận là bot sẽ kích hoạt ngay.",
-        "how_to_set": "- Khuyên dùng: Đặt 0 (hoặc 1.0$ nếu muốn chỉ phản ứng khi xu hướng ngược có xung lực mạnh)."
-    },
-    "be_plus_price": {
-        "title": "Giá lãi nhỏ cộng thêm vào Entry (BE+)",
-        "what_is_it": "Khoảng giá cộng thêm vào điểm Entry khi dời SL hoặc dời TP về hòa vốn (Break-Even Plus), nhằm bù đắp chi phí hoa hồng (Commission) và trượt giá sàn, giúp lệnh khi thoát vẫn có một chút tiền lãi xanh nhẹ.",
-        "how_to_set": "- Vàng XAUUSD: Đặt 0.2$ đến 0.3$ (2 - 3 pip).\n- Đảm bảo thoát lệnh hòa vốn mà không bị âm tiền phí sàn."
-    },
-    "rev_loss_mode": {
-        "title": "Chế độ xử lý lệnh đang lỗ khi AI đảo chiều (Reverse Loss Mode)",
-        "what_is_it": "Hành vi xử lý khi AI phát hiện xu hướng đã đảo chiều nhưng lệnh hiện tại đang bị âm:\n- 'Chờ hồi về Entry' (Mặc định): Giữ nguyên lệnh, dời TP về hòa vốn (Entry + be_plus_price) để chờ giá hồi thoát nhẹ lãi/hòa.\n- 'Cắt khi đảo mạnh': Đóng lệnh ngay lập tức nếu AI đảo chiều cực mạnh (Đồng thuận ngược ≥ rev_be_consensus và xuất hiện CHoCH cấu trúc ngược).\n- 'Siết SL 50%': Siết đường SL hiện tại lại 50% khoảng cách để thu hẹp rủi ro thua lỗ tối đa.",
-        "how_to_set": "- 'Chờ hồi về Entry' (Mặc định - An toàn theo sóng hồi).\n- 'Cắt khi đảo mạnh' (Khuyên dùng khi muốn dứt khoát cắt lệnh khi thị trường bẻ gãy cấu trúc CHoCH).\n- 'Siết SL 50%' (Giảm 1/2 rủi ro nhưng vẫn cho lệnh cơ hội hồi)."
-    },
-    "basket_tp_usd": {
-        "title": "Chốt lời chùm lệnh tổng (Basket TP USD)",
-        "what_is_it": "Khi tổng lợi nhuận của TẤT CẢ các lệnh đang mở (chùm lệnh) cộng lại đạt số tiền USD này, bot sẽ đóng toàn bộ các lệnh ngay lập tức để thu lợi nhuận về.",
-        "how_to_set": "- Đánh 2-3 lệnh 0.01 lot: Đặt 10$ - 20$.\n- Nếu đặt 0: Tắt tính năng chốt chùm (mỗi lệnh sẽ chốt độc lập theo TP/SL riêng của nó)."
-    },
-    "basket_cooldown_mins": {
-        "title": "Thời gian nghỉ sau chốt chùm (Basket Cooldown)",
-        "what_is_it": "Số phút bot tạm dừng không mở thêm lệnh mới sau một pha chốt lời chùm lệnh thành công, giúp thị trường hạ nhiệt và tránh bị cuốn vào nhịp đu đỉnh/đáy.",
-        "how_to_set": "- Khuyên dùng: 15 đến 30 phút (Đặt 0 để tắt)."
-    },
-    "max_hold_mins": {
-        "title": "Thời gian giữ lệnh tối đa (Max Holding Time)",
-        "what_is_it": "Giới hạn số phút tối đa một lệnh được phép duy trì trên thị trường do người dùng cài đặt (ví dụ 15 phút, 60 phút). Tránh việc lệnh bị ngâm quá lâu trong vùng thị trường đi ngang hoặc sideway.\n- THÔNG MINH: Bot tự động miễn trừ (không ép đóng) cho các lệnh ĐÃ DỜI HÒA VỐN (BE) hoặc ĐANG TRAILING STOP để bảo vệ trọn vẹn đà gồng lãi theo sóng lớn!",
-        "how_to_set": "- Scalping nhanh: Đặt 15 - 30 phút (lệnh không bứt phá được sẽ tự kích hoạt xử lý).\n- Nếu đặt 0: Tắt tính năng giới hạn thời gian (lệnh sẽ chạy cho đến khi chạm TP, SL hoặc có tín hiệu đảo chiều)."
-    },
-    "max_hold_action": {
-        "title": "Xử lý khi vượt thời gian giữ lệnh",
-        "what_is_it": "Cách thức bot xử lý lệnh khi đã chạm mốc thời gian giữ tối đa:\n- 'Dời SL về BE+ (nếu lãi) & Dời TP về hòa (nếu lỗ)' (Mặc định): Lãi thì dời SL về Entry+ và để lệnh chạy tiếp tới TP (không đóng lệnh đang lãi); lỗ thì dời TP về hòa vốn.\n- 'Dời SL về hòa vốn (BE+)': Khóa rủi ro, cho thị trường thêm cơ hội chạy tiếp.\n- 'Đóng tất cả (Bất kể Lãi/Lỗ)': Cắt dứt khoát giải phóng lệnh ngay lập tức.",
-        "how_to_set": "- Khuyên dùng phương án mặc định ('Dời SL về BE+ nếu lãi & Dời TP về hòa nếu lỗ'): không đóng sớm lệnh đang lãi, vẫn khóa hòa vốn."
-    },
-    "daily_tp_usd": {
-        "title": "Mục tiêu Lãi trong ngày (Daily Take Profit)",
-        "what_is_it": "Mức lợi nhuận mục tiêu trong một ngày tính theo giờ Việt Nam (UTC+7). Khi tổng lãi chốt trong ngày chạm mốc này, bot sẽ tự động ngưng giao dịch để bảo toàn thành quả.",
-        "how_to_set": "- Khuyên dùng: Đặt tương đương 2% - 5% vốn tài khoản (Ví dụ TK 1,000$ thì đặt 30$ - 50$).\n- Nếu đặt 0: Bot sẽ chạy liên tục không giới hạn mục tiêu ngày."
-    },
-    "daily_sl_usd": {
-        "title": "Giới hạn Lỗ tối đa trong ngày (Daily Stop Loss)",
-        "what_is_it": "Mức thua lỗ tối đa cho phép trong một ngày. Nếu tổng lỗ trong ngày chạm ngưỡng này, bot lập tức ngừng toàn bộ giao dịch để cắt chuỗi xui và bảo vệ vốn gốc.",
-        "how_to_set": "- Khuyên dùng: Đặt tương đương 3% - 5% vốn tài khoản (Ví dụ TK 1,000$ thì đặt 30$ - 50$).\n- TUYỆT ĐỐI KHÔNG NÊN ĐỂ 0 (Luôn cài đặt để làm chốt chặn an toàn cho tài khoản)."
-    },
-    "max_consec_loss": {
-        "title": "Số lệnh thua liên tiếp để tạm nghỉ (Consecutive Losses)",
-        "what_is_it": "Nếu gặp liên tiếp N lệnh bị dính SL (thị trường đang trong pha bất thường không phù hợp mô hình), bot sẽ tự kích hoạt cơ chế đóng băng tạm thời.",
-        "how_to_set": "- Khuyên dùng: 2 đến 3 lệnh.\n- Giúp bảo toàn tâm lý và vốn khi thị trường vào phiên xấu."
-    },
-    "cooldown_mins": {
-        "title": "Thời gian tạm ngừng sau chuỗi thua (Cooldown Mins)",
-        "what_is_it": "Số phút bot tạm dừng hoạt động sau khi chạm giới hạn thua liên tiếp hoặc chạm SL nhanh.",
-        "how_to_set": "- Khuyên dùng: 30 đến 60 phút.\n- Cho thị trường thời gian hoàn thành nhịp biến động bất thường trước khi bot tiếp tục giao dịch."
-    },
-    "fast_sl_cooldown_candles": {
-        "title": "Nghỉ nếu dính SL nhanh (Số nến AI)",
-        "what_is_it": "Nếu một lệnh vừa mở chưa đầy 1 cây nến AI đã bị quét cắn SL, chứng tỏ thị trường vừa có biến động giật mạnh bất thường. Bot sẽ tự ngắt tạm thời số cây nến AI tiếp theo để tránh bị quét liên hoàn.",
-        "how_to_set": "- Cài theo số cây nến của khung AI phân tích (Ví dụ AI chạy M5 thì 1 = 1 nến 5p, 2 = 2 nến 10p; AI chạy M15 thì 1 = 15p, 2 = 30p).\n- Đặt 0 để tắt."
-    },
-    "sl_dir_pause_mins": {
-        "title": "Nghỉ 1 chiều sau 2 lệnh SL liên tiếp cùng chiều",
-        "what_is_it": "2 lệnh bot AI cùng chiều (vd BUY) chạm đúng SL liên tiếp trong ngày thì bot ngưng vào chiều đó số phút này; chiều ngược lại vẫn vào bình thường.\n- Chỉ lệnh bị sàn đóng tại SL mới tính (bot tự cắt lỗ, hết giờ, BE không tính).\n- Nhiều lệnh cùng chiều dính SL trong cùng 1 phút (lệnh nhồi) tính là 1 lần.\n- Lệnh đóng khác xen giữa (chiều ngược, chốt lời, BE...) thì đếm lại từ đầu.\n- Đủ 2 lần thì nghỉ, sau đó đếm lại từ 0.",
-        "how_to_set": "- 60 phút (Mặc định).\n- 0 = Tắt.\n- Thời gian tính từ lúc lệnh SL thứ 2 đóng."
-    },
-    "fast_sl_same_dir": {
-        "title": "SL nhanh: chỉ nghỉ chiều vừa thua",
-        "what_is_it": "Áp dụng cho 'Nghỉ nếu SL nhanh'. Khi BẬT: lệnh dính SL nhanh là BUY thì chỉ tạm ngừng vào BUY trong thời gian nghỉ; lệnh SELL nếu có tín hiệu vẫn vào bình thường (và ngược lại). Khi TẮT: nghỉ cả hai chiều như cũ.",
-        "how_to_set": "- TẮT (Mặc định): nghỉ cả BUY lẫn SELL.\n- BẬT: chỉ nghỉ chiều vừa bị SL nhanh. Chưa có đủ phát lại để kết luận tốt hơn."
-    },
-    "ai_selfcheck_n": {
-        "title": "Tự chấm điểm AI (số tín hiệu xét)",
-        "what_is_it": "Bot tự chấm AI đúng hay sai: mỗi tín hiệu BUY/SELL được ghi lại, chờ vài nến rồi xem giá có đi đúng hướng AI báo không. Nếu trong N tín hiệu gần nhất AI đúng ít hơn mức tối thiểu thì bot TẠM NGHỈ vào lệnh mới (lệnh đang mở vẫn quản lý bình thường). AI vẫn phân tích và vẫn được chấm điểm trong lúc nghỉ, đúng trở lại thì bot tự vào lệnh tiếp. Kết quả cũ hơn 3 giờ bị bỏ (sau đêm/cuối tuần bot giao dịch bình thường).",
-        "how_to_set": "- 0 = Tắt (Mặc định).\n- Gợi ý thử trên DEMO: 8 tín hiệu (nhạy). Xét nhiều hơn (15-20) lọc chắc hơn nhưng phản ứng chậm hơn.\n- Dữ liệu máy 2 (vàng M5, 18-23/11): sau giai đoạn AI đúng, tín hiệu kế tiếp đúng ~6/10; sau giai đoạn AI sai chỉ ~4.5/10. Mẫu mới ~5 ngày, chưa chắc chắn."
-    },
-    "ai_selfcheck_candles": {
-        "title": "Tự chấm điểm AI: chấm sau số nến",
-        "what_is_it": "Số nến THẬT của khung AI phân tích bot chờ sau khi AI ra tín hiệu rồi mới chấm (không phải số nến lịch sử hay số nến dự báo). Ví dụ AI khung M5, đặt 3: tín hiệu lúc 19:10 được chấm bằng giá đóng nến 19:25.",
-        "how_to_set": "- Mặc định 3 (với M5 là 15 phút): bot nhận ra AI đổi phong độ nhanh.\n- Tăng lên thì chấm chắc hơn nhưng biết AI sai muộn hơn."
-    },
-    "ai_selfcheck_min_pct": {
-        "title": "Tự chấm điểm AI: mức đúng tối thiểu (%)",
-        "what_is_it": "Trong các tín hiệu gần nhất đang xét, AI phải đúng ít nhất từng này phần trăm thì bot mới vào lệnh mới. Thấp hơn thì tạm nghỉ.",
-        "how_to_set": "- Mặc định 50% (đúng ít hơn một nửa thì nghỉ).\n- Tăng lên (vd 60%) thì nghỉ nhiều hơn, ít lệnh hơn."
-    },
-    "fast_sl_cooldown_mins": {
-        "title": "Nghỉ nếu dính SL nhanh (Số nến AI)",
-        "what_is_it": "Nếu một lệnh vừa mở chưa đầy 1 cây nến AI đã bị quét cắn SL, chứng tỏ thị trường vừa có biến động giật mạnh bất thường. Bot sẽ tự ngắt tạm thời số cây nến AI tiếp theo để tránh bị quét liên hoàn.",
-        "how_to_set": "- Cài theo số cây nến của khung AI phân tích (Ví dụ AI chạy M5 thì 1 = 1 nến 5p, 2 = 2 nến 10p; AI chạy M15 thì 1 = 15p, 2 = 30p).\n- Đặt 0 để tắt."
-    },
 
-    # ─── MỤC 4: PHÂN TÍCH AI & MÔ HÌNH ───
-    "engine": {
-        "title": "Chế độ chạy động cơ AI (Execution Engine)",
-        "what_is_it": "Lựa chọn môi trường thực thi suy luận mô hình AI:\n- 'Chạy trực tiếp máy Local': Chạy thẳng trên máy tính cá nhân của bạn (tận dụng CPU hoặc GPU NVIDIA nếu có).\n- 'Ưu tiên Hugging Face -> Local': Gửi dữ liệu nến lên máy chủ Cloud Hugging Face Space để suy luận không tốn tài nguyên máy, nếu mạng lỗi sẽ tự động chuyển về máy Local.",
-        "how_to_set": "- Nếu máy tính có GPU NVIDIA hoặc CPU khá: Chọn 'Chạy trực tiếp máy Local' để tốc độ nhanh nhất.\n- Nếu dùng VPS hoặc máy yếu: Chọn 'Ưu tiên Hugging Face'."
-    },
-    "model": {
-        "title": "Mô hình AI dự báo (AI Model Architecture)",
-        "what_is_it": "Chọn phiên bản trọng số mô hình Deep Learning:\n- AI-base (102.3M - Mạnh nhất): Mô hình kích thước lớn nhất, độ sâu phân tích cao nhất, khả năng nắm bắt xu hướng tốt nhất.\n- AI-Gold-Exness: Phiên bản tinh chỉnh riêng cho dữ liệu nến vàng sàn Exness.\n- AI-small (24.7M) / AI-mini: Nhẹ hơn, suy luận cực nhanh cho máy yếu.",
-        "how_to_set": "- Khuyên dùng: 'AI-base (102.3M - Mạnh nhất)' để đạt độ chính xác cao nhất."
-    },
-    "hf_space": {
-        "title": "Hugging Face Space ID",
-        "what_is_it": "Tên định danh Space API máy chủ của bạn trên nền tảng Hugging Face nếu chạy chế độ Cloud.",
-        "how_to_set": "- Giữ nguyên giá trị mặc định 'tranvankha2807/Kronos_Xau' trừ khi bạn tự xây dựng server Space riêng."
-    },
-    "hf_token": {
-        "title": "Hugging Face User Access Token",
-        "what_is_it": "Mã token xác thực API cá nhân trên Hugging Face (huggingface.co/settings/tokens) trong trường hợp Space được cài đặt ở chế độ Riêng tư (Private).",
-        "how_to_set": "- Để trống nếu Space của bạn ở chế độ Công khai (Public)."
-    },
     "chart_view_bars": {
         "title": "Số nến hiển thị trên biểu đồ",
         "what_is_it": "Số cây nến biểu đồ hiện ra lúc mở app, đổi tab, đổi khung hoặc nháy đúp để Reset. Ít nến thì mỗi nến rộng và cao hơn, dễ nhìn; nhiều nến thì thấy được quãng dài hơn. Chỉ đổi cách hiển thị, không ảnh hưởng bot vào lệnh.",
         "how_to_set": "- 110 (Mặc định).\n- Muốn nến cao, to hơn: 60 - 90.\n- Muốn xem quãng dài: 150 - 250.\n- Cho phép từ 20 đến 400. Lăn chuột trên biểu đồ vẫn phóng to / thu nhỏ tạm thời như cũ."
     },
-    "lookback": {
-        "title": "Số nến lịch sử đưa vào AI (Lookback Window)",
-        "what_is_it": "Số lượng cây nến quá khứ được trích xuất và đưa vào chuỗi thời gian để AI học quy luật và dự báo tương lai.",
-        "how_to_set": "- Khuyên dùng: 450 đến 512 nến (tương đương khoảng 40 - 50 giờ dữ liệu trên khung M5).\n- Đây là độ dài ngữ cảnh tối ưu theo kiến trúc Attention của mô hình Kronos."
-    },
-    "pred_len": {
-        "title": "Số nến dự báo tương lai (Prediction Length)",
-        "what_is_it": "Số lượng cây nến tiếp theo mà AI sẽ vẽ đường dự báo trên biểu đồ.",
-        "how_to_set": "- Mặc định: 6 nến (Trên khung M5 tương đương 30 phút, trên M15 tương đương 90 phút).\n- Khoảng cách 6 nến là tối ưu nhất để xác định đỉnh/đáy cho một nhịp Scalping."
-    },
-    "ai_temperature": {
-        "title": "Nhiệt độ AI (T)",
-        "what_is_it": "Độ 'bay bổng' của AI khi vẽ các kịch bản. T thấp: các kịch bản giống nhau hơn (Đồng thuận dễ cao, Phân tán thấp). T cao: kịch bản đa dạng hơn (Đồng thuận khó đạt hơn). T không làm AI đoán đúng hơn, chỉ đổi độ giống nhau giữa các kịch bản.",
-        "how_to_set": "- 0 = Tự động (mặc định, như cũ): bot tự tính theo khung phân tích (M5 khoảng 0.65, giật mạnh giảm, đi ngang tăng nhẹ; trong khoảng 0.48 - 0.82).\n- Nhập số (ví dụ 0.6 - 0.9): dùng đúng số đó cho mọi lần phân tích, dòng tín hiệu ghi '(tự đặt)'.\n- 1.0 là mức tự nhiên của mô hình. Nên chạy Backtest/phát lại để so sánh trước khi đổi trên bot thật."
-    },
 
     # ─── MỤC 5: THÔNG BÁO & ĐIỀU KHIỂN TELEGRAM ───
     "telegram_enabled": {
         "title": "Bật/Tắt kết nối Telegram",
-        "what_is_it": "Kích hoạt tính năng gửi tin nhắn thông báo vào/đóng lệnh tự động và cho phép bạn điều khiển bot từ xa bằng điện thoại qua Telegram.",
+        "what_is_it": "Kích hoạt tin báo lệnh tay / copy kèo và cho phép bạn ra lệnh từ xa bằng điện thoại qua Telegram.",
         "how_to_set": "- Tích chọn để bật tính năng."
     },
     "telegram_bot_token": {
@@ -886,308 +294,39 @@ PARAM_HELP_GUIDE = {
         "how_to_set": "- Thêm @getidsbot (hoặc @RawDataBot) vào nhóm, lấy số 'id' của phần 'This chat' (có dấu -), dán vào đây; lấy xong xóa bot đó khỏi nhóm.\n- Không dùng nhóm: để trống và điền 'ID người điều khiển'."
     },
     "telegram_admin_ids": {
-        "title": "ID người điều khiển (chỉ người này được Bật/Tắt bot)",
-        "what_is_it": "ID tài khoản Telegram CÁ NHÂN được phép bật/tắt bot giao dịch (nút Bật/Dừng, lệnh /pause, /resume...), kể cả khi bấm trong nhóm. Người khác trong nhóm chỉ xem được thông báo, Báo cáo, Phân tích AI.\n- Để trống: Chat ID là chat riêng thì như cũ (chính bạn); Chat ID là NHÓM (số âm) thì không ai bật/tắt được qua Telegram.\n- Có thể điền nhiều ID, cách nhau dấu phẩy. Bạn cũng nhắn riêng cho bot để điều khiển được.",
+        "title": "ID người điều khiển (chỉ người này được ra lệnh)",
+        "what_is_it": "ID tài khoản Telegram CÁ NHÂN được phép ra lệnh (bật/tắt copy kèo, set, cb, /giu, chốt 50...), kể cả khi gõ trong nhóm. Người khác trong nhóm chỉ xem được thông báo và Báo cáo.\n- Để trống: Chat ID là chat riêng thì như cũ (chính bạn); Chat ID là NHÓM (số âm) thì không ai ra lệnh được qua Telegram.\n- Có thể điền nhiều ID, cách nhau dấu phẩy. Bạn cũng nhắn riêng cho bot để điều khiển được.",
         "how_to_set": "- Nhắn riêng cho @getidsbot hoặc @userinfobot để lấy ID của bạn (số dương, dạng 123456789) rồi dán vào đây.\n- Không dán ID nhóm (số âm) vào ô này."
     },
-    "telegram_notify_open": {
-        "title": "Thông báo khi mở lệnh mới",
-        "what_is_it": "Gửi tin nhắn chi tiết kèm giá Entry, SL, TP và tín hiệu AI mỗi khi bot vào một lệnh mới.",
-        "how_to_set": "- Tích chọn (Khuyên dùng)."
-    },
-    "telegram_notify_close": {
-        "title": "Thông báo khi đóng lệnh",
-        "what_is_it": "Gửi tin nhắn tổng kết lợi nhuận ($ và R) kèm lý do đóng lệnh (chốt TP, Trailing Stop, cắt lỗ, hòa vốn) mỗi khi có lệnh kết thúc.",
-        "how_to_set": "- Tích chọn (Khuyên dùng)."
-    }
 }
+
+def _base_profile_settings(symbol: str) -> dict:
+    """Hồ sơ tab (18/12/2026, bỏ bot tự động): chỉ còn mã biểu đồ, khung, MT5, hiển thị và Telegram."""
+    return {
+        "symbol": symbol,
+        "tf": "M5",
+        "mt5_path": DEFAULT_MT5_PATH,
+        "realtime_chart": True,
+        "chart_view_bars": "110",
+        "telegram_enabled": False,
+        "telegram_bot_token": "",
+        "telegram_chat_id": "",
+        "telegram_admin_ids": "",
+    }
+
 
 DEFAULT_PROFILE_SETTINGS = {
-    "XAUUSD": {
-        "symbol": "XAUUSDm",
-        "analysis_tf": "M15",
-        "tf": "M5",
-        "lot": "0.01",
-        "max_pos": "3",
-        "magic_number": "20260501",
-        "mt5_path": DEFAULT_MT5_PATH,
-        "ai_threads": "Auto",
-        "paper_trade": False,
-        "trade_method": "Phân tích AI",
-        "ssb_mode": "Bám giá liên tục (Siêu Scalp)",
-        "ssb_dist": "1.5",
-        "ssb_pend_step": "0.2",
-        "ssb_lot": "0.01",
-        "ssb_sl_price": "0.55",
-        "ssb_trail_price": "0.35",
-        "ssb_tp_price": "15.0",
-        "ssb_cooldown_sec": "3",
-        "ssb_sl_usd": "5",
-        "ssb_tp_usd": "0",
-        "ssb_be_price": "3",
-        "ssb_be_plus": "0.2",
-        "ssb_trail_usd": "0",
-        "ssb_trail_be_spread": False,
-        "ssb_pend_candle": False,
-        "ssb_reverse": False,
-        "ssb_bar_reset": False,
-        "ssb_recover": False,
-        "ssb_recover_pct": "50",
-        "ssb_trail_from_tp": False,
-        "ssb_loss_tp_price": "0",
-        "ssb_wait_bar": False,
-        "ssb_slip_guard": False,
-        "ssb_slip_price": "0.5",
-        "ssb_near_be": False,
-        "ssb_near_be_price": "1.5",
-        "ssb_sl_pause_mins": "0",
-        "ssb_hold_be_mins": "0",
-        "ssb_half_1r": False,
-        "ssb_half_be_r": "2",
-        "ssb_split2": False,
-        "scenarios": "8",
-        "consensus": "75",
-        "max_dispersion": "2.5",
-        "min_move": "1.2",
-        "max_spread": "0.35",
-        "sl_atr": "1.5",
-        "sl_buffer": "0.5",
-        "max_sl_price": "5.0",
-        "rr": "2.0",
-        "min_real_rr": "0",
-        "min_entry_spacing": "1.0",
-        "halve_spacing_with_sl": True,
-        "entry_mode": "Chỉ nhồi khi đã khóa lãi lệnh trước (Risk-Free)",
-        "allow_opposite_entry": False,
-        "one_order_per_candle": True,
-        "trend_filter": False,
-        "confirm_entry_pa": True,
-        "pa_wait_bar_close": True,
-        "pa_fail_open": False,
-        "pa_min_confirmations": "1",
-        "expected_move_k": "3",
-        "use_confidence_gate": False,
-        "debug_trace": False,
-        "recovery_close": False,
-        "recovery_mode": "Dời SL khóa lãi rồi gồng tiếp",
-        "stack_half_be": False,
-        "structure_direction": False,
-        "structure_conflict_mode": "neutral",
-        "blocked_trading_windows": "",
-        "auto_be": True,
-        "be_trigger_r": "1.0",
-        "auto_trail": True,
-        "trail_dist_r": "0.35",
-        "auto_rev_close": True,
-        "rev_consensus": "75",
-        "rev_be_consensus": "90",
-        "rev_min_move": "0",
-        "be_plus_price": "0.2",
-        "rev_loss_mode": "wait_be",
-        "basket_tp_usd": "0",
-        "basket_cooldown_mins": "15",
-        "max_hold_mins": "15",
-        "max_hold_action": "Dời SL về BE+ (nếu lãi) & Dời TP về hòa (nếu lỗ)",
-        "daily_tp_usd": "0",
-        "daily_sl_usd": "0",
-        "max_consec_loss": "0",
-        "cooldown_mins": "30",
-        "fast_sl_cooldown_candles": "1",
-        "fast_sl_same_dir": False,
-        "sl_dir_pause_mins": "60",
-        "ai_selfcheck_n": "0",
-        "ai_selfcheck_candles": "3",
-        "ai_selfcheck_min_pct": "50",
-        "engine": "Chạy trực tiếp máy Local",
-        "model": "AI-base (102.3M - Mạnh nhất)",
-        "hf_space": "tranvankha2807/Kronos_Xau",
-        "hf_token": "",
-        "lookback": "450",
-        "pred_len": "6",
-        "ai_temperature": "0",
-        "realtime_chart": True,
-        "chart_view_bars": "110",
-        "telegram_enabled": False,
-        "telegram_bot_token": "",
-        "telegram_chat_id": "",
-        "telegram_admin_ids": "",
-        "telegram_notify_open": True,
-        "telegram_notify_close": True,
-    },
-    "BTCUSD": {
-        "symbol": "BTCUSDm",
-        "analysis_tf": "M15",
-        "tf": "M5",
-        "lot": "0.01",
-        "max_pos": "3",
-        "magic_number": "20260502",
-        "mt5_path": DEFAULT_MT5_PATH,
-        "ai_threads": "Auto",
-        "paper_trade": False,
-        "trade_method": "Phân tích AI",
-        "ssb_mode": "Bám giá liên tục (Siêu Scalp)",
-        "ssb_dist": "150",
-        "ssb_pend_step": "20",
-        "ssb_lot": "0.01",
-        "ssb_sl_price": "55",
-        "ssb_trail_price": "35",
-        "ssb_tp_price": "1500",
-        "ssb_cooldown_sec": "3",
-        "ssb_sl_usd": "5",
-        "ssb_tp_usd": "0",
-        "ssb_be_price": "100",
-        "ssb_be_plus": "5.0",
-        "ssb_trail_usd": "0",
-        "ssb_trail_be_spread": False,
-        "ssb_pend_candle": False,
-        "ssb_reverse": False,
-        "ssb_bar_reset": False,
-        "ssb_recover": False,
-        "ssb_recover_pct": "50",
-        "ssb_trail_from_tp": False,
-        "ssb_loss_tp_price": "0",
-        "ssb_wait_bar": False,
-        "ssb_slip_guard": False,
-        "ssb_slip_price": "0.5",
-        "ssb_near_be": False,
-        "ssb_near_be_price": "1.5",
-        "ssb_sl_pause_mins": "0",
-        "ssb_hold_be_mins": "0",
-        "ssb_half_1r": False,
-        "ssb_half_be_r": "2",
-        "ssb_split2": False,
-        "scenarios": "8",
-        "consensus": "75",
-        "max_dispersion": "2.5",
-        "min_move": "60.0",
-        "max_spread": "30.0",
-        "sl_atr": "1.5",
-        "sl_buffer": "20.0",
-        "max_sl_price": "350.0",
-        "rr": "2.0",
-        "min_real_rr": "0",
-        "min_entry_spacing": "50.0",
-        "halve_spacing_with_sl": True,
-        "entry_mode": "Chỉ nhồi khi đã khóa lãi lệnh trước (Risk-Free)",
-        "allow_opposite_entry": False,
-        "one_order_per_candle": True,
-        "trend_filter": False,
-        "confirm_entry_pa": True,
-        "pa_wait_bar_close": True,
-        "pa_fail_open": False,
-        "pa_min_confirmations": "1",
-        "expected_move_k": "3",
-        "use_confidence_gate": False,
-        "debug_trace": False,
-        "recovery_close": False,
-        "recovery_mode": "Dời SL khóa lãi rồi gồng tiếp",
-        "stack_half_be": False,
-        "structure_direction": False,
-        "structure_conflict_mode": "neutral",
-        "blocked_trading_windows": "",
-        "auto_be": True,
-        "be_trigger_r": "1.0",
-        "auto_trail": True,
-        "trail_dist_r": "0.35",
-        "auto_rev_close": True,
-        "rev_consensus": "75",
-        "rev_be_consensus": "90",
-        "rev_min_move": "0",
-        "be_plus_price": "5.0",
-        "rev_loss_mode": "wait_be",
-        "basket_tp_usd": "0",
-        "basket_cooldown_mins": "15",
-        "max_hold_mins": "15",
-        "max_hold_action": "Dời SL về BE+ (nếu lãi) & Dời TP về hòa (nếu lỗ)",
-        "daily_tp_usd": "0",
-        "daily_sl_usd": "0",
-        "max_consec_loss": "0",
-        "cooldown_mins": "30",
-        "fast_sl_cooldown_candles": "1",
-        "fast_sl_same_dir": False,
-        "sl_dir_pause_mins": "60",
-        "ai_selfcheck_n": "0",
-        "ai_selfcheck_candles": "3",
-        "ai_selfcheck_min_pct": "50",
-        "engine": "Chạy trực tiếp máy Local",
-        "model": "AI-base (102.3M - Mạnh nhất)",
-        "hf_space": "tranvankha2807/Kronos_Xau",
-        "hf_token": "",
-        "lookback": "450",
-        "pred_len": "6",
-        "ai_temperature": "0",
-        "realtime_chart": True,
-        "chart_view_bars": "110",
-        "telegram_enabled": False,
-        "telegram_bot_token": "",
-        "telegram_chat_id": "",
-        "telegram_admin_ids": "",
-        "telegram_notify_open": True,
-        "telegram_notify_close": True,
-    },
+    "XAUUSD": _base_profile_settings("XAUUSDm"),
+    "BTCUSD": _base_profile_settings("BTCUSDm"),
 }
 
+# Trạng thái riêng từng tab (chỉ còn trạng thái xem biểu đồ)
 PROFILE_STATE_ATTRS = (
-    "auto_loop_running",
-    "is_analyzing",
-    "last_candle_time",
-    "last_ana_candle_time",
-    "last_recommendation",
-    "pending_pullback_order",
-    "daily_limit_locked_date",
-    "daily_limit_reason",
-    "daily_limit_locked_kind",
-    "daily_limit_locked_threshold",
-    "cached_daily_pnl",
-    "cached_win_rate",
-    "cached_win_count",
-    "cached_loss_count",
-    "cached_be_count",
-    "cached_closed_count",
-    "consec_loss_count",
-    "cooldown_until",
-    "last_cooldown_deal_ticket",
-    "basket_cooldown_until",
-    "fast_sl_cooldown_until",
-    "last_fast_sl_deal_ticket",
-    "is_basket_closing",
-    "cached_scenarios",
-    "cached_mean_df",
-    "cached_action",
-    "cached_sl",
-    "cached_tp",
-    "cached_df_hist",
-    "cached_df_analysis",
     "user_zoomed",
     "saved_xlim",
     "saved_ylim",
-    "_last_detail_prefix",
-    "_sig_title",
-    "_sig_color",
 )
-
-# Các thuộc tính do luồng AI cập nhật trực tiếp vào profile_ctx (luồng UI 1 giây không được ghi đè ngược dữ liệu cũ lên)
-AI_MANAGED_STATE_ATTRS = frozenset({
-    "is_analyzing",
-    "last_candle_time",
-    "last_ana_candle_time",
-    "last_recommendation",
-    "pending_pullback_order",
-    "cached_scenarios",
-    "cached_mean_df",
-    "cached_action",
-    "cached_sl",
-    "cached_tp",
-    "cached_df_hist",
-    "cached_df_analysis",
-    "_last_detail_prefix",
-    "_sig_title",
-    "_sig_color",
-    # Chốt chùm (Basket): luồng chốt chùm chỉ ghi vào ctx -> KHÔNG đồng bộ đè từ self mỗi giây. Trước đây tab đang mở bị xóa
-    # tạm nghỉ sau chốt chùm sau ~1 giây (vào lệnh lại ngay) và mất khóa chống đóng trùng (rà soát backtest vs live 19/11/2026)
-    "basket_cooldown_until",
-    "is_basket_closing",
-})
+AI_MANAGED_STATE_ATTRS = frozenset()
 
 
 class ThinScrollbar(tk.Canvas):
@@ -1479,23 +618,10 @@ class DatePickerDialog:
         self.dialog.destroy()
 
 
-from trading_modules.trading_window import is_trading_window_blocked
-from trading_modules.risk import calc_effective_max_sl, calc_effective_max_sl_ai
 from trading_modules.param_rules import validate_param_values
 from trading_modules.pnl_calendar import PnlCalendarDialog, daily_pnl
-from trading_modules.kronos_engine import fast_predict_scenarios
 from trading_modules.symbol_profile import symbol_tolerances
-from trading_modules.tick_resample import resample_ticks_to_s1
-from trading_modules.position_rules import step_position
-from trading_modules.scenario_scoring import score_scenarios
-from trading_modules.indicators import calculate_atr
-from trading_modules.kronos_sampling import compute_adaptive_sampling_params
-from trading_modules.backtest_report import _BT_WIN_EPS, build_backtest_report, format_backtest_report, export_backtest_csv
-from trading_modules.ai_selfcheck import selfcheck_step, new_state as selfcheck_new_state, clean_state as selfcheck_clean_state
 from trading_modules.signal_parser import parse_signal, pick_tp, zone_deviation, entry_levels, is_be_message, shift_round_levels
-from trading_modules.paper_broker import PaperBroker, is_paper_ticket
-# Cách vào lệnh của bot (Mục 1, 08/12/2026): AI hoặc lệnh chờ 2 đầu BUY STOP + SELL STOP theo nến
-TRADE_METHODS = ("Phân tích AI", "Buy Sell 2 đầu")
 
 
 class _UiSafeRLock:
@@ -1566,58 +692,17 @@ class KronosDesktopApp:
         self._new_version_tag = ""
 
         self.local_cache = {}
-        self.initial_r_cache = {}  # Lưu khoảng cách 1R (|Entry - SL ban đầu|) theo từng ticket
-        self._initial_r_saved = {}  # Bản đã ghi ra file gần nhất (A11): chỉ ghi lại khi cache thay đổi
-        self._load_initial_r_cache()  # A11: nạp lại 1R của các lệnh còn mở sau khi khởi động lại
-        self._ai_selfcheck_persist = True  # Chỉ app thật lưu điểm tự chấm AI ra file (bộ phát lại/backtest không có cờ này)
         self._cm_protect_path = os.path.join(SETTINGS_DIR, "protected_tickets.json")  # lệnh GIỮ (/giu), chỉ app thật lưu file
         self._pa_path = os.path.join(SETTINGS_DIR, "price_alerts.json")  # cảnh báo giá Telegram (cb), chỉ app thật lưu file
-        self._ss_path = os.path.join(SETTINGS_DIR, "stop_pairs.json")  # lệnh chờ 2 đầu (08/12), chỉ app thật
         self._mm_managed_path = os.path.join(SETTINGS_DIR, "manual_managed.json")  # lệnh tay bot quản lý (06/12), chỉ app thật
         self._sigcopy_free_run_path = os.path.join(SETTINGS_DIR, "sigcopy_free_run.json")  # lệnh đã chốt 50% -> gồng tự do (15/12)
         self._p50_path = os.path.join(SETTINGS_DIR, "partial_close_targets.json")  # hẹn chốt 50% theo giá <ID> chot 50 <giá> (15/12)
-        self.pending_be_exit_tickets = set()  # Lưu các ticket đang âm bị AI báo đảo chiều -> chờ hồi về Entry thoát
-        self.pending_pullback_order = None  # Lưu tín hiệu chờ giá hồi về <= SL tối đa (1 giá = 10 pip) mới vào lệnh
-        self.daily_limit_locked_date = None  # Ngày (YYYY-MM-DD) đã chạm mục tiêu Lãi/Lỗ ngày -> Dừng giao dịch hết ngày
-        self.daily_limit_reason = ""
-        self.daily_limit_locked_kind = None
-        self.daily_limit_locked_threshold = 0.0
-        self.cached_daily_pnl = 0.0
-        self.cached_win_rate = 0.0
-        self.cached_win_count = 0
-        self.cached_loss_count = 0
-        self.cached_be_count = 0
-        self.cached_closed_count = 0
-        self.consec_loss_count = 0  # Chuỗi lệnh thua liên tiếp hiện tại trong ngày
-        self.cooldown_until = None  # Thời điểm hết hạn tạm ngừng sau chuỗi thua
-        self.last_cooldown_deal_ticket = None
-        self.basket_cooldown_until = None  # Thời điểm hết hạn tạm nghỉ sau khi chốt lời chùm lệnh
-        self.fast_sl_cooldown_until = None  # Thời điểm hết hạn tạm ngừng khi có lệnh dính SL < 5 phút
-        self.last_fast_sl_deal_ticket = None
-        self.is_basket_closing = False  # Khóa bảo vệ chống đóng lặp nhiều luồng khi chốt chùm
         self.left_menu_visible = False  # Mặc định thu gọn vào
         self.drawer_width = 465  # Mở rộng menu trái (14/12/2026) để không bị cắt chữ, icon (?) và gợi ý giá
         self.drawer_x = -self.drawer_width - 5
         self._drawer_anim_job = None
-        self.auto_loop_running = False
-        self.is_analyzing = False
-        self.last_candle_time = None
-        self.last_ana_candle_time = None
-        self.last_recommendation = None
         self.heartbeat_toggle = False
         self._loading_settings = False
-
-        # Chế độ hiển thị biểu đồ: "LIVE_POSITIONS" (Tab 1) hoặc "AI_FORECAST" (Tab 2)
-        self.chart_mode = "LIVE_POSITIONS"
-
-        # Lưu trữ dữ liệu dự báo gần nhất
-        self.cached_scenarios = None
-        self.cached_mean_df = None
-        self.cached_action = None
-        self.cached_sl = None
-        self.cached_tp = None
-        self.cached_df_hist = None
-        self.cached_df_analysis = None
 
         # Trạng thái tương tác biểu đồ kiểu TradingView (Zoom / Pan / Kéo thanh giá Y-Scale & X-Scale / Chuột phải Reset)
         self.user_zoomed = False
@@ -1655,8 +740,6 @@ class KronosDesktopApp:
         self._cached_pid_magic = {}
         self._pid_magic_backoff = {}
         self._logged_magic_fail_pids = set()
-        self._ai_scan_lock = threading.Lock()
-        self._ai_inference_lock = threading.RLock()
         self._mt5_lock = _UiSafeRLock(lambda: getattr(getattr(self, "root", None), "tk", None))
         self._log_file_lock = threading.Lock()
         self._order_guard_lock = threading.Lock()
@@ -1664,20 +747,10 @@ class KronosDesktopApp:
         self._ui_call_queue = queue.SimpleQueue()
         self._ui_hb_mono = None
         self._pos_action_in_flight = set()
-        self._order_in_flight = {"XAUUSD": False, "BTCUSD": False}
         self._modify_fail_until = {}  # ticket -> mốc time.monotonic() được phép sửa SL/TP lại (backoff 15s)
         self._modify_fail_log_ts = {}  # ticket -> mốc log lỗi sửa SL/TP gần nhất (1 lần/15s/ticket)
-        self._last_order_open_mono = {"XAUUSD": 0.0, "BTCUSD": 0.0}
-        self._last_order_candle_ts = {"XAUUSD": None, "BTCUSD": None}
-        self._auto_worker_token = {"XAUUSD": 0, "BTCUSD": 0}
         self._last_mt5_order_mono = 0.0
-        self._ai_queue = queue.Queue()
-        self._ai_queue_lock = threading.Lock()
-        self._ai_queued_profiles = set()
-        self._ai_current_running_pk = None
         self._app_closing = False
-        self._sig_title = "⚪ ĐANG TẢI DỮ LIỆU & PHÂN TÍCH AI..."
-        self._sig_color = GOLD_ACCENT
         self.active_profile_key = "XAUUSD"
         self.profile_settings = {
             "XAUUSD": dict(DEFAULT_PROFILE_SETTINGS["XAUUSD"]),
@@ -1691,18 +764,7 @@ class KronosDesktopApp:
             "XAUUSD": self._create_empty_profile_ctx("XAUUSD"),
             "BTCUSD": self._create_empty_profile_ctx("BTCUSD"),
         }
-        self.pos_tree_by_profile = {}
-        self.pos_summary_lbl_by_profile = {}
-        self.pred_tree_by_profile = {}
-        self.pred_title_by_profile = {}
         self.log_text_by_profile = {}
-        self.side_drawer_by_profile = {}
-        self.side_paned_by_profile = {}
-        self.side_sub_frames_by_profile = {}
-        self.side_mode_btns_by_profile = {}
-        self.side_toggle_btn_by_profile = {}
-        # Biểu đồ KHÔNG vẽ dự báo AI (người dùng yêu cầu 01/12/2026): chỉ vẽ lệnh (bot/tay/signal), lệnh chờ, lịch sử
-        self.show_ai_chart_overlay = False
         self.cross_vline = None
         self.cross_hline = None
         self.cross_price_annot = None
@@ -1711,12 +773,6 @@ class KronosDesktopApp:
         self._last_hover_xy = None
         self._saved_bottom_panel_h = self.BOTTOM_PANEL_DEFAULT_H
         self.right_paned = None
-
-        # Trạng thái hiển thị % trên nút Reload Pill góc phải trên & đồng bộ trạng thái Bot
-        self._scan_pct = 100.0
-        self._scan_target_pct = 100.0
-        self._scan_anim_job = None
-        self._last_detail_prefix = None
 
         # Trạng thái cửa sổ kiểu MacBook (Traffic Light Minimize / Maximize / Close + Kéo thanh tiêu đề)
         self._win_maximized = False
@@ -1744,29 +800,12 @@ class KronosDesktopApp:
         # Nhớ tin đang có nút qua lần mở app sau (cập nhật/khởi động lại), để tin cũ không còn sót nút (21/11/2026)
         self._tg_kb_state_file = os.path.join(SETTINGS_DIR, "telegram_kb_state.json")
 
-        # Trạng thái Module Kiểm thử Chiến Lược (Backtest Tick-Level Engine)
-        self._backtest_unlocked = False
-        self._bt_cancel_flag = False
-        self._bt_worker_thread = None
-        self._bt_trades_cache = []
-        self._bt_equity_points = []
-        self.bt_sym_var = tk.StringVar(value="XAUUSDm")
-        self.bt_tf_var = tk.StringVar(value="M5")
-        self.bt_start_var = tk.StringVar(value=(datetime.now(tz=VN_TZ) - timedelta(days=7)).strftime("%Y-%m-%d"))
-        self.bt_end_var = tk.StringVar(value=datetime.now(tz=VN_TZ).strftime("%Y-%m-%d"))
-        self.bt_capital_var = tk.StringVar(value="1000")
-        self.bt_lot_var = tk.StringVar(value="0.02")
-        self.bt_pass_var = tk.StringVar()
-        self.bt_data_precision_var = tk.StringVar(value="⚡ Nến Tick 1s (S1)")
-        self.bt_use_ai_var = tk.BooleanVar(value=True)
         # Tab LỆNH TAY: cài đặt RIÊNG từng mã Vàng/BTC (không thuộc hồ sơ tab), lưu khóa "manual_mgr" trong user_settings.json
         self.manual_mgr_vars = {
             pk: {"enabled": tk.BooleanVar(value=False), "trigger_r": tk.StringVar(value=d["trigger_r"]),
                  "be_plus": tk.StringVar(value=d["be_plus"]), "sl_usd": tk.StringVar(value=d["sl_usd"]),
                  "tp_usd": tk.StringVar(value=d["tp_usd"]), "trail_usd": tk.StringVar(value=d.get("trail_usd", "0")),
                  "cover": tk.BooleanVar(value=False), "own_only": tk.BooleanVar(value=bool(d.get("own_only", True))),
-                 "ss_dist": tk.StringVar(value=d.get("ss_dist", "1")), "ss_lot": tk.StringVar(value=d.get("ss_lot", "0.01")),
-                 "ss_mode": tk.StringVar(value=d.get("ss_mode", "Giá hiện tại")),
                  "pip": tk.StringVar(value=d.get("pip", "0.1")),
                  **({"symbol": tk.StringVar(value=d["symbol"])} if "symbol" in d else {})}
             for pk, d in self.MANUAL_MGR_DEFAULTS.items()
@@ -1779,7 +818,6 @@ class KronosDesktopApp:
 
         self._cleanup_workspace_junk()
         self._init_file_logger()
-        self._install_paper_broker()
         self._setup_styles()
         self._build_ui()
         self.load_user_settings()
@@ -1791,10 +829,6 @@ class KronosDesktopApp:
         self.root.bind("<ButtonPress>", lambda e: self._hide_hover_note(), add="+")
         self.root.bind("<Escape>", lambda e: self._hide_hover_note(), add="+")
 
-        # Khởi động luồng Hàng Đợi Phân Tích AI (FIFO Queue Worker) tuần tự, đảm bảo XAUUSD & BTCUSD không bao giờ tranh chấp hay trộn dữ liệu
-        self._ai_queue_worker_thread = threading.Thread(target=self._ai_queue_consumer_loop, daemon=True)
-        self._ai_queue_worker_thread.start()
-
         # Khởi động luồng gửi tin và luồng điều khiển Telegram từ xa qua điện thoại
         threading.Thread(target=self._telegram_dispatcher_loop, daemon=True).start()
         self._tg_poll_gen = 0
@@ -1802,74 +836,18 @@ class KronosDesktopApp:
         self._tg_start_polling()
         threading.Thread(target=self._tg_poll_watchdog_loop, daemon=True).start()
 
-        # Khởi động kết nối, chạy phân tích AI lần đầu tự động và bật luồng Real-Time
+        # Khởi động kết nối MT5 và luồng Real-Time; không còn AI phân tích lần đầu nên đóng màn hình chờ sau 1,5 giây
         self.root.after(150, self.check_mt5_connection)
-        self.root.after(350, self.trigger_single_scan)
-        self.root.after(600, self._restore_auto_running_after_update)
+        self.root.after(1500, self._finish_startup_loading)
         self.root.after(1000, self._realtime_tick_loop)
         self.root.after(2000, self._check_update_on_startup)
         # Bơm hàng đợi giao diện của luồng nền + luồng canh treo giao diện (chỉ ghi log chẩn đoán)
         self.root.after(30, self._ui_queue_pump)
         threading.Thread(target=self._ui_freeze_watchdog_loop, daemon=True).start()
 
-    def _restore_auto_running_after_update(self):
-        """Khôi phục tự động trạng thái công tắc AUTO RUNNING của các Tab ngay sau khi ứng dụng tự khởi động lại từ bản cập nhật OTA."""
-        try:
-            running_list = getattr(self, "_pending_restore_running_profiles", None)
-            if not running_list:
-                return
-            self._pending_restore_running_profiles = []
-            for pk in running_list:
-                if pk in ("XAUUSD", "BTCUSD") and not self.profile_ctx.get(pk, {}).get("auto_loop_running", False):
-                    self.start_auto_scan(profile_key=pk)
-            self.log(
-                f"🚀 [TỰ ĐỘNG ÁP DỤNG SAU CẬP NHẬT v{self.app_version}] Đã nạp toàn bộ cài đặt mới, khôi phục trạng thái AUTO ({', '.join(running_list)}) và gửi Request cho AI phân tích lại!"
-            )
-        except Exception as e:
-            self.log_error("RESTORE_AUTO_AFTER_UPDATE", e, show_in_ui=False)
-
     def _create_empty_profile_ctx(self, profile_key: str) -> dict:
-        """Khởi tạo bộ trạng thái độc lập cho từng Tab (XAUUSD / BTCUSD)."""
-        sym_default = DEFAULT_PROFILE_SETTINGS.get(profile_key, {}).get("symbol", profile_key)
-        return {
-            "auto_loop_running": False,
-            "is_analyzing": False,
-            "last_candle_time": None,
-            "last_ana_candle_time": None,
-            "_last_ai_scan_config_sig": None,
-            "last_recommendation": None,
-            "pending_pullback_order": None,
-            "daily_limit_locked_date": None,
-            "daily_limit_reason": "",
-            "daily_limit_locked_kind": None,
-            "daily_limit_locked_threshold": 0.0,
-            "cached_daily_pnl": 0.0,
-            "cached_win_rate": 0.0,
-            "cached_win_count": 0,
-            "cached_loss_count": 0,
-            "cached_be_count": 0,
-            "cached_closed_count": 0,
-            "consec_loss_count": 0,
-            "cooldown_until": None,
-            "last_cooldown_deal_ticket": None,
-            "basket_cooldown_until": None,
-            "fast_sl_cooldown_until": None,
-            "last_fast_sl_deal_ticket": None,
-            "is_basket_closing": False,
-            "cached_scenarios": None,
-            "cached_mean_df": None,
-            "cached_action": None,
-            "cached_sl": None,
-            "cached_tp": None,
-            "cached_df_hist": None,
-            "cached_df_analysis": None,
-            "user_zoomed": False,
-            "saved_xlim": None,
-            "saved_ylim": None,
-            "_last_detail_prefix": None,
-            "_sig_title": f"⏳ ĐANG TẢI DỮ LIỆU & PHÂN TÍCH AI ({sym_default})...",
-            "_sig_color": GOLD_ACCENT,
-        }
+        """Trạng thái riêng từng tab XAUUSD / BTCUSD (18/12/2026: chỉ còn trạng thái xem biểu đồ)."""
+        return {"user_zoomed": False, "saved_xlim": None, "saved_ylim": None}
 
     def _ui_after(self, delay_ms: int, fn, *args):
         """Gọi hàm cập nhật giao diện an toàn từ mọi luồng (Thread-Safe).
@@ -2023,31 +1001,8 @@ class KronosDesktopApp:
             smap = self._get_settings_vars_map()
             self.profile_settings[pk] = {k: v.get() for k, v in smap.items()}
 
-    def _update_forecast_tab_header(self):
-        """Cập nhật thanh tiêu đề Bảng 6 nến dự báo AI tích hợp trong từng Tab (XAUUSD / BTCUSD)."""
-        for pk_i in ("XAUUSD", "BTCUSD"):
-            cfg = self.profile_settings.get(pk_i, DEFAULT_PROFILE_SETTINGS.get(pk_i, {}))
-            sym = str(cfg.get("symbol", pk_i)).strip()
-            ana_tf = str(cfg.get("analysis_tf", cfg.get("tf", "M5"))).strip()
-            scalp_tf = str(cfg.get("tf", "M5")).strip()
-            tf_desc = f"Khung {ana_tf}" if ana_tf == scalp_tf else f"AI {ana_tf} -> Scalp {scalp_tf}"
-            try:
-                lbl = getattr(self, "pred_title_by_profile", {}).get(pk_i)
-                if lbl is not None and lbl.winfo_exists():
-                    lbl.config(
-                        text=f"📌 6 NẾN DỰ BÁO AI: {sym} ({tf_desc})",
-                        fg=GOLD_ACCENT if pk_i == "XAUUSD" else CYAN_LIVE
-                    )
-            except Exception:
-                pass
-        pk = self.active_profile_key
-        if pk in getattr(self, "pred_tree_by_profile", {}):
-            self.tree = self.pred_tree_by_profile[pk]
-        if pk in getattr(self, "log_text_by_profile", {}):
-            self.log_text = self.log_text_by_profile[pk]
-
     def _sync_active_ctx_to_self(self):
-        """Nạp toàn bộ trạng thái, thông số Menu, công tắc AUTO và bảng lệnh của Tab đang chọn lên giao diện."""
+        """Nạp trạng thái biểu đồ + thông số Menu của tab đang chọn lên giao diện."""
         pk = self.active_profile_key
         ctx = self.profile_ctx[pk]
         for attr in PROFILE_STATE_ATTRS:
@@ -2059,92 +1014,30 @@ class KronosDesktopApp:
             for k, var in smap.items():
                 if k in prof_cfg:
                     var.set(prof_cfg[k])
-            self.auto_trade_var.set(bool(self.auto_loop_running))
         finally:
             self._loading_settings = False
-        if pk in self.pos_tree_by_profile:
-            self.pos_tree = self.pos_tree_by_profile[pk]
-        if pk in self.pos_summary_lbl_by_profile:
-            self.pos_summary_lbl = self.pos_summary_lbl_by_profile[pk]
         if hasattr(self, "drawer_title_lbl"):
             self.drawer_title_lbl.config(text=f"BẢNG ĐIỀU KHIỂN & CÀI ĐẶT ({pk})")
-        self._update_forecast_tab_header()
 
     def _switch_active_profile(self, target_key: str):
-        """Chuyển đổi dứt khoát giữa Tab XAUUSD và Tab BTCUSD: của Tab nào chỉ hiển thị đúng Tab đó."""
+        """Đổi mã biểu đồ / bộ cài đặt tab giữa XAUUSD và BTCUSD (nút Vàng / BTC trên thanh công cụ biểu đồ)."""
         if target_key not in ("XAUUSD", "BTCUSD"):
             return
         if target_key != self.active_profile_key:
-            self._sync_self_to_active_ctx(include_ai_state=False)
+            self._sync_self_to_active_ctx()
             self.active_profile_key = target_key
             self._sync_active_ctx_to_self()
-            self._pip_refresh_all()  # ô Mục 8 hiện số pip theo mã tab mới (11/12/2026)
+            self._pip_refresh_all()
             self.save_user_settings()
-        else:
-            if target_key in self.pos_tree_by_profile:
-                self.pos_tree = self.pos_tree_by_profile[target_key]
-            if target_key in self.pos_summary_lbl_by_profile:
-                self.pos_summary_lbl = self.pos_summary_lbl_by_profile[target_key]
-            if hasattr(self, "drawer_title_lbl"):
-                self.drawer_title_lbl.config(text=f"BẢNG ĐIỀU KHIỂN & CÀI ĐẶT ({target_key})")
-            self._update_forecast_tab_header()
-
-        # Cập nhật công tắc AUTO và nút Reload theo đúng trạng thái của Tab đang mở
-        self._draw_toggle_switch()
-        if self.is_analyzing:
-            self._start_scan_progress_anim()
-        else:
-            self._scan_pct = 100.0
-            self._scan_target_pct = 100.0
-            self._draw_reload_pill()
-
-        # Đồng bộ nút khung thời gian hiển thị trên thanh công cụ biểu đồ
+        elif hasattr(self, "drawer_title_lbl"):
+            self.drawer_title_lbl.config(text=f"BẢNG ĐIỀU KHIỂN & CÀI ĐẶT ({target_key})")
+        for k, b in getattr(self, "chart_sym_btns", {}).items():
+            try:
+                b.config(bg=GOLD_ACCENT if k == target_key else "#222c3c", fg="#000000" if k == target_key else TEXT_MAIN)
+            except Exception:
+                pass
         active_view_tf = getattr(self, "chart_view_tf_by_profile", {}).get(target_key, self.tf_var.get().strip())
         self._highlight_active_tf_btn(active_view_tf)
-
-        # Cập nhật hộp tín hiệu (Signal Box) của Tab đang mở
-        sig_title = self._sig_title or f"⏳ ĐANG TẢI DỮ LIỆU & PHÂN TÍCH AI ({self.symbol_var.get().strip()})..."
-        sig_color = self._sig_color or GOLD_ACCENT
-        self.signal_title_lbl.config(text=sig_title, fg=sig_color)
-        if self._last_detail_prefix:
-            self.signal_detail_lbl.config(text=self._last_detail_prefix)
-        else:
-            self.signal_detail_lbl.config(
-                text="💡 Rê chuột: Crosshair | Lăn chuột: Co giãn nến | Kéo chuột: Di chuyển | Chuột phải / Nháy đúp: Reset."
-            )
-        self._update_bot_status_bar(target_key)
-
-        # Cập nhật bảng 6 cây nến dự báo AI theo đúng Tab đang mở
-        if hasattr(self, "tree"):
-            for row in self.tree.get_children():
-                self.tree.delete(row)
-            if self.cached_mean_df is not None:
-                for _, r in self.cached_mean_df.iterrows():
-                    ts_str = r["timestamps"].strftime("%Y-%m-%d %H:%M")
-                    self.tree.insert(
-                        "", tk.END,
-                        values=(ts_str, f"{r['open']:.2f}", f"{r['high']:.2f}", f"{r['low']:.2f}", f"{r['close']:.2f}")
-                    )
-
-        # Cập nhật ngay giá Live, bảng lệnh đang mở và thông tin nhanh cho Tab vừa chọn
-        try:
-            with self._mt5_lock:
-                mt5_ready = bool(MT5_AVAILABLE and self._mt5_initialize())
-            if mt5_ready:
-                sym = self.symbol_var.get().strip()
-                tf_s = self.tf_var.get().strip()
-                with self._mt5_lock:
-                    mt5.symbol_select(sym, True)
-                    tick = mt5.symbol_info_tick(sym)
-                pos_cnt, tot_prof = self._update_open_positions_and_manage(sym, profile_key=target_key)
-                self._check_daily_profit_loss_limits(tot_prof, tick, profile_key=target_key)
-                self._update_left_quick_info(sym, tf_s, tick, pos_cnt, tot_prof)
-        except Exception:
-            pass
-
-        # Nếu Tab vừa chuyển sang chưa có dữ liệu nến/dự báo AI -> Đưa vào hàng đợi quét AI cho Tab đó
-        if self.cached_df_hist is None and not self.is_analyzing:
-            self.trigger_single_scan(profile_key=target_key)
 
     def _cleanup_workspace_junk(self):
         """Tự động dọn dẹp mọi thư mục đệm (__pycache__, .pytest_cache, file .pyc/.tmp/.log) nếu có phát sinh."""
@@ -2206,7 +1099,7 @@ class KronosDesktopApp:
         self.loading_title_lbl.pack(pady=(0, 6))
 
         self.loading_sub_lbl = tk.Label(
-            center_box, text="Đang khởi tạo kết nối MetaTrader 5 & Mô hình AI...",
+            center_box, text="Đang khởi tạo kết nối MetaTrader 5...",
             bg="#0d1119", fg="#8b98a9", font=("Segoe UI", 9)
         )
         self.loading_sub_lbl.pack(pady=(0, 14))
@@ -2221,163 +1114,6 @@ class KronosDesktopApp:
         )
 
         self._animate_startup_loader()
-
-    def _set_loading_stage(self, target_pct: float, sub_text: str):
-        self._scan_target_pct = max(self._scan_target_pct, float(target_pct))
-        if not self._is_initial_loading:
-            return
-        self._loading_target_pct = max(self._loading_target_pct, float(target_pct))
-        self._ui_after(0, lambda: self.loading_sub_lbl.config(text=sub_text) if hasattr(self, "loading_sub_lbl") and self.loading_sub_lbl.winfo_exists() else None)
-
-    @staticmethod
-    def _draw_capsule(canvas: tk.Canvas, x1: float, y1: float, x2: float, y2: float, fill: str, outline: str = "", width: int = 1):
-        """Vẽ hình viên thuốc bo tròn 2 đầu tuyệt đối mượt (Stadium/Pill) bằng 2 hình tròn + hình chữ nhật giữa."""
-        h = max(y2 - y1, 2.0)
-        r = h / 2.0
-        if x2 - x1 < h:
-            x2 = x1 + h
-        if outline and width > 0:
-            canvas.create_oval(x1, y1, x1 + h, y2, fill=fill, outline=outline, width=width)
-            canvas.create_oval(x2 - h, y1, x2, y2, fill=fill, outline=outline, width=width)
-            canvas.create_rectangle(x1 + r, y1, x2 - r, y2, fill=fill, outline="")
-            canvas.create_line(x1 + r, y1, x2 - r, y1, fill=outline, width=width)
-            canvas.create_line(x1 + r, y2, x2 - r, y2, fill=outline, width=width)
-        else:
-            canvas.create_oval(x1, y1, x1 + h, y2, fill=fill, outline="")
-            canvas.create_oval(x2 - h, y1, x2, y2, fill=fill, outline="")
-            canvas.create_rectangle(x1 + r, y1, x2 - r, y2, fill=fill, outline="")
-
-    def _draw_reload_pill(self):
-        """Vẽ nút Reload dạng viên thuốc bo tròn kèm thanh tiến trình và % trực quan."""
-        if not hasattr(self, "reload_canvas") or not self.reload_canvas.winfo_exists():
-            return
-        c = self.reload_canvas
-        c.delete("all")
-        w, h = 118, 32
-        x1, y1, x2, y2 = 2, 2, w - 2, h - 2
-
-        if self.is_analyzing:
-            self._draw_capsule(c, x1, y1, x2, y2, fill="#161d2a", outline="#f0b90b", width=1)
-            pct = min(max(self._scan_pct, 4.0), 100.0)
-            fill_w = max((x2 - x1 - 4) * (pct / 100.0), y2 - y1 - 4)
-            self._draw_capsule(c, x1 + 2, y1 + 2, min(x1 + 2 + fill_w, x2 - 2), y2 - 2, fill="#264653", outline="")
-            c.create_text(
-                w / 2, h / 2,
-                text=f"⏳ {int(round(pct))}%",
-                fill=GOLD_ACCENT,
-                font=("Segoe UI", 9, "bold")
-            )
-        else:
-            bg_col = "#243044"
-            self._draw_capsule(c, x1, y1, x2, y2, fill=bg_col, outline="#3d4f6d", width=1)
-            c.create_text(
-                w / 2, h / 2,
-                text="✓ 100%",
-                fill="#10b981",
-                font=("Segoe UI", 9, "bold")
-            )
-
-    def _start_scan_progress_anim(self):
-        self._scan_pct = 8.0
-        self._scan_target_pct = 24.0
-        if self._scan_anim_job is not None:
-            try:
-                self.root.after_cancel(self._scan_anim_job)
-            except Exception:
-                pass
-            self._scan_anim_job = None
-        self._draw_reload_pill()
-        self._step_scan_progress_anim()
-
-    def _step_scan_progress_anim(self):
-        if not self.is_analyzing:
-            return
-        if self._scan_pct < self._scan_target_pct:
-            diff = self._scan_target_pct - self._scan_pct
-            self._scan_pct = min(self._scan_target_pct, self._scan_pct + max(0.8, diff * 0.22))
-        elif self._scan_pct < 95.0:
-            self._scan_pct = min(95.0, self._scan_pct + 0.25)
-        self._draw_reload_pill()
-        self._scan_anim_job = self.root.after(60, self._step_scan_progress_anim)
-
-    def _finish_scan_progress_anim(self):
-        if self._scan_anim_job is not None:
-            try:
-                self.root.after_cancel(self._scan_anim_job)
-            except Exception:
-                pass
-            self._scan_anim_job = None
-        self._scan_pct = 100.0
-        self._scan_target_pct = 100.0
-        self._draw_reload_pill()
-
-    @staticmethod
-    def _lerp_hex_color(c1_hex: str, c2_hex: str, t: float) -> str:
-        """Nội suy màu mượt mà giữa 2 mã HEX (#RRGGBB)."""
-        t = max(0.0, min(1.0, float(t)))
-        r1, g1, b1 = int(c1_hex[1:3], 16), int(c1_hex[3:5], 16), int(c1_hex[5:7], 16)
-        r2, g2, b2 = int(c2_hex[1:3], 16), int(c2_hex[3:5], 16), int(c2_hex[5:7], 16)
-        r = int(r1 + (r2 - r1) * t)
-        g = int(g1 + (g2 - g1) * t)
-        b = int(b1 + (b2 - b1) * t)
-        return f"#{r:02x}{g:02x}{b:02x}"
-
-    def _draw_toggle_switch(self, progress: float = None):
-        """Vẽ công tắc gạt (Toggle Switch) bo tròn mềm mại cho START / STOP với thanh trượt mượt mà (0.0 = STOPPED, 1.0 = RUNNING)."""
-        if not hasattr(self, "toggle_switch_canvas") or not self.toggle_switch_canvas.winfo_exists():
-            return
-        c = self.toggle_switch_canvas
-        c.delete("all")
-        w, h = 118, 32
-        x1, y1, x2, y2 = 2, 2, w - 2, h - 2
-        knob_d = (y2 - y1) - 6
-
-        if progress is None:
-            progress = 1.0 if self.auto_loop_running else 0.0
-        self._toggle_progress = progress
-
-        # Tọa độ giới hạn của nút tròn di chuyển
-        kx1_min = x1 + 3
-        kx1_max = (x2 - 3) - knob_d
-        kx1 = kx1_min + progress * (kx1_max - kx1_min)
-        kx2 = kx1 + knob_d
-
-        # Màu sắc chuyển dịch mượt mà giữa STOPPED (#222a3a / #f6465d) và RUNNING (#0ecb81 / #17e896)
-        bg_col = self._lerp_hex_color("#222a3a", "#0ecb81", progress)
-        border_col = self._lerp_hex_color("#f6465d", "#17e896", progress)
-        knob_col = self._lerp_hex_color("#f6465d", "#ffffff", progress)
-
-        self._draw_capsule(c, x1, y1, x2, y2, fill=bg_col, outline=border_col, width=1)
-        c.create_oval(kx1, y1 + 3, kx2, y2 - 3, fill=knob_col, outline="")
-
-        if progress >= 0.5:
-            c.create_text(
-                (x1 + kx1) / 2 + 4, h / 2,
-                text="RUNNING",
-                fill="#071a12",
-                font=("Segoe UI", 8, "bold")
-            )
-        else:
-            c.create_text(
-                (kx2 + x2) / 2 - 2, h / 2,
-                text="STOPPED",
-                fill="#f6465d",
-                font=("Segoe UI", 8, "bold")
-            )
-
-    def _animate_toggle_switch(self, target_on: bool, step: int = 1, total_steps: int = 6):
-        """Hiệu ứng gạt công tắc trượt mượt mà (Smooth Glide Animation ~60ms) chuẩn cảm ứng 60FPS."""
-        if not hasattr(self, "toggle_switch_canvas") or not self.toggle_switch_canvas.winfo_exists():
-            return
-        t = step / float(total_steps)
-        # Cosine ease-in-out curve
-        ease_t = 0.5 * (1.0 - math.cos(math.pi * t))
-        prog = ease_t if target_on else (1.0 - ease_t)
-        self._draw_toggle_switch(progress=prog)
-        if step < total_steps:
-            self.root.after(10, self._animate_toggle_switch, target_on, step + 1, total_steps)
-        else:
-            self._draw_toggle_switch(progress=1.0 if target_on else 0.0)
 
     def _animate_startup_loader(self):
         if not self._is_initial_loading or not hasattr(self, "loading_overlay") or not self.loading_overlay.winfo_exists():
@@ -2747,13 +1483,6 @@ class KronosDesktopApp:
                 pass
             self._version_blink_after_id = None
 
-    def _setup_backtest_tab(self):
-        """Khởi tạo tab Backtest nếu chưa có trong bottom_notebook."""
-        if hasattr(self, "bottom_notebook") and not hasattr(self, "backtest_tab"):
-            self.backtest_tab = tk.Frame(self.bottom_notebook, bg=PANEL_BG)
-            self.bottom_notebook.add(self.backtest_tab, text="🔒 BACKTEST (ADMIN)")
-            self._build_backtest_tab_ui(self.backtest_tab)
-
     def _on_update_hot_applied(self, success: bool, new_version: str = ""):
         """
         Xử lý ngay sau khi gói cập nhật OTA đã tải xong:
@@ -2770,12 +1499,6 @@ class KronosDesktopApp:
         self._stop_version_badge_blink()
 
         # 1. Lưu lại cài đặt hiện tại và ghi nhớ trạng thái AUTO của từng Tab (XAUUSD / BTCUSD) trước khi làm mới
-        prev_active_pk = getattr(self, "active_profile_key", "XAUUSD")
-        running_profiles = [
-            pk for pk in ("XAUUSD", "BTCUSD")
-            if self.profile_ctx.get(pk, {}).get("auto_loop_running", False)
-            or (pk == prev_active_pk and getattr(self, "auto_loop_running", False))
-        ]
         try:
             self.save_user_settings(show_feedback=False)
         except Exception:
@@ -2786,10 +1509,6 @@ class KronosDesktopApp:
         if getattr(self, "updater", None) is not None:
             try:
                 self._app_closing = True
-                self.auto_loop_running = False
-                for pk in self.profile_ctx:
-                    self.profile_ctx[pk]["auto_loop_running"] = False
-                    self._auto_worker_token[pk] = self._auto_worker_token.get(pk, 0) + 1
                 self.log(f"🎉 [CẬP NHẬT] Đã nâng cấp lên v{v_str}, đang khởi động lại ứng dụng...")
             except Exception:
                 pass
@@ -2891,18 +1610,8 @@ class KronosDesktopApp:
 
         # 3. Khởi tạo bổ sung các thuộc tính mới (nếu phiên bản mới vừa thêm vào __init__)
         default_new_attrs = {
-            "show_ai_chart_overlay": False,
             "_chart_pred_gap": 0,
-            "pos_tree_by_profile": {},
-            "pos_summary_lbl_by_profile": {},
-            "pred_tree_by_profile": {},
-            "pred_title_by_profile": {},
             "log_text_by_profile": {},
-            "side_drawer_by_profile": {},
-            "side_paned_by_profile": {},
-            "side_sub_frames_by_profile": {},
-            "side_mode_btns_by_profile": {},
-            "side_toggle_btn_by_profile": {},
             "chart_view_tf_by_profile": {"XAUUSD": "M5", "BTCUSD": "M5"},
         }
         for attr_k, attr_def in default_new_attrs.items():
@@ -2942,23 +1651,12 @@ class KronosDesktopApp:
             self.check_mt5_connection()
             self._update_license_badge_ui()
 
-            # Làm mới toàn bộ các luồng Background Worker sang mã nguồn v_str mới
-            for pk in ("XAUUSD", "BTCUSD"):
-                self._auto_worker_token[pk] = self._auto_worker_token.get(pk, 0) + 1
-                if pk in running_profiles:
-                    self.profile_ctx[pk]["auto_loop_running"] = False
-                    self.start_auto_scan(profile_key=pk)
-
-            # Xóa cache chữ ký biểu đồ cũ và lập tức gửi Request cho Backend AI phân tích lại + vẽ lại biểu đồ mới
+            # Xóa cache chữ ký biểu đồ cũ và vẽ lại biểu đồ mới
             self._last_drawn_chart_key = None
             self._last_drawn_pos_sig = None
-            self.trigger_single_scan(profile_key=self.active_profile_key)
-            for pk in running_profiles:
-                if pk != self.active_profile_key:
-                    self.trigger_single_scan(profile_key=pk)
             self._refresh_realtime_chart(force_full_redraw=True)
             self.show_toast(
-                f"✓ Đã nâng cấp v{v_str}, nạp lại Cài đặt & Request Backend AI thành công!",
+                f"✓ Đã nâng cấp v{v_str}, nạp lại Cài đặt thành công!",
                 is_error=False,
                 duration_ms=2500
             )
@@ -3222,29 +1920,18 @@ class KronosDesktopApp:
 
         self.accordion_sections = []
 
-        # Mục 1: 1. Cài đặt cơ bản (Mặc định thu gọn)
+        # Mục 1: Cài đặt cơ bản (18/12/2026: bỏ bot tự động, chỉ còn mã biểu đồ, MT5, hiển thị)
         sec1 = CollapsibleSection(
             menu_body, "1. Cài đặt cơ bản", initially_open=False,
             group_list=self.accordion_sections,
             on_reset=lambda: self.reset_section_settings(1)
         )
-        self.symbol_var = self._add_labeled_entry(sec1.content, "Mã giao dịch MT5:", "XAUUSDm", help_key="symbol")
-        self.analysis_tf_var = self._add_labeled_combo(sec1.content, "Khung phân tích AI:", ["M1", "M5", "M15", "H1"], "M15", help_key="analysis_tf")
-        self.tf_var = self._add_labeled_combo(sec1.content, "Khung vào lệnh (Scalp):", ["M1", "M5", "M15", "H1"], "M5", help_key="tf")
-        self.lot_var = self._add_labeled_entry(sec1.content, "Khối lượng (Lot):", "0.01", help_key="lot")
+        self.symbol_var = self._add_labeled_entry(sec1.content, "Mã trên MT5 (tab đang mở):", "XAUUSDm", help_key="symbol")
         self._bind_hint_dep(self.symbol_var, clear_upl=True)
-        self._bind_hint_dep(self.lot_var)
-        self.max_pos_var = self._add_labeled_entry(sec1.content, "Số lệnh tối đa:", "3", help_key="max_pos")
-        self.magic_number_var = self._add_labeled_entry(sec1.content, "Magic Number (Mã lệnh):", "20260501", help_key="magic_number")
+        # Khung nến biểu đồ mặc định (chọn nhanh trên thanh công cụ biểu đồ), không hiện ô
+        self.tf_var = tk.StringVar(value="M5")
         self.mt5_path_var = self._add_labeled_entry(sec1.content, "Đường dẫn MT5:", DEFAULT_MT5_PATH, entry_width=18, help_key="mt5_path")
-        self.ai_threads_var = self._add_labeled_combo(sec1.content, "Số luồng AI (CPU):", AI_THREAD_CHOICES, "Auto", help_key="ai_threads")
-        # Cách vào lệnh (người dùng yêu cầu 08/12/2026): Phân tích AI hoặc Buy Sell 2 đầu (không AI)
-        self.trade_method_var = self._add_labeled_combo(sec1.content, "Cách vào lệnh:", list(TRADE_METHODS), TRADE_METHODS[0],
-                                                        help_key="trade_method")
-        # Chế độ LỆNH ẢO (người dùng yêu cầu 01/12/2026): bot AI vào lệnh trong phần mềm, không gửi lên MT5
-        self.paper_trade_var = tk.BooleanVar(value=False)
-        self._add_checkbutton(sec1.content, "Lệnh ẢO (không gửi lệnh lên MT5):", self.paper_trade_var, help_key="paper_trade")
-        # Số nến hiển thị trên biểu đồ (người dùng yêu cầu 09/12/2026): chỉ đổi cách hiển thị, không đổi luật giao dịch
+        # Số nến hiển thị trên biểu đồ (người dùng yêu cầu 09/12/2026): chỉ đổi cách hiển thị
         self.chart_view_bars_var = self._add_labeled_entry(sec1.content, "Số nến hiển thị trên biểu đồ:", "110", help_key="chart_view_bars")
         self.chart_view_bars_var.trace_add("write", lambda *_: self._on_chart_view_bars_changed())
         tk.Button(
@@ -3252,288 +1939,6 @@ class KronosDesktopApp:
             activebackground="#25334c", activeforeground=GOLD_ACCENT,
             font=("Segoe UI", 7, "bold"), relief=tk.FLAT, pady=2, cursor="hand2",
             command=lambda: self.reset_section_settings(1)
-        ).pack(fill=tk.X, pady=(6, 2))
-
-        # Mục 2: 2. Bộ lọc Entry & Nhồi lệnh (Mặc định thu gọn)
-        sec2 = CollapsibleSection(
-            menu_body, "2. Bộ lọc Entry & Nhồi lệnh", initially_open=False,
-            group_list=self.accordion_sections,
-            on_reset=lambda: self.reset_section_settings(2)
-        )
-        def _grp(parent, title):
-            tk.Label(parent, text=f"─── {title} ───", bg=PANEL_BG, fg=GOLD_ACCENT,
-                     font=("Segoe UI", 7, "bold"), pady=4).pack(fill=tk.X)
-
-        # Nhóm 1: Tín hiệu AI
-        _pk_act = lambda: self.active_profile_key
-        _lot_act = lambda: self._live_var_str(self.lot_var)
-        _sym_act = lambda: self._live_var_str(self.symbol_var)
-        _grp(sec2.content, "TÍN HIỆU AI")
-        self.scenarios_var = self._add_labeled_entry(sec2.content, "Số kịch bản AI (Ensemble):", "8", help_key="scenarios")
-        self.consensus_var = self._add_labeled_entry(sec2.content, "Độ đồng thuận tối thiểu (%):", "75", help_key="consensus")
-        self.use_confidence_gate_var = tk.BooleanVar(value=False)
-        self._add_checkbutton(sec2.content, "Cổng độ tin cậy AI (Confidence % ≥ Consensus)", self.use_confidence_gate_var, help_key="use_confidence_gate")
-        self.max_dispersion_var = self._add_labeled_entry(
-            sec2.content, "Độ phân tán tối đa (x ATR, 0=Tắt):", "2.5", help_key="max_dispersion",
-            hint={"mode": "atr", "pk": _pk_act, "zero_off": True}
-        )
-        self.min_move_var = self._add_labeled_entry(
-            sec2.content, "Biên độ tối thiểu (Giá):", "1.2", help_key="min_move",
-            hint={"mode": "price", "pk": _pk_act}
-        )
-        self.expected_move_k_var = self._add_labeled_entry(
-            sec2.content, "Hệ số k biên độ bù phí (k*Spread):", "3", help_key="expected_move_k",
-            hint={"mode": "spread", "pk": _pk_act}
-        )
-
-        # Nhóm 2: SL & TP
-        _grp(sec2.content, "SL & TP")
-        self.sl_atr_var = self._add_labeled_entry(
-            sec2.content, "Khoảng cách SL AI (x ATR14):", "1.5", help_key="sl_atr",
-            hint={"mode": "atr", "pk": _pk_act}
-        )
-        self.sl_buffer_var = self._add_labeled_entry(
-            sec2.content, "+ Giá an toàn vào SL (Giá):", "0.5", help_key="sl_buffer",
-            hint={"mode": "price", "pk": _pk_act}
-        )
-        self.max_sl_price_var = self._add_labeled_entry(
-            sec2.content, "SL tối đa (Giá, 0=Theo AI):", "5.0", help_key="max_sl_price",
-            hint={"mode": "price", "pk": _pk_act, "zero_text": "=Theo SL AI", "show_usd": True, "lot_fn": _lot_act, "symbol_fn": _sym_act}
-        )
-        self._bind_hint_dep(self.max_sl_price_var)
-        _max_sl_act = lambda: self._live_var_str(self.max_sl_price_var)
-        self.rr_var = self._add_labeled_entry(
-            sec2.content, "Tỷ lệ R:R (0=TP Theo AI):", "2.0", help_key="rr",
-            hint={"mode": "r", "pk": _pk_act, "sl_ref_fn": _max_sl_act, "zero_text": "=TP theo AI"}
-        )
-        self.min_real_rr_var = self._add_labeled_entry(
-            sec2.content, "RR thật tối thiểu (gồm Giá an toàn, 0=Tắt):", "0", help_key="min_real_rr",
-            hint={"mode": "r", "pk": _pk_act, "sl_ref_fn": _max_sl_act, "zero_text": "=0 giá (Tắt)"}
-        )
-
-        # Nhóm 3: Bộ lọc vào lệnh
-        _grp(sec2.content, "BỘ LỌC VÀO LỆNH")
-        self.max_spread_var = self._add_labeled_entry(
-            sec2.content, "Spread tối đa (Giá):", "0.35", help_key="max_spread",
-            hint={"mode": "price", "pk": _pk_act}
-        )
-        self.blocked_trading_windows_var = self._add_labeled_entry(
-            sec2.content, "Khung giờ cấm (UTC+7, phẩy ngăn):", "", help_key="blocked_trading_windows"
-        )
-        self.confirm_entry_pa_var = tk.BooleanVar(value=True)
-        self._add_checkbutton(sec2.content, "Xác nhận Price Action (Tránh bắt dao rơi)", self.confirm_entry_pa_var, help_key="confirm_entry_pa")
-        self.pa_min_confirmations_var = self._add_labeled_combo(
-            sec2.content,
-            "   Số điều kiện PA tối thiểu (1-3):",
-            ["1", "2", "3"],
-            "1",
-            help_key="pa_min_confirmations"
-        )
-        self.pa_fail_open_var = tk.BooleanVar(value=False)
-        self._add_checkbutton(sec2.content, "PA Fail-Open (Cho phép khi mất tick/nến)", self.pa_fail_open_var, help_key="pa_fail_open")
-        # Lọc cấu trúc BOS/CHoCH (trend_filter) và Xung đột cấu trúc 2 khung: ẨN khỏi giao diện (người dùng không dùng nữa).
-        # Biến giữ lại để lưu/nạp cấu hình; trend_filter luôn bị đặt TẮT khi nạp cấu hình (load_user_settings).
-        # Replay vẫn thử lại được: tools/live_replay.py --set trend_filter=True
-        self.trend_filter_var = tk.BooleanVar(value=False)
-        self.structure_conflict_mode_var = tk.StringVar(value="neutral")
-        self.structure_direction_var = tk.BooleanVar(value=False)
-        self._add_checkbutton(sec2.content, "Hướng theo cấu trúc đỉnh/đáy (thử nghiệm)", self.structure_direction_var, help_key="structure_direction")
-
-        # Nhóm 4: Quy tắc nhồi lệnh & chống trùng giá
-        _grp(sec2.content, "QUY TẮC NHỒI LỆNH")
-        self.entry_mode_var = self._add_labeled_combo(
-            sec2.content, "Chế độ nhồi lệnh:",
-            [
-                "Chỉ nhồi khi đã khóa lãi lệnh trước (Risk-Free)",
-                "Nhồi giá tốt hơn (DCA)",
-                "Tự do theo AI (Cách >= khoảng cách tối thiểu)"
-            ],
-            "Chỉ nhồi khi đã khóa lãi lệnh trước (Risk-Free)",
-            help_key="entry_mode"
-        )
-        self.min_entry_spacing_var = self._add_labeled_entry(
-            sec2.content, "Khoảng cách nhồi tối thiểu (Giá):", "1.0", help_key="min_entry_spacing",
-            hint={"mode": "price", "pk": _pk_act}
-        )
-        self.halve_spacing_with_sl_var = tk.BooleanVar(value=True)
-        self._add_checkbutton(sec2.content, "   Chia đôi khoảng cách nhồi khi siết SL (RR < 2R)", self.halve_spacing_with_sl_var, help_key="halve_spacing_with_sl")
-        self.allow_opposite_entry_var = tk.BooleanVar(value=False)
-        self._add_checkbutton(sec2.content, "Vẫn vào lệnh ngược chiều khi lệnh cũ đang âm", self.allow_opposite_entry_var, help_key="allow_opposite_entry")
-        self.one_order_per_candle_var = tk.BooleanVar(value=True)
-        self._add_checkbutton(sec2.content, "Chỉ mở tối đa 1 lệnh mỗi cây nến", self.one_order_per_candle_var, help_key="one_order_per_candle")
-
-        tk.Button(
-            sec2.content, text="↺ Khôi phục mặc định Mục 2 (Bộ lọc Entry & Nhồi lệnh)", bg="#161e2e", fg="#94a3b8",
-            activebackground="#25334c", activeforeground=GOLD_ACCENT,
-            font=("Segoe UI", 7, "bold"), relief=tk.FLAT, pady=2, cursor="hand2",
-            command=lambda: self.reset_section_settings(2)
-        ).pack(fill=tk.X, pady=(6, 2))
-
-        # Mục 3: 3. Quản lý lệnh & Chốt lời (Mặc định thu gọn)
-        sec3 = CollapsibleSection(
-            menu_body, "3. Quản lý lệnh & Chốt lời", initially_open=False,
-            group_list=self.accordion_sections,
-            on_reset=lambda: self.reset_section_settings(3)
-        )
-        tk.Label(sec3.content, text="─── DỜI SL & BẢO VỆ LỆNH ───", bg=PANEL_BG, fg=GOLD_ACCENT,
-                 font=("Segoe UI", 7, "bold"), pady=4).pack(fill=tk.X)
-        self.auto_be_var = tk.BooleanVar(value=True)
-        self._add_checkbutton(sec3.content, "Tự dời SL về đúng Entry theo R:R:", self.auto_be_var, help_key="auto_be")
-        self.be_trigger_r_var = self._add_labeled_entry(
-            sec3.content, "   Mức kích hoạt (R, VD 1.0 = 1R):", "1.0", help_key="be_trigger_r",
-            hint={"mode": "r", "pk": _pk_act, "sl_ref_fn": _max_sl_act}
-        )
-        self.be_plus_price_var = self._add_labeled_entry(
-            sec3.content, "Giá lãi nhỏ cộng vào Entry khi BE+ (Giá):", "0.2", help_key="be_plus_price",
-            hint={"mode": "price", "pk": _pk_act}
-        )
-
-        self.auto_trail_var = tk.BooleanVar(value=True)
-        self._add_checkbutton(sec3.content, "Tự trượt SL khóa lãi (Trailing Stop):", self.auto_trail_var, help_key="auto_trail")
-        self.trail_dist_r_var = self._add_labeled_entry(
-            sec3.content, "   Khoảng cách bám giá (R, chỉ khi bật Trailing):", "0.35", help_key="trail_dist_r",
-            hint={"mode": "r", "pk": _pk_act, "sl_ref_fn": _max_sl_act}
-        )
-
-        self.auto_rev_close_var = tk.BooleanVar(value=True)
-        self._add_checkbutton(sec3.content, "Bảo vệ đảo chiều (Lãi: Chốt | Lỗ: Chờ về Entry+)", self.auto_rev_close_var, help_key="auto_rev_close", fg=GOLD_ACCENT)
-        self.rev_consensus_var = self._add_labeled_entry(sec3.content, "   Đồng thuận đảo chiều - Lệnh chưa BE (%):", "75", help_key="rev_consensus")
-        self.rev_be_consensus_var = self._add_labeled_entry(sec3.content, "   Đồng thuận đảo chiều - Lệnh đã BE (0=Tắt, %):", "90", help_key="rev_be_consensus")
-        self.rev_min_move_var = self._add_labeled_entry(
-            sec3.content, "   Biên độ ngược chiều (Giá, 0=Tắt):", "0", help_key="rev_min_move",
-            hint={"mode": "price", "pk": _pk_act, "zero_text": "=0 giá (Tắt)"}
-        )
-        self.rev_loss_mode_var = self._add_coded_combo(
-            sec3.content, "   Chế độ xử lý lệnh đang lỗ:",
-            {
-                "wait_be": "Chờ hồi về Entry",
-                "close_if_strong": "Cắt khi đảo mạnh",
-                "tighten_sl": "Siết SL 50%",
-            },
-            "wait_be",
-            help_key="rev_loss_mode"
-        )
-
-        # Phân nhóm: Chốt lời chùm lệnh & Thời gian giữ lệnh
-        tk.Label(
-            sec3.content, text="─── CHỐT LỜI CHÙM LỆNH & THỜI GIAN ───",
-            bg=PANEL_BG, fg=GOLD_ACCENT, font=("Segoe UI", 7, "bold"), pady=4
-        ).pack(fill=tk.X)
-        self.basket_tp_usd_var = self._add_labeled_entry(
-            sec3.content, "Chốt lời chùm lệnh ($, 0=Tắt):", "0", help_key="basket_tp_usd",
-            hint={"mode": "usd", "pk": _pk_act, "lot_fn": _lot_act, "symbol_fn": _sym_act, "zero_off": True}
-        )
-        self.basket_cooldown_mins_var = self._add_labeled_entry(sec3.content, "   Nghỉ sau chốt chùm (phút, 0=Tắt):", "15", help_key="basket_cooldown_mins")
-        self.stack_half_be_var = tk.BooleanVar(value=False)
-        self._add_checkbutton(sec3.content, "Nhồi lệnh: thoát nửa số lệnh giá xấu ở BE+", self.stack_half_be_var, help_key="stack_half_be")
-        self.max_hold_mins_var = self._add_labeled_entry(sec3.content, "Giữ lệnh tối đa (phút, 0=Tắt):", "15", help_key="max_hold_mins")
-        self.max_hold_action_var = self._add_labeled_combo(
-            sec3.content, "   Xử lý khi vượt thời gian:",
-            [
-                "Dời SL về BE+ (nếu lãi) & Dời TP về hòa (nếu lỗ)",
-                "Dời SL về hòa vốn (BE+)",
-                "Đóng tất cả (Bất kể Lãi/Lỗ)"
-            ],
-            "Dời SL về BE+ (nếu lãi) & Dời TP về hòa (nếu lỗ)",
-            help_key="max_hold_action"
-        )
-
-        # Lựa chọn cũ "Chốt lời (nếu lãi) & Dời TP về hòa (nếu lỗ)" đã bỏ: cấu hình đã lưu tự chuyển sang lựa chọn mới
-        def _migrate_hold_action(*_a):
-            try:
-                if self.max_hold_action_var.get() == "Chốt lời (nếu lãi) & Dời TP về hòa (nếu lỗ)":
-                    self.max_hold_action_var.set("Dời SL về BE+ (nếu lãi) & Dời TP về hòa (nếu lỗ)")
-            except Exception:
-                pass
-
-        self.max_hold_action_var.trace_add("write", _migrate_hold_action)
-
-        # Phân nhóm: Giới hạn Lãi/Lỗ ngày & Cooldown
-        tk.Label(
-            sec3.content, text="─── GIỚI HẠN LÃI/LỖ TRONG NGÀY ───",
-            bg=PANEL_BG, fg=GOLD_ACCENT, font=("Segoe UI", 7, "bold"), pady=4
-        ).pack(fill=tk.X)
-        self.daily_tp_usd_var = self._add_labeled_entry(
-            sec3.content, "Dừng khi Lãi ngày ($, 0=Tắt):", "0", help_key="daily_tp_usd",
-            hint={"mode": "usd", "pk": _pk_act, "lot_fn": _lot_act, "symbol_fn": _sym_act, "zero_off": True}
-        )
-        self.daily_sl_usd_var = self._add_labeled_entry(
-            sec3.content, "Dừng khi Lỗ ngày ($, 0=Tắt):", "0", help_key="daily_sl_usd",
-            hint={"mode": "usd", "pk": _pk_act, "lot_fn": _lot_act, "symbol_fn": _sym_act, "zero_off": True}
-        )
-        self.recovery_close_var = tk.BooleanVar(value=False)
-        self._add_checkbutton(sec3.content, "Gỡ vốn trong ngày (lệnh lãi ≥ lỗ ròng)", self.recovery_close_var, help_key="recovery_close")
-        self.recovery_mode_var = self._add_labeled_combo(
-            sec3.content, "   Cách gỡ vốn:",
-            ["Dời SL khóa lãi rồi gồng tiếp", "Đóng lệnh ngay"],
-            "Dời SL khóa lãi rồi gồng tiếp",
-            help_key="recovery_mode"
-        )
-        self.max_consec_loss_var = self._add_labeled_entry(sec3.content, "Thua liên tiếp nghỉ (lệnh, 0=Tắt):", "0", help_key="max_consec_loss")
-        self.cooldown_mins_var = self._add_labeled_entry(sec3.content, "Thời gian tạm ngừng (phút):", "30", help_key="cooldown_mins")
-        self.fast_sl_cooldown_candles_var = self._add_labeled_entry(sec3.content, "Nghỉ nếu SL nhanh (nến AI, 0=Tắt):", "1", help_key="fast_sl_cooldown_candles")
-        self.fast_sl_cooldown_mins_var = self.fast_sl_cooldown_candles_var
-        self.fast_sl_same_dir_var = tk.BooleanVar(value=False)
-        self._add_checkbutton(sec3.content, "   Chỉ nghỉ chiều vừa SL nhanh (chiều ngược vẫn vào)", self.fast_sl_same_dir_var, help_key="fast_sl_same_dir")
-        # Nghỉ 1 chiều sau 2 lệnh SL liên tiếp cùng chiều (người dùng yêu cầu 10/12/2026, mặc định 60 phút theo người dùng chọn)
-        self.sl_dir_pause_mins_var = self._add_labeled_entry(sec3.content, "2 SL liền cùng chiều -> nghỉ chiều đó (phút, 0=Tắt):", "60", help_key="sl_dir_pause_mins")
-        self.ai_selfcheck_n_var = self._add_labeled_entry(sec3.content, "Tự chấm điểm AI: số tín hiệu xét (0=Tắt):", "0", help_key="ai_selfcheck_n")
-        self.ai_selfcheck_candles_var = self._add_labeled_entry(sec3.content, "   Chấm sau số nến AI:", "3", help_key="ai_selfcheck_candles")
-        self.ai_selfcheck_min_pct_var = self._add_labeled_entry(sec3.content, "   Mức đúng tối thiểu (%):", "50", help_key="ai_selfcheck_min_pct")
-        tk.Button(
-            sec3.content, text="↺ Khôi phục mặc định Mục 3 (Quản lý lệnh & Chốt lời)", bg="#161e2e", fg="#94a3b8",
-            activebackground="#25334c", activeforeground=GOLD_ACCENT,
-            font=("Segoe UI", 7, "bold"), relief=tk.FLAT, pady=2, cursor="hand2",
-            command=lambda: self.reset_section_settings(3)
-        ).pack(fill=tk.X, pady=(6, 2))
-
-        # Cây thông số cha/con (chỉ giao diện): cha tắt thì con mờ đi
-        try:
-            self._bind_param_children(self.auto_be_var, [self.be_trigger_r_var])
-            self._bind_param_children(self.auto_trail_var, [self.trail_dist_r_var])
-            self._bind_param_children(self.auto_rev_close_var, [self.rev_consensus_var, self.rev_be_consensus_var,
-                                                                self.rev_min_move_var, self.rev_loss_mode_var])
-            self._bind_param_children(self.basket_tp_usd_var, [self.basket_cooldown_mins_var], numeric=True)
-            self._bind_param_children(self.max_hold_mins_var, [self.max_hold_action_var], numeric=True)
-            self._bind_param_children(self.max_consec_loss_var, [self.cooldown_mins_var], numeric=True)
-            self._bind_param_children(self.fast_sl_cooldown_candles_var, [self.fast_sl_same_dir_var], numeric=True)
-            self._bind_param_children(self.ai_selfcheck_n_var, [self.ai_selfcheck_candles_var, self.ai_selfcheck_min_pct_var], numeric=True)
-            self._bind_param_children(self.recovery_close_var, [self.recovery_mode_var])
-            self._bind_param_children(self.min_entry_spacing_var, [self.halve_spacing_with_sl_var], numeric=True)
-            self._bind_param_children(self.confirm_entry_pa_var, [self.pa_min_confirmations_var, self.pa_fail_open_var])
-        except Exception as _e:
-            self._write_file_log(f"[UI] Không dựng được cây thông số: {_e}", is_error=True)
-
-        # Mục 4: 4. Phân tích AI & Mô hình (Mặc định thu gọn)
-        sec4 = CollapsibleSection(
-            menu_body, "4. Phân tích AI & Mô hình", initially_open=False,
-            group_list=self.accordion_sections,
-            on_reset=lambda: self.reset_section_settings(4)
-        )
-        self.engine_var = self._add_labeled_combo(
-            sec4.content, "Chế độ chạy:",
-            ["Ưu tiên Hugging Face -> GTX 1650", "Chạy trực tiếp máy Local"],
-            "Chạy trực tiếp máy Local",
-            help_key="engine"
-        )
-        self.model_var = self._add_labeled_combo(
-            sec4.content, "Mô hình:",
-            list(MODEL_CONFIGS.keys()),
-            "AI-base (102.3M - Mạnh nhất)",
-            help_key="model"
-        )
-        self.hf_space_var = self._add_labeled_entry(sec4.content, "HF Space ID:", "tranvankha2807/Kronos_Xau", entry_width=18, help_key="hf_space")
-        self.hf_token_var = self._add_labeled_entry(sec4.content, "HF Token (nếu có):", "", show="*", entry_width=18, help_key="hf_token")
-        self.lookback_var = self._add_labeled_entry(sec4.content, "Số nến lịch sử AI (Lookback):", "450", help_key="lookback")
-        self.pred_len_var = self._add_labeled_entry(sec4.content, "Số nến dự báo (6 = 30p):", "6", help_key="pred_len")
-        self.ai_temperature_var = self._add_labeled_entry(sec4.content, "Nhiệt độ AI (T, 0 = tự động):", "0", help_key="ai_temperature")
-        self.debug_trace_var = tk.BooleanVar(value=False)
-        self._add_checkbutton(sec4.content, "Ghi nhật ký debug theo nến (chỉ để chẩn đoán)", self.debug_trace_var, help_key="debug_trace")
-        tk.Button(
-            sec4.content, text="↺ Khôi phục mặc định Mục 4 (Phân tích AI & Mô hình)", bg="#161e2e", fg="#94a3b8",
-            activebackground="#25334c", activeforeground=GOLD_ACCENT,
-            font=("Segoe UI", 7, "bold"), relief=tk.FLAT, pady=2, cursor="hand2",
-            command=lambda: self.reset_section_settings(4)
         ).pack(fill=tk.X, pady=(6, 2))
 
         # Mục 5: 5. Thông báo & Điều khiển Telegram (Mặc định thu gọn)
@@ -3557,10 +1962,6 @@ class KronosDesktopApp:
         )
         test_tg_btn.pack(fill=tk.X, pady=(4, 6))
 
-        self.telegram_notify_open_var = tk.BooleanVar(value=True)
-        self._add_checkbutton(sec5.content, "Báo khi vào lệnh mới:", self.telegram_notify_open_var, help_key="telegram_notify_open")
-        self.telegram_notify_close_var = tk.BooleanVar(value=True)
-        self._add_checkbutton(sec5.content, "Báo khi đóng lệnh (Chốt lời/SL/BE):", self.telegram_notify_close_var, help_key="telegram_notify_close")
 
         # Hướng dẫn nhanh lấy Token và ID
         tg_hint_lbl = tk.Label(
@@ -3582,8 +1983,6 @@ class KronosDesktopApp:
             self._build_menu_manual_sigcopy(menu_body)
         except Exception as _e:
             self._write_file_log(f"[MENU] Không dựng được Mục 6/7: {_e}", is_error=True)
-        # Mục 8: Buy Sell 2 đầu (08/12/2026), chỉ hiện khi Cách vào lệnh = Buy Sell 2 đầu
-        self._build_menu_ss_bot(menu_body)
 
         # KHỐI LƯU CÀI ĐẶT DUY NHẤT Ở ĐÁY CÙNG MENU TRÁI (DƯỚI CÙNG GIAO DIỆN)
         save_card = tk.Frame(left_panel, bg="#121722", padx=8, pady=6, highlightthickness=1, highlightbackground="#263147")
@@ -3683,7 +2082,7 @@ class KronosDesktopApp:
         info_top_row = tk.Frame(info_card, bg="#131822")
         info_top_row.pack(fill=tk.X, pady=(0, 6))
         tk.Label(
-            info_top_row, text="THÔNG TIN PHIÊN & TÓM TẮT AI",
+            info_top_row, text="THÔNG TIN PHIÊN",
             bg="#131822", fg=GOLD_ACCENT, font=("Segoe UI", 9, "bold"), anchor="w"
         ).pack(side=tk.LEFT)
         tk.Button(
@@ -3699,89 +2098,30 @@ class KronosDesktopApp:
                 "• Mã giao dịch: XAUUSDm (M5)\n"
                 "• Giá Live: Đang tải...\n"
                 "• Lệnh đang mở: 0 lệnh\n"
-                "• Lãi/Lỗ nổi: 0.00 USD\n"
-                "──────────────────────────\n"
-                "• Trạng thái AI: Đang khởi tạo...\n"
-                "• Xu hướng AI: ---\n"
-                "• Mục tiêu 6 nến: ---\n"
-                "• SL / TP gợi ý: ---"
+                "• Lãi/Lỗ nổi: 0.00 USD"
             ),
             bg="#131822", fg=TEXT_MAIN, font=("Consolas", 8), justify=tk.LEFT, anchor="nw"
         )
         self.quick_info_lbl.pack(fill=tk.BOTH, expand=True)
         self._menu_bind_wheel(menu_scroll_outer)  # con lăn chuột ở bất kỳ đâu trong vùng cuộn -> cuộn menu
 
-        # Hộp Tín hiệu bên Cột phải (Tích hợp nút Reload % bo tròn & Công tắc gạt START/STOP ở góc phải)
+        # Dòng tiêu đề bên cột phải (18/12/2026: bỏ bot tự động -> không còn tiến trình AI / công tắc AUTO)
         sig_box = tk.Frame(right_panel, bg=PANEL_BG, padx=12, pady=6)
         sig_box.pack(fill=tk.X, pady=(0, 4))
-        self.live_sig_box = sig_box  # ẩn khi mở màn hình Backtest (Backtest có dòng tín hiệu riêng)
-
-        sig_right = tk.Frame(sig_box, bg=PANEL_BG)
-        sig_right.pack(side=tk.RIGHT, padx=(12, 0), anchor="center")
-
-        # 1. Thanh hiển thị Tiến Trình AI (Chỉ hiển thị tiến độ tự động theo đúng khung thời gian cài đặt, không bấm quét tay)
-        reload_col = tk.Frame(sig_right, bg=PANEL_BG)
-        reload_col.pack(side=tk.LEFT, padx=(0, 10))
-        tk.Label(
-            reload_col, text="TIẾN TRÌNH AI", bg=PANEL_BG, fg=TEXT_MUTED,
-            font=("Segoe UI", 7, "bold")
-        ).pack(pady=(0, 2))
-        self.reload_canvas = tk.Canvas(
-            reload_col, width=118, height=32, bg=PANEL_BG, highlightthickness=0
-        )
-        self.reload_canvas.pack()
-        self._draw_reload_pill()
-
-        # 2. Công tắc gạt (Toggle Switch) bo tròn mềm mại cho START / STOP
-        switch_col = tk.Frame(sig_right, bg=PANEL_BG)
-        switch_col.pack(side=tk.LEFT)
-        tk.Label(
-            switch_col, text="TỰ ĐỘNG TRADE (AUTO)", bg=PANEL_BG, fg=TEXT_MUTED,
-            font=("Segoe UI", 7, "bold")
-        ).pack(pady=(0, 2))
-        self.toggle_switch_canvas = tk.Canvas(
-            switch_col, width=118, height=32, bg=PANEL_BG, highlightthickness=0, cursor="hand2"
-        )
-        self.toggle_switch_canvas.pack()
-        self.toggle_switch_canvas.bind("<Button-1>", lambda e: self.toggle_bot_start_stop())
-        self._draw_toggle_switch()
-
+        self.live_sig_box = sig_box
         sig_left = tk.Frame(sig_box, bg=PANEL_BG)
         sig_left.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-
         self.signal_title_lbl = tk.Label(
-            sig_left, text="⏳ ĐANG TỰ ĐỘNG CHẠY PHÂN TÍCH AI LẦN ĐẦU...",
+            sig_left, text="QUẢN LÝ LỆNH TAY & COPY KÈO TELEGRAM",
             bg=PANEL_BG, fg=GOLD_ACCENT, font=("Segoe UI", 11, "bold"), anchor="w"
         )
         self.signal_title_lbl.pack(fill=tk.X)
-
         self.signal_detail_lbl = tk.Label(
             sig_left,
-            text="💡 Rê chuột: Crosshair | Lăn chuột: Co giãn nến | Kéo chuột: Di chuyển | Chuột phải / Nháy đúp: Reset.",
-            bg=PANEL_BG, fg=TEXT_MAIN, font=("Consolas", 8), justify=tk.LEFT, anchor="nw",
-            height=2  # luôn cao 2 dòng: chữ 1 dòng / 2 dòng không đẩy biểu đồ lên xuống (chống nhảy, 02/12/2026)
+            text="Rê chuột: Crosshair | Lăn chuột: Co giãn nến | Kéo chuột: Di chuyển | Chuột phải / Nháy đúp: Reset.",
+            bg=PANEL_BG, fg=TEXT_MAIN, font=("Consolas", 8), justify=tk.LEFT, anchor="nw"
         )
         self.signal_detail_lbl.pack(fill=tk.X, pady=(2, 0))
-
-        # THANH TRẠNG THÁI HOẠT ĐỘNG BOT CHUYÊN DỤNG (BOT STATUS STRIP - CANH GIỮA, CHỮ ĐỎ, CHIỀU CAO CỐ ĐỊNH TRÁNH GIẬT KHUNG)
-        self.bot_status_frame = tk.Frame(
-            sig_left, bg="#121824", padx=8, pady=3,
-            highlightthickness=1, highlightbackground="#121824", height=24
-        )
-        self.bot_status_frame.pack(fill=tk.X, pady=(4, 0))
-        self.bot_status_frame.pack_propagate(False)
-
-        # Giữ đối tượng label để tương thích ngược nếu có hàm tham chiếu, không pack để chữ canh giữa hoàn hảo 100%
-        self.bot_status_icon_lbl = tk.Label(self.bot_status_frame, text="", bg="#121824")
-        self.bot_countdown_lbl = tk.Label(self.bot_status_frame, text="", bg="#121824")
-
-        self.bot_status_text_lbl = tk.Label(
-            self.bot_status_frame,
-            text="",
-            bg="#121824", fg=RED_DOWN, font=("Segoe UI", 9, "bold"),
-            anchor="center", justify="center"
-        )
-        self.bot_status_text_lbl.pack(fill=tk.BOTH, expand=True)
 
         # Menu chuột phải trên biểu đồ kiểu TradingView
         self.chart_context_menu = tk.Menu(
@@ -3823,6 +2163,20 @@ class KronosDesktopApp:
             font=("Segoe UI", 8, "bold")
         ).pack(side=tk.LEFT, padx=(0, 6))
 
+        # Chọn mã biểu đồ (18/12/2026: thay tab XAUUSD / BTCUSD cũ của bot tự động)
+        self.chart_sym_btns = {}
+        for pk_opt, txt in (("XAUUSD", "Vàng"), ("BTCUSD", "BTC")):
+            b = tk.Button(
+                chart_toolbar, text=txt,
+                bg="#222c3c", fg=TEXT_MAIN,
+                activebackground=GOLD_ACCENT, activeforeground="#000000",
+                font=("Segoe UI", 8, "bold"), relief=tk.FLAT, padx=10, pady=1, cursor="hand2",
+                command=lambda p=pk_opt: self._switch_chart_symbol(p)
+            )
+            b.pack(side=tk.LEFT, padx=2)
+            self.chart_sym_btns[pk_opt] = b
+        tk.Frame(chart_toolbar, bg="#2a3447", width=1, height=16).pack(side=tk.LEFT, padx=6)
+
         self.tf_quick_btns = {}
         for tf_opt in ("M1", "M5", "M15", "H1"):
             b = tk.Button(
@@ -3835,18 +2189,8 @@ class KronosDesktopApp:
             b.pack(side=tk.LEFT, padx=2)
             self.tf_quick_btns[tf_opt] = b
 
-        self.ai_overlay_btn = tk.Button(
-            chart_toolbar, text="🧠 Dự Báo AI: BẬT",
-            bg=GOLD_ACCENT, fg="#000000",
-            activebackground="#ffd54f", activeforeground="#000000",
-            font=("Segoe UI", 8, "bold"), relief=tk.FLAT, padx=8, pady=1, cursor="hand2",
-            command=self.toggle_ai_chart_overlay
-        )
-        # Nút Dự báo AI ẩn (người dùng yêu cầu 01/12/2026 bỏ dự báo AI khỏi biểu đồ); giữ đối tượng cho code cũ tham chiếu
-
         tk.Label(
-            chart_toolbar, text="(Biểu đồ lệnh: BOT = lệnh AI, TAY = lệnh bạn tự vào, SIGNAL = lệnh copy kèo; "
-                                "lệnh đã đóng xem ở tab Lịch sử)",
+            chart_toolbar, text="(TAY = lệnh bạn tự vào, SIGNAL = lệnh copy kèo; lệnh đã đóng xem ở tab Lịch sử)",
             bg="#131822", fg="#64748b", font=("Segoe UI", 7, "italic")
         ).pack(side=tk.LEFT, padx=(8, 0))
 
@@ -3870,38 +2214,9 @@ class KronosDesktopApp:
         self.canvas.mpl_connect("motion_notify_event", self._on_mouse_motion)
         self.canvas.mpl_connect("resize_event", lambda e: setattr(self, "_chart_bg_bbox", None))
 
-        # KHU VỰC DƯỚI CÙNG: BẢNG ĐIỀU KHIỂN ĐA TAB GỌN GÀNG (XAUUSD | BTCUSD | LỊCH SỬ | BACKTEST)
-        # Đã gộp Bảng 6 Nến Dự Báo AI & Nhật Ký Hệ Thống trực tiếp vào trong từng Tab XAUUSD và BTCUSD!
+        # KHU VỰC DƯỚI CÙNG (18/12/2026, bỏ bot tự động): LỆNH TAY | COPY KÈO | LỊCH SỬ | NHẬT KÝ
         self.bottom_notebook = ttk.Notebook(self.right_paned)
 
-        # TAB 0 (Mặc định khi mở App): XAUUSD (BIỂU ĐỒ, LỆNH REAL-TIME, DỰ BÁO AI & NHẬT KÝ)
-        pos_tab_xau = tk.Frame(self.bottom_notebook, bg=PANEL_BG)
-        self.bottom_notebook.add(pos_tab_xau, text="XAUUSD (BIỂU ĐỒ & LỆNH REAL-TIME)")
-        self._build_positions_tab_ui(pos_tab_xau, "XAUUSD")
-
-        # TAB 1: BTCUSD (BIỂU ĐỒ, LỆNH REAL-TIME, DỰ BÁO AI & NHẬT KÝ)
-        pos_tab_btc = tk.Frame(self.bottom_notebook, bg=PANEL_BG)
-        self.bottom_notebook.add(pos_tab_btc, text="₿ BTCUSD (BIỂU ĐỒ & LỆNH REAL-TIME)")
-        self._build_positions_tab_ui(pos_tab_btc, "BTCUSD")
-
-        # Mặc định khởi tạo trỏ vào Tab XAUUSD
-        self.pos_tree = self.pos_tree_by_profile["XAUUSD"]
-        self.pos_summary_lbl = self.pos_summary_lbl_by_profile["XAUUSD"]
-        self.tree = self.pred_tree_by_profile["XAUUSD"]
-        self.pred_table_title_lbl = self.pred_title_by_profile["XAUUSD"]
-        self.log_text = self.log_text_by_profile["XAUUSD"]
-
-        # TAB 2: LỊCH SỬ GIAO DỊCH & XUẤT BÁO CÁO EXCEL
-        history_tab = tk.Frame(self.bottom_notebook, bg=PANEL_BG)
-        self.bottom_notebook.add(history_tab, text="📜 LỊCH SỬ & XUẤT EXCEL")
-        self._build_history_tab_ui(history_tab)
-
-        # TAB 3: KIỂM THỬ CHIẾN LƯỢC (BACKTEST TICK-LEVEL ENGINE) - KHÓA QUẢN TRỊ VIÊN
-        self.backtest_tab = tk.Frame(self.bottom_notebook, bg=PANEL_BG)
-        self.bottom_notebook.add(self.backtest_tab, text="🔒 BACKTEST (ADMIN)")
-        self._build_backtest_tab_ui(self.backtest_tab)
-
-        # TAB 4: QUẢN LÝ LỆNH VÀO TAY (bật/tắt riêng). Đặt CUỐI để không đổi số thứ tự các tab 0-3 đang dùng.
         self.manual_tab = tk.Frame(self.bottom_notebook, bg=PANEL_BG)
         self.bottom_notebook.add(self.manual_tab, text="LỆNH TAY")
         try:
@@ -3909,7 +2224,6 @@ class KronosDesktopApp:
         except Exception as _e:
             self._write_file_log(f"[LỆNH TAY] Không dựng được tab: {_e}", is_error=True)
 
-        # TAB 5: COPY KÈO TỪ NHÓM TELEGRAM (01/12/2026). Đặt cuối để không đổi số thứ tự tab 0-4.
         self.sigcopy_tab = tk.Frame(self.bottom_notebook, bg=PANEL_BG)
         self.bottom_notebook.add(self.sigcopy_tab, text="COPY KÈO")
         try:
@@ -3917,15 +2231,17 @@ class KronosDesktopApp:
         except Exception as _e:
             self._write_file_log(f"[COPY KÈO] Không dựng được tab: {_e}", is_error=True)
 
-        # Thứ tự LOGIC cũ của các tab (0 Vàng, 1 BTC, 2 Lịch sử, 3 Backtest, 4 Lệnh tay, 5 Copy kèo): code dùng số này.
-        # Người dùng yêu cầu 01/12/2026 đưa tab LỆNH TAY và COPY KÈO lên ĐẦU: chỉ đổi chỗ hiển thị, số logic giữ nguyên.
-        self.pos_tab_by_pk = {"XAUUSD": pos_tab_xau, "BTCUSD": pos_tab_btc}
-        self._tab_logical_order = [pos_tab_xau, pos_tab_btc, history_tab, self.backtest_tab, self.manual_tab, self.sigcopy_tab]
-        try:
-            self.bottom_notebook.insert(0, self.manual_tab)
-            self.bottom_notebook.insert(1, self.sigcopy_tab)
-        except Exception:
-            pass
+        history_tab = tk.Frame(self.bottom_notebook, bg=PANEL_BG)
+        self.bottom_notebook.add(history_tab, text="LỊCH SỬ & XUẤT EXCEL")
+        self._build_history_tab_ui(history_tab)
+
+        log_tab = tk.Frame(self.bottom_notebook, bg=PANEL_BG)
+        self.bottom_notebook.add(log_tab, text="NHẬT KÝ")
+        self._build_log_tab_ui(log_tab)
+
+        # Số LOGIC của tab (code dùng số này): 2 Lịch sử, 4 Lệnh tay, 5 Copy kèo, 6 Nhật ký (0, 1, 3 đã bỏ 18/12/2026)
+        self.history_tab = history_tab
+        self._tab_logical_order = [None, None, history_tab, None, self.manual_tab, self.sigcopy_tab, log_tab]
         self.bottom_notebook.bind("<<NotebookTabChanged>>", self._on_tab_changed)
 
         # Đưa Khung Biểu Đồ và Bảng Lệnh Đa Tab vào PanedWindow kéo giãn linh hoạt
@@ -3937,313 +2253,45 @@ class KronosDesktopApp:
         self.root.after(150, self._init_right_paned_sash)
         self.root.after(300, self._apply_panels_visibility)
 
-    def _build_positions_tab_ui(self, pos_tab: tk.Frame, profile_key: str):
-        """Dựng giao diện hợp nhất (All-in-One) cho từng Tab (XAUUSD / BTCUSD): Bảng lệnh Real-Time + Bảng 6 Nến Dự Báo AI & Nhật ký Log."""
-        pos_top_bar = tk.Frame(pos_tab, bg=PANEL_BG, pady=4, padx=6)
-        pos_top_bar.pack(fill=tk.X)
-
+    def _build_log_tab_ui(self, log_tab: tk.Frame):
+        """Tab NHẬT KÝ (18/12/2026, thay khung nhật ký trong tab XAUUSD/BTCUSD cũ của bot tự động)."""
+        hdr = tk.Frame(log_tab, bg="#131822", padx=4, pady=2)
+        hdr.pack(fill=tk.X)
+        tk.Label(hdr, text="NHẬT KÝ HỆ THỐNG", bg="#131822", fg=CYAN_LIVE,
+                 font=("Segoe UI", 8, "bold")).pack(side=tk.LEFT, padx=(2, 0))
         tk.Button(
-            pos_top_bar, text="⛶ Mở Rộng", bg="#1f293d", fg=TEXT_MAIN,
-            activebackground=GOLD_ACCENT, activeforeground="#000000",
-            font=("Segoe UI", 8, "bold"), relief=tk.FLAT, padx=6, pady=2, cursor="hand2",
-            command=self.toggle_bottom_panel_expand
-        ).pack(side=tk.RIGHT, padx=(4, 2))
-
-        side_toggle_btn = tk.Button(
-            pos_top_bar, text="📋 Ẩn/Hiện Nhật Ký & AI", bg="#1e2c44", fg=CYAN_LIVE,
-            activebackground=GOLD_ACCENT, activeforeground="#000000",
-            font=("Segoe UI", 8, "bold"), relief=tk.FLAT, padx=7, pady=2, cursor="hand2",
-            command=lambda pk=profile_key: self._toggle_profile_side_drawer(pk)
-        )
-        side_toggle_btn.pack(side=tk.RIGHT, padx=3)
-        self.side_toggle_btn_by_profile[profile_key] = side_toggle_btn
-
-        tk.Button(
-            pos_top_bar, text="🔥 ĐÓNG TẤT CẢ (CLOSE ALL)", bg=RED_DOWN, fg="#ffffff",
-            font=("Segoe UI", 8, "bold"), relief=tk.FLAT, padx=8, pady=2,
-            command=self.close_all_positions
-        ).pack(side=tk.RIGHT, padx=3)
-
-        tk.Button(
-            pos_top_bar, text="❌ Đóng Lệnh Chọn", bg="#8c2d3b", fg="#ffffff",
-            font=("Segoe UI", 8, "bold"), relief=tk.FLAT, padx=8, pady=2,
-            command=self.close_selected_position
-        ).pack(side=tk.RIGHT, padx=3)
-
-        tk.Button(
-            pos_top_bar, text="🛡️ Dời SL về Entry", bg="#235c46", fg="#ffffff",
-            font=("Segoe UI", 8, "bold"), relief=tk.FLAT, padx=8, pady=2,
-            command=self.breakeven_all_positions
-        ).pack(side=tk.RIGHT, padx=3)
-
-        summary_lbl = tk.Label(
-            pos_top_bar, text=f"Đang tải danh sách lệnh {profile_key} từ MT5...",
-            bg=PANEL_BG, fg=CYAN_LIVE, font=("Consolas", 9, "bold")
-        )
-        summary_lbl.pack(side=tk.LEFT)
-
-        # Bộ chia ngang (Horizontal PanedWindow): Trái = Bảng Lệnh Real-Time | Phải = Nhật Ký Hệ Thống & 6 Nến Dự Báo AI
-        horiz_paned = tk.PanedWindow(
-            pos_tab, orient=tk.HORIZONTAL, bg="#1e293b", bd=0, sashwidth=5, sashrelief=tk.RAISED, opaqueresize=True
-        )
-        horiz_paned.pack(fill=tk.BOTH, expand=True, padx=6, pady=(0, 4))
-        self.side_paned_by_profile[profile_key] = horiz_paned
-
-        # 1. KHUNG BÊN TRÁI: BẢNG QUẢN LÝ LỆNH REAL-TIME & LỆNH ĐÃ CHỐT TRONG NGÀY
-        tree_container = tk.Frame(horiz_paned, bg=PANEL_BG)
-
-        pos_cols = ("ticket", "time", "duration", "symbol", "type", "volume", "open_price", "current_price", "sl", "tp", "profit", "status")
-        pos_headers = {
-            "ticket": "Mã Lệnh (Ticket)",
-            "time": "Giờ",
-            "duration": "Thời gian giữ",
-            "symbol": "Mã",
-            "type": "Loại",
-            "volume": "Lot",
-            "open_price": "Giá Vào (Entry)",
-            "current_price": "Giá Hiện Tại / Đóng",
-            "sl": "SL (Cắt lỗ)",
-            "tp": "TP (Chốt lời)",
-            "profit": "Lãi / Lỗ (USD)",
-            "status": "Trạng thái Bảo vệ / Kết quả"
-        }
-        pos_widths = {
-            "ticket": 80, "time": 90, "duration": 85, "symbol": 65, "type": 45, "volume": 42,
-            "open_price": 80, "current_price": 85, "sl": 70, "tp": 70, "profit": 85, "status": 155
-        }
-
-        tree = ttk.Treeview(tree_container, columns=pos_cols, show="headings", height=5)
-        scrollbar = ttk.Scrollbar(tree_container, orient="vertical", command=tree.yview)
-        tree.configure(yscrollcommand=scrollbar.set)
-        scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
-        tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-
-        for c in pos_cols:
-            tree.heading(c, text=pos_headers[c])
-            if c == "status":
-                # Cột trạng thái chứa câu dài: rộng hơn, canh trái, không bị co nhỏ khi cửa sổ hẹp
-                tree.column(c, width=320, minwidth=260, anchor=tk.W)
-            else:
-                tree.column(c, width=pos_widths[c], anchor=tk.CENTER)
-
-        tree.tag_configure("profit_pos", foreground=GREEN_UP)
-        tree.tag_configure("profit_neg", foreground=RED_DOWN)
-        tree.tag_configure("closed_pos", foreground="#34d399")
-        tree.tag_configure("closed_neg", foreground="#f87171")
-        tree.tag_configure("closed_be", foreground="#94a3b8")
-
-        tree.bind("<<TreeviewSelect>>", lambda e, pk=profile_key: self._on_pos_tree_select(pk))
-        tree.bind("<Button-1>", lambda e, pk=profile_key: self._on_pos_tree_click(e, pk), add="+")
-        tree.bind("<Escape>", self._deselect_all_orders_and_reset)
-
-        self.pos_tree_by_profile[profile_key] = tree
-        self.pos_summary_lbl_by_profile[profile_key] = summary_lbl
-
-        # 2. KHUNG BÊN PHẢI (TÍCH HỢP CHUNG): NHẬT KÝ HỆ THỐNG & BẢNG 6 NẾN DỰ BÁO AI
-        side_drawer = tk.Frame(horiz_paned, bg="#131822", width=430, highlightthickness=1, highlightbackground="#232d3f")
-        self.side_drawer_by_profile[profile_key] = side_drawer
-
-        side_hdr = tk.Frame(side_drawer, bg="#131822", padx=4, pady=2)
-        side_hdr.pack(fill=tk.X)
-
-        btn_log_mode = tk.Button(
-            side_hdr, text="📋 Nhật Ký Hệ Thống", bg=CYAN_LIVE, fg="#000000",
-            font=("Segoe UI", 7, "bold"), relief=tk.FLAT, padx=6, pady=1, cursor="hand2",
-            command=lambda pk=profile_key: self._switch_profile_side_mode(pk, "LOG")
-        )
-        btn_log_mode.pack(side=tk.LEFT, padx=(0, 3))
-
-        btn_ai_mode = tk.Button(
-            side_hdr, text="📊 6 Nến Dự Báo AI", bg="#222c3c", fg=TEXT_MAIN,
-            font=("Segoe UI", 7, "bold"), relief=tk.FLAT, padx=6, pady=1, cursor="hand2",
-            command=lambda pk=profile_key: self._switch_profile_side_mode(pk, "AI_TABLE")
-        )
-        btn_ai_mode.pack(side=tk.LEFT, padx=(0, 4))
-        self.side_mode_btns_by_profile[profile_key] = (btn_log_mode, btn_ai_mode)
-
-        tk.Button(
-            side_hdr, text="📂 Thư Mục Log", bg="#232d3f", fg=TEXT_MAIN,
+            hdr, text="Thư mục Log", bg="#232d3f", fg=TEXT_MAIN,
             activebackground=GOLD_ACCENT, activeforeground="#000000",
             font=("Segoe UI", 7, "bold"), relief=tk.FLAT, padx=5, pady=1, cursor="hand2",
             command=self.open_log_folder
         ).pack(side=tk.RIGHT, padx=(2, 0))
         tk.Button(
-            side_hdr, text="⚠️ Log Lỗi", bg="#5c232d", fg="#ffffff",
+            hdr, text="Log lỗi", bg="#5c232d", fg="#ffffff",
             activebackground=RED_DOWN, activeforeground="#ffffff",
             font=("Segoe UI", 7, "bold"), relief=tk.FLAT, padx=5, pady=1, cursor="hand2",
             command=self.open_error_log_file
         ).pack(side=tk.RIGHT)
+        log_txt = tk.Text(log_tab, bg="#0f141d", fg="#b7bdc6", font=("Consolas", 8), relief=tk.FLAT)
+        log_txt.pack(fill=tk.BOTH, expand=True, padx=4, pady=(0, 3))
+        self.log_text_by_profile = {"LOG": log_txt}
+        self.log_text = log_txt
 
-        side_body = tk.Frame(side_drawer, bg="#131822")
-        side_body.pack(fill=tk.BOTH, expand=True, padx=4, pady=(0, 3))
-
-        # Khung con A: Nhật ký Log
-        log_sub = tk.Frame(side_body, bg="#131822")
-        log_sub.pack(fill=tk.BOTH, expand=True)
-        log_txt = tk.Text(log_sub, bg="#0f141d", fg="#b7bdc6", font=("Consolas", 8), relief=tk.FLAT)
-        log_txt.pack(fill=tk.BOTH, expand=True)
-        self.log_text_by_profile[profile_key] = log_txt
-
-        # Khung con B: Bảng 6 nến dự báo AI
-        ai_sub = tk.Frame(side_body, bg="#131822")
-        pred_lbl = tk.Label(
-            ai_sub,
-            text=f"📌 6 NẾN DỰ BÁO AI: {profile_key}",
-            bg="#131822", fg=GOLD_ACCENT, font=("Segoe UI", 7, "bold"), anchor="w", padx=4, pady=1
-        )
-        pred_lbl.pack(fill=tk.X)
-        self.pred_title_by_profile[profile_key] = pred_lbl
-
-        cols_ai = ("timestamps", "open", "high", "low", "close")
-        pred_tree = ttk.Treeview(ai_sub, columns=cols_ai, show="headings", height=5)
-        headers_ai = {
-            "timestamps": "Thời gian",
-            "open": "Open",
-            "high": "High (Đỉnh)",
-            "low": "Low (Đáy)",
-            "close": "Close (Đóng)"
-        }
-        for c_ai in cols_ai:
-            pred_tree.heading(c_ai, text=headers_ai[c_ai])
-            pred_tree.column(c_ai, width=105 if c_ai == "timestamps" else 68, anchor=tk.CENTER)
-        pred_tree.pack(fill=tk.BOTH, expand=True)
-        pred_tree.bind("<Button-1>", lambda e, pt=pred_tree: "break" if pt.identify_region(e.x, e.y) == "heading" else None)
-        pred_tree.bind("<Escape>", self._deselect_all_orders_and_reset)
-        self.pred_tree_by_profile[profile_key] = pred_tree
-
-        self.side_sub_frames_by_profile[profile_key] = (log_sub, ai_sub)
-
-        # Mặc định ẩn khung Nhật Ký & 6 Nến Dự Báo AI khi khởi động để Bảng Quản Lý Lệnh rộng tối đa (bấm nút '📋 Ẩn/Hiện Nhật Ký & AI' khi cần xem)
-        horiz_paned.add(tree_container, minsize=460, stretch="always")
-
-    def _switch_profile_side_mode(self, profile_key: str, mode: str):
-        """Chuyển đổi giữa xem Nhật Ký Hệ Thống và Bảng 6 Nến Dự Báo AI ngay trong khung phụ của Tab đang mở."""
-        subs = getattr(self, "side_sub_frames_by_profile", {}).get(profile_key)
-        btns = getattr(self, "side_mode_btns_by_profile", {}).get(profile_key)
-        if not subs or not btns:
-            return
-        log_sub, ai_sub = subs
-        btn_log, btn_ai = btns
-        if mode == "AI_TABLE":
-            log_sub.pack_forget()
-            ai_sub.pack(fill=tk.BOTH, expand=True)
-            btn_ai.config(bg=GOLD_ACCENT, fg="#000000")
-            btn_log.config(bg="#222c3c", fg=TEXT_MAIN)
-        else:
-            ai_sub.pack_forget()
-            log_sub.pack(fill=tk.BOTH, expand=True)
-            btn_log.config(bg=CYAN_LIVE, fg="#000000")
-            btn_ai.config(bg="#222c3c", fg=TEXT_MAIN)
-
-    def _toggle_profile_side_drawer(self, profile_key: str):
-        """Ẩn hoặc hiện khung Nhật Ký & 6 Nến Dự Báo AI bên phải bảng lệnh để không gian bảng lệnh rộng tối đa khi cần."""
-        paned = getattr(self, "side_paned_by_profile", {}).get(profile_key)
-        drawer = getattr(self, "side_drawer_by_profile", {}).get(profile_key)
-        if not paned or not drawer:
-            return
+    def _switch_chart_symbol(self, pk: str):
+        """Nút Vàng / BTC trên thanh công cụ biểu đồ (18/12/2026): đổi mã biểu đồ + bộ cài đặt tab rồi vẽ lại."""
         try:
-            panes = [str(p) for p in paned.panes()]
-            if str(drawer) in panes:
-                paned.forget(drawer)
-            else:
-                paned.add(drawer, minsize=280, stretch="never")
-                paned.update_idletasks()
-                total_w = paned.winfo_width()
-                if total_w > 600:
-                    try:
-                        paned.sash_place(0, max(460, total_w - 430), 0)
-                    except Exception:
-                        pass
-        except Exception:
-            pass
-
-    def toggle_ai_chart_overlay(self):
-        """Bật/Tắt hiển thị chùm 8 kịch bản & 6 nến dự báo AI ngay trên biểu đồ Real-Time của Tab hiện tại."""
-        self.show_ai_chart_overlay = not getattr(self, "show_ai_chart_overlay", True)
-        if hasattr(self, "ai_overlay_btn") and self.ai_overlay_btn.winfo_exists():
-            if self.show_ai_chart_overlay:
-                self.ai_overlay_btn.config(text="🧠 Dự Báo AI: BẬT", bg=GOLD_ACCENT, fg="#000000")
-            else:
-                self.ai_overlay_btn.config(text="🧠 Dự Báo AI: TẮT", bg="#222c3c", fg=TEXT_MAIN)
-        sym = self.symbol_var.get().strip()
-        tf = self.tf_var.get().strip()
-        self._refresh_realtime_chart(sym, tf, force_full_redraw=True)
-
-    def _get_selected_tickets_for_profile(self, profile_key: str = None) -> set:
-        """Lấy danh sách mã ticket (int) các lệnh đang được người dùng nhấp chọn trong bảng vị thế."""
-        pk = profile_key or self.active_profile_key
-        tree = getattr(self, "pos_tree_by_profile", {}).get(pk, getattr(self, "pos_tree", None))
-        if tree is None:
-            return set()
-        selected = set()
-        try:
-            for item_id in tree.selection():
-                vals = tree.item(item_id, "values")
-                if vals and len(vals) > 0:
-                    raw_ticket = str(vals[0]).replace("#", "").strip()
-                    if raw_ticket.isdigit():
-                        selected.add(int(raw_ticket))
-        except Exception:
-            pass
-        return selected
-
-    def _on_pos_tree_select(self, profile_key: str = None):
-        """Xử lý sự kiện khi người dùng chọn lệnh trong danh sách phía dưới: làm nổi bật lệnh tương ứng trên biểu đồ."""
-        pk = profile_key or self.active_profile_key
-        if pk == self.active_profile_key:
-            sel_tickets = self._get_selected_tickets_for_profile(pk)
-            if sel_tickets:
-                # Nếu có ticket lệnh đã đóng được chọn -> kích hoạt auto-focus vào cây nến khớp lệnh
-                for t in sel_tickets:
-                    cd = self._get_closed_deal_info(t)
-                    if cd is not None:
-                        self._selected_deal_ticket_focus = t
-                        self.saved_ylim = None
-                        break
-            else:
-                self._selected_deal_ticket_focus = None
-                self._active_viewing_closed_deal = None
-            sym = self.symbol_var.get().strip() or DEFAULT_PROFILE_SETTINGS.get(pk, {}).get("symbol", "BTCUSDm" if pk == "BTCUSD" else "XAUUSDm")
-            tf = self.tf_var.get().strip() or "M1"
-            self._refresh_realtime_chart(sym, tf, force_full_redraw=True)
-
-    def _on_pos_tree_click(self, event, profile_key: str = None):
-        """
-        1. Nếu người dùng nhấp vào hàng tiêu đề (heading), chặn hoàn toàn hiệu ứng nút bấm.
-        2. Nếu người dùng nhấp vào khoảng trống ngoài các dòng lệnh, tự động bỏ chọn để biểu đồ trở về hiển thị bình thường.
-        """
-        pk = profile_key or self.active_profile_key
-        tree = getattr(self, "pos_tree_by_profile", {}).get(pk, getattr(self, "pos_tree", None))
-        if tree is not None:
-            region = tree.identify_region(event.x, event.y)
-            if region == "heading":
-                return "break"
-            clicked_row = tree.identify_row(event.y)
-            if not clicked_row and tree.selection():
-                tree.selection_remove(tree.selection())
-                self._on_pos_tree_select(pk)
+            self._switch_active_profile(pk)
+            for k, b in getattr(self, "chart_sym_btns", {}).items():
+                b.config(bg=GOLD_ACCENT if k == pk else "#222c3c", fg="#000000" if k == pk else TEXT_MAIN)
+            self.user_zoomed = False
+            self.saved_xlim = None
+            self.saved_ylim = None
+            self._last_drawn_chart_key = None
+            self._refresh_realtime_chart(force_full_redraw=True)
+        except Exception as e:
+            self.log_error("SWITCH_CHART_SYMBOL", e, show_in_ui=False)
 
     def _deselect_all_orders_and_reset(self, event=None):
-        """Khi người dùng nhấn phím ESC: Bỏ chọn dòng lệnh đang được tô sáng và đưa biểu đồ trở về trạng thái ban đầu."""
-        pk = self.active_profile_key
-        tree = getattr(self, "pos_tree_by_profile", {}).get(pk, getattr(self, "pos_tree", None))
-        cleared = False
-        if tree is not None and tree.winfo_exists():
-            sel = tree.selection()
-            if sel:
-                tree.selection_remove(sel)
-                cleared = True
-            tree.focus("")
-
-        for p_key, t_widget in getattr(self, "pos_tree_by_profile", {}).items():
-            if t_widget is not None and t_widget != tree and t_widget.winfo_exists():
-                s = t_widget.selection()
-                if s:
-                    t_widget.selection_remove(s)
-                    t_widget.focus("")
-                    if p_key == pk:
-                        cleared = True
-
+        """Phím ESC: thôi soi lệnh đã đóng và đưa biểu đồ về trạng thái ban đầu."""
         self._selected_deal_ticket_focus = None
         self.reset_chart_view()
 
@@ -4253,7 +2301,6 @@ class KronosDesktopApp:
         self.hist_start_var = tk.StringVar(value=today_iso)
         self.hist_end_var = tk.StringVar(value=today_iso)
         self.hist_symbol_var = tk.StringVar(value="Tất cả")
-        self.hist_include_manual_var = tk.BooleanVar(value=False)
         self._cached_hist_deals = []
 
         hist_top_bar = tk.Frame(hist_tab, bg=PANEL_BG, pady=4, padx=6)
@@ -4275,12 +2322,6 @@ class KronosDesktopApp:
         sym_cb = ttk.Combobox(left_ctrl, textvariable=self.hist_symbol_var, values=["Tất cả", "XAUUSD", "BTCUSD", "USOIL"], width=8, state="readonly")
         sym_cb.pack(side=tk.LEFT, padx=(0, 4))
 
-        cb_manual = tk.Checkbutton(
-            left_ctrl, text="Gồm lệnh tay", variable=self.hist_include_manual_var,
-            bg=PANEL_BG, fg=TEXT_MAIN, selectcolor="#131822", activebackground=PANEL_BG, activeforeground=GOLD_ACCENT,
-            font=("Segoe UI", 8, "bold"), cursor="hand2", command=self._refresh_history_tab
-        )
-        cb_manual.pack(side=tk.LEFT, padx=(0, 8))
 
         tk.Button(
             left_ctrl, text="⟳ Làm mới", bg="#232d3f", fg=CYAN_LIVE, activebackground=CYAN_LIVE, activeforeground="#000000",
@@ -4388,8 +2429,13 @@ class KronosDesktopApp:
         self.hist_tree.bind("<Button-1>", lambda e: "break" if self.hist_tree.identify_region(e.x, e.y) == "heading" else None)
         self.hist_tree.bind("<Double-1>", self._on_hist_tree_double_click)
 
+    def _get_selected_tickets_for_profile(self, profile_key: str = None) -> set:
+        """Lệnh đã đóng đang soi trên biểu đồ (nháy đúp ở tab Lịch sử); trống nếu không soi lệnh nào."""
+        t = getattr(self, "_selected_deal_ticket_focus", None)
+        return {int(t)} if t else set()
+
     def _on_hist_tree_double_click(self, event=None):
-        """Khi người dùng nháy đúp vào một lệnh trong Tab Lịch Sử: Chuyển sang Tab biểu đồ tương ứng và soi nến khớp lệnh."""
+        """Nháy đúp một lệnh ở tab Lịch sử: đổi biểu đồ sang mã của lệnh và soi nến khớp lệnh."""
         try:
             sel = self.hist_tree.selection()
             if not sel:
@@ -4400,2401 +2446,13 @@ class KronosDesktopApp:
             ticket = int(str(vals[0]).replace("#", "").strip())
             sym = str(vals[3]).strip()
             target_pk = "BTCUSD" if "BTC" in sym.upper() else "XAUUSD"
-            target_tab_idx = 0 if target_pk == "XAUUSD" else 1
-            self.bottom_notebook.select(self.pos_tab_by_pk.get(target_pk, target_tab_idx))
             self._switch_active_profile(target_pk)
-            tree = self.pos_tree_by_profile.get(target_pk)
-            if tree and tree.winfo_exists():
-                for item in tree.get_children():
-                    row_vals = tree.item(item, "values")
-                    if row_vals and str(row_vals[0]).replace("#", "").strip().isdigit():
-                        if int(str(row_vals[0]).replace("#", "").strip()) == ticket:
-                            tree.selection_set(item)
-                            tree.see(item)
-                            break
             self._selected_deal_ticket_focus = ticket
             self.saved_ylim = None
             self._refresh_realtime_chart(force_full_redraw=True)
-            self.show_toast("Soi Nến Khớp Lệnh", f"🔍 Đang xem lại nến khớp lệnh #{ticket} trên biểu đồ {target_pk}")
+            self.show_toast(f"Đang xem lại nến khớp lệnh #{ticket} trên biểu đồ {target_pk} (Esc để thôi)")
         except Exception as e:
             self.log_error("HIST_TREE_DOUBLE_CLICK", e, show_in_ui=False)
-
-    def _open_calendar_popup(self, target_var: tk.StringVar):
-        """Mở cửa sổ Pop-up Lịch chọn ngày và cập nhật vào biến StringVar đích."""
-        DatePickerDialog(self.root, initial_date=target_var.get(), on_date_selected=target_var.set)
-
-    # =========================================================================
-    # ── TAB 4: MODULE KIỂM THỬ CHIẾN LƯỢC TICK-LEVEL (BACKTEST ADMIN) ────────
-    # =========================================================================
-    def _build_backtest_tab_ui(self, parent: tk.Frame):
-        """Dựng giao diện Tab Kiểm thử chiến lược Backtest Tick-Level với khóa bảo vệ Quản trị viên (Admin)."""
-        parent.configure(bg=PANEL_BG)
-
-        # 1. Khung làm việc chính (Mặc định ẩn khi chưa mở khóa)
-        self.bt_main_frame = tk.Frame(parent, bg=PANEL_BG)
-
-        # 2. Khung màn hình khóa Admin (Mặc định che phủ ban đầu)
-        self.bt_lock_frame = tk.Frame(parent, bg="#0b0e14")
-        self.bt_lock_frame.pack(fill=tk.BOTH, expand=True)
-
-        self._build_backtest_lock_screen()
-        self._build_backtest_workspace()
-
-    def _build_backtest_lock_screen(self):
-        """Màn hình khóa Admin sang trọng với biểu tượng ổ khóa, làm mờ tính năng khi chưa nhập 'admin'."""
-        card = tk.Frame(self.bt_lock_frame, bg="#131822", padx=30, pady=24, highlightthickness=1, highlightbackground=GOLD_ACCENT)
-        card.place(relx=0.5, rely=0.5, anchor=tk.CENTER)
-
-        tk.Label(card, text="🔒", bg="#131822", fg=GOLD_ACCENT, font=("Segoe UI", 32)).pack(pady=(0, 4))
-        tk.Label(
-            card, text="TÍNH NĂNG KIỂM THỬ CHIẾN LƯỢC (BACKTEST)",
-            bg="#131822", fg=GOLD_ACCENT, font=("Segoe UI", 12, "bold")
-        ).pack(pady=(0, 4))
-        tk.Label(
-            card, text="Chức năng chạy mô phỏng nến & Tick-Level chuyên sâu chỉ dành riêng cho Quản trị viên (Admin).\nVui lòng nhập mật khẩu Quản trị để mở khóa:",
-            bg="#131822", fg="#9aa4b2", font=("Segoe UI", 8), justify=tk.CENTER
-        ).pack(pady=(0, 14))
-
-        input_box = tk.Frame(card, bg="#131822")
-        input_box.pack(pady=4)
-
-        tk.Label(input_box, text="Mật khẩu Admin:", bg="#131822", fg=TEXT_MAIN, font=("Segoe UI", 9, "bold")).pack(side=tk.LEFT, padx=(0, 8))
-        self.bt_pwd_entry = tk.Entry(
-            input_box, textvariable=self.bt_pass_var, show="•", width=18,
-            bg="#1c2433", fg="#ffffff", font=("Segoe UI", 10, "bold"), insertbackground=GOLD_ACCENT, relief=tk.FLAT
-        )
-        self.bt_pwd_entry.pack(side=tk.LEFT, ipady=3)
-        self.bt_pwd_entry.bind("<Return>", lambda e: self._unlock_backtest_admin())
-
-        btn_unlock = tk.Button(
-            card, text="🔑 MỞ KHÓA ADMIN", bg=GOLD_ACCENT, fg="#000000",
-            activebackground="#ffd700", activeforeground="#000000",
-            font=("Segoe UI", 9, "bold"), relief=tk.FLAT, padx=18, pady=5, cursor="hand2",
-            command=self._unlock_backtest_admin
-        )
-        btn_unlock.pack(pady=(12, 4))
-
-        self.bt_pwd_err_lbl = tk.Label(
-            card, text="", bg="#131822", fg=RED_DOWN, font=("Segoe UI", 8, "bold")
-        )
-        self.bt_pwd_err_lbl.pack()
-
-    def _focus_backtest_password(self):
-        if hasattr(self, "bt_pwd_entry") and self.bt_pwd_entry.winfo_exists():
-            self.bt_pwd_entry.focus_set()
-
-    def _unlock_backtest_admin(self):
-        entered = str(self.bt_pass_var.get()).strip()
-        if entered == "admin":
-            self._backtest_unlocked = True
-            self.bt_pass_var.set("")
-            self.bt_pwd_err_lbl.config(text="")
-            self.bt_lock_frame.pack_forget()
-            self.bt_main_frame.pack(fill=tk.BOTH, expand=True)
-            try:
-                if self._tab_logical_idx() == 3:
-                    self._bt_set_workspace_visible(True)
-            except Exception:
-                pass
-            if hasattr(self, "bottom_notebook") and hasattr(self, "backtest_tab"):
-                self.bottom_notebook.tab(self.backtest_tab, text="🧪 KIỂM THỬ CHIẾN LƯỢC (BACKTEST)")
-            self.show_toast("Đã mở khóa Quản trị viên (Admin Mode)!", is_error=False, duration_ms=2500)
-            self.log("[BACKTEST] Đã xác thực thành công quyền Quản trị viên (Admin).")
-        else:
-            self.bt_pwd_err_lbl.config(text="❌ Sai mật khẩu quản trị viên! Vui lòng thử lại.")
-            self.bt_pwd_entry.config(bg="#3d1f24")
-            self.root.after(800, lambda: self.bt_pwd_entry.config(bg="#1c2433") if hasattr(self, "bt_pwd_entry") and self.bt_pwd_entry.winfo_exists() else None)
-
-    def _lock_backtest_admin(self):
-        self._backtest_unlocked = False
-        self._bt_cancel_flag = True
-        self.bt_main_frame.pack_forget()
-        self.bt_lock_frame.pack(fill=tk.BOTH, expand=True)
-        try:
-            self._bt_set_workspace_visible(False)
-        except Exception:
-            pass
-        if hasattr(self, "bottom_notebook") and hasattr(self, "backtest_tab"):
-            self.bottom_notebook.tab(self.backtest_tab, text="🔒 BACKTEST (ADMIN)")
-        self.show_toast("Đã khóa lại tính năng Backtest!", is_error=False, duration_ms=2000)
-
-    def _build_backtest_workspace(self):
-        """Dựng toàn bộ không gian làm việc kiểm thử chiến lược Backtest."""
-        # 1. THANH ĐIỀU KHIỂN & CHỌN NGÀY BẮT ĐẦU / KẾT THÚC
-        ctrl_frame = tk.Frame(self.bt_main_frame, bg="#131822", padx=6, pady=4)
-        ctrl_frame.pack(fill=tk.X, padx=6, pady=(4, 2))
-
-        tk.Label(ctrl_frame, text="Mã:", bg="#131822", fg=TEXT_MUTED, font=("Segoe UI", 8)).pack(side=tk.LEFT, padx=(2, 2))
-        self.bt_sym_combo = ttk.Combobox(ctrl_frame, textvariable=self.bt_sym_var, values=["XAUUSDm", "BTCUSDm", "XAUUSD", "BTCUSD"], width=8, state="readonly")
-        self.bt_sym_combo.pack(side=tk.LEFT, padx=(0, 6))
-        self.bt_sym_combo.bind("<<ComboboxSelected>>", self._on_bt_symbol_changed)
-
-        self.bt_tf_info_lbl = tk.Label(ctrl_frame, text="⚡ Khung: Menu", bg="#131822", fg="#38bdf8", font=("Segoe UI", 8, "bold"))
-        self.bt_tf_info_lbl.pack(side=tk.LEFT, padx=(2, 6))
-
-        # Chọn ngày bắt đầu kèm nút mở Lịch Pop-up (DatePickerDialog)
-        tk.Label(ctrl_frame, text="Từ ngày:", bg="#131822", fg=GOLD_ACCENT, font=("Segoe UI", 8, "bold")).pack(side=tk.LEFT, padx=(2, 2))
-        start_entry = tk.Entry(ctrl_frame, textvariable=self.bt_start_var, width=10, bg="#1c2433", fg="#ffffff", font=("Consolas", 8, "bold"), relief=tk.FLAT)
-        start_entry.pack(side=tk.LEFT, ipady=1)
-        start_entry.bind("<Double-Button-1>", lambda e: self._open_calendar_popup(self.bt_start_var))
-        tk.Button(
-            ctrl_frame, text="📅", bg="#232d3f", fg=GOLD_ACCENT, relief=tk.FLAT, font=("Segoe UI", 8),
-            padx=4, pady=0, cursor="hand2", command=lambda: self._open_calendar_popup(self.bt_start_var)
-        ).pack(side=tk.LEFT, padx=(2, 6))
-
-        # Chọn ngày kết thúc kèm nút mở Lịch Pop-up
-        tk.Label(ctrl_frame, text="Đến ngày:", bg="#131822", fg=GOLD_ACCENT, font=("Segoe UI", 8, "bold")).pack(side=tk.LEFT, padx=(2, 2))
-        end_entry = tk.Entry(ctrl_frame, textvariable=self.bt_end_var, width=10, bg="#1c2433", fg="#ffffff", font=("Consolas", 8, "bold"), relief=tk.FLAT)
-        end_entry.pack(side=tk.LEFT, ipady=1)
-        end_entry.bind("<Double-Button-1>", lambda e: self._open_calendar_popup(self.bt_end_var))
-        tk.Button(
-            ctrl_frame, text="📅", bg="#232d3f", fg=GOLD_ACCENT, relief=tk.FLAT, font=("Segoe UI", 8),
-            padx=4, pady=0, cursor="hand2", command=lambda: self._open_calendar_popup(self.bt_end_var)
-        ).pack(side=tk.LEFT, padx=(2, 6))
-
-        tk.Label(ctrl_frame, text="Vốn ($):", bg="#131822", fg=TEXT_MUTED, font=("Segoe UI", 8)).pack(side=tk.LEFT, padx=(2, 2))
-        tk.Entry(ctrl_frame, textvariable=self.bt_capital_var, width=6, bg="#1c2433", fg="#ffffff", font=("Consolas", 8), relief=tk.FLAT).pack(side=tk.LEFT, ipady=1, padx=(0, 4))
-
-        tk.Label(ctrl_frame, text="Lot:", bg="#131822", fg=TEXT_MUTED, font=("Segoe UI", 8)).pack(side=tk.LEFT, padx=(2, 2))
-        tk.Entry(ctrl_frame, textvariable=self.bt_lot_var, width=5, bg="#1c2433", fg="#ffffff", font=("Consolas", 8), relief=tk.FLAT).pack(side=tk.LEFT, ipady=1, padx=(0, 6))
-
-        # Chế độ dữ liệu Tick 1s vs Nến chuẩn
-        tk.Label(ctrl_frame, text="Dữ liệu:", bg="#131822", fg=TEXT_MUTED, font=("Segoe UI", 8)).pack(side=tk.LEFT, padx=(2, 2))
-        self.bt_prec_combo = ttk.Combobox(
-            ctrl_frame, textvariable=self.bt_data_precision_var,
-            values=["⚡ Nến Tick 1s (S1)", "📊 Nến Thường (M1/M5)"],
-            width=15, state="readonly"
-        )
-        self.bt_prec_combo.pack(side=tk.LEFT, padx=(0, 6))
-
-        # Checkbutton Bật Não AI Kronos
-        self.bt_ai_chk = tk.Checkbutton(
-            ctrl_frame, text="🧠 Não AI Kronos", variable=self.bt_use_ai_var,
-            bg="#131822", fg=GOLD_ACCENT, selectcolor="#0b0e14",
-            activebackground="#131822", activeforeground=GOLD_ACCENT,
-            font=("Segoe UI", 8, "bold"), cursor="hand2"
-        )
-        self.bt_ai_chk.pack(side=tk.LEFT, padx=(0, 4))
-
-        # Nhóm nút bấm tác vụ
-        tk.Button(
-            ctrl_frame, text="🔒 Khóa", bg="#232d3f", fg=TEXT_MUTED,
-            font=("Segoe UI", 8), relief=tk.FLAT, padx=6, pady=1, cursor="hand2",
-            command=self._lock_backtest_admin
-        ).pack(side=tk.RIGHT, padx=2)
-
-        tk.Button(
-            ctrl_frame, text="🗑️ Xóa Lệnh", bg="#3a2026", fg="#ff7b88",
-            activebackground="#ff4b60", activeforeground="#ffffff",
-            font=("Segoe UI", 8, "bold"), relief=tk.FLAT, padx=6, pady=1, cursor="hand2",
-            command=self._clear_backtest_data
-        ).pack(side=tk.RIGHT, padx=2)
-
-        tk.Button(
-            ctrl_frame, text="💾 Áp Dụng Vào Bot Live", bg="#163832", fg="#00e676",
-            activebackground="#00e676", activeforeground="#000000",
-            font=("Segoe UI", 8, "bold"), relief=tk.FLAT, padx=7, pady=1, cursor="hand2",
-            command=self._apply_bt_settings_to_menu
-        ).pack(side=tk.RIGHT, padx=3)
-
-        tk.Button(
-            ctrl_frame, text="⏹ Dừng", bg="#4a1e24", fg="#ff4b60",
-            font=("Segoe UI", 8, "bold"), relief=tk.FLAT, padx=7, pady=1, cursor="hand2",
-            command=self._stop_backtest_worker
-        ).pack(side=tk.RIGHT, padx=2)
-
-        tk.Button(
-            ctrl_frame, text="▶ BẮT ĐẦU TEST", bg=GREEN_UP, fg="#000000",
-            activebackground="#00ff88", activeforeground="#000000",
-            font=("Segoe UI", 8, "bold"), relief=tk.FLAT, padx=9, pady=1, cursor="hand2",
-            command=self._start_backtest_worker
-        ).pack(side=tk.RIGHT, padx=3)
-
-        tk.Button(
-            ctrl_frame, text="🔄 Lấy từ Menu", bg="#1e2c44", fg=CYAN_LIVE,
-            font=("Segoe UI", 8, "bold"), relief=tk.FLAT, padx=7, pady=1, cursor="hand2",
-            command=self._copy_menu_settings_to_bt
-        ).pack(side=tk.RIGHT, padx=2)
-
-        # 2. THANH TRẠNG THÁI & TIẾN ĐỘ KIỂM THỬ (PROGRESS BAR)
-        status_box = tk.Frame(self.bt_main_frame, bg="#0e131b", padx=8, pady=2)
-        status_box.pack(fill=tk.X, padx=6, pady=(0, 2))
-
-        self.bt_status_lbl = tk.Label(
-            status_box, text="Sẵn sàng kiểm thử. Chọn khoảng ngày và nhấn '▶ BẮT ĐẦU TEST'.",
-            bg="#0e131b", fg=TEXT_MUTED, font=("Consolas", 8), anchor="w"
-        )
-        self.bt_status_lbl.pack(side=tk.LEFT, fill=tk.X, expand=True)
-
-        self.bt_progress_canvas = tk.Canvas(status_box, width=160, height=8, bg="#1c2433", highlightthickness=0)
-        self.bt_progress_canvas.pack(side=tk.RIGHT, padx=(4, 0))
-        self.bt_progress_bar = self.bt_progress_canvas.create_rectangle(0, 0, 0, 8, fill=GREEN_UP, outline="")
-
-        tk.Button(
-            status_box, text="🎬 Xem phát lại", bg="#24203a", fg="#c4b5fd", font=("Segoe UI", 8, "bold"),
-            relief=tk.FLAT, padx=7, pady=0, cursor="hand2", command=self._open_bt_player
-        ).pack(side=tk.RIGHT, padx=(4, 4))
-        tk.Button(
-            status_box, text="⏯ Tạm dừng / Phát tiếp", bg="#3a3220", fg="#ffd54f", font=("Segoe UI", 8, "bold"),
-            relief=tk.FLAT, padx=7, pady=0, cursor="hand2", command=self._bt_toggle_pause
-        ).pack(side=tk.RIGHT, padx=(4, 0))
-        if not hasattr(self, "bt_engine_var"):
-            self.bt_engine_var = tk.StringVar(value=self.BT_LIVE_ENGINE_LABEL)
-        eng_cb = ttk.Combobox(
-            status_box, textvariable=self.bt_engine_var, values=[self.BT_LIVE_ENGINE_LABEL, self.BT_LEGACY_ENGINE_LABEL],
-            width=25, state="readonly"
-        )
-        eng_cb.pack(side=tk.RIGHT, padx=(4, 2))
-        eng_cb.bind("<<ComboboxSelected>>", lambda e: self._bt_on_engine_changed())
-        tk.Label(status_box, text="Engine:", bg="#0e131b", fg=TEXT_MUTED, font=("Segoe UI", 8)).pack(side=tk.RIGHT)
-        tk.Button(
-            status_box, text="⚙️ Thông số Backtest", bg="#3a2a0b", fg=GOLD_ACCENT,
-            font=("Segoe UI", 8, "bold"), relief=tk.FLAT, padx=7, pady=0, cursor="hand2",
-            command=self._open_bt_settings_window
-        ).pack(side=tk.RIGHT, padx=(4, 8))
-        self._bt_on_engine_changed()
-
-        # 3. DÃY 6 THẺ KPI SCORECARDS CHỈ SỐ TÀI CHÍNH
-        kpi_frame = tk.Frame(self.bt_main_frame, bg=PANEL_BG)
-        kpi_frame.pack(fill=tk.X, padx=6, pady=(1, 3))
-        for col_idx in range(6):
-            kpi_frame.columnconfigure(col_idx, weight=1, uniform="kpi")
-
-        self.bt_kpi_total_lbl = self._create_kpi_card(kpi_frame, 0, "TỔNG LỆNH", "0 Lệnh", GOLD_ACCENT)
-        self.bt_kpi_winrate_lbl = self._create_kpi_card(kpi_frame, 1, "WIN RATE (%)", "0.0%", GREEN_UP)
-        self.bt_kpi_pnl_lbl = self._create_kpi_card(kpi_frame, 2, "LÃI RÒNG ($)", "+0.00 $", CYAN_LIVE)
-        self.bt_kpi_pf_lbl = self._create_kpi_card(kpi_frame, 3, "PROFIT FACTOR", "0.00", GOLD_ACCENT)
-        self.bt_kpi_dd_lbl = self._create_kpi_card(kpi_frame, 4, "MAX DRAWDOWN", "-0.00$", RED_DOWN)
-        self.bt_kpi_maxwin_lbl = self._create_kpi_card(kpi_frame, 5, "LÃI TB / LỆNH", "+0.00 $", TEXT_MAIN)
-
-        # 4. CHIA 2 NỬA: BẢNG LỆNH BÊN TRÁI (60%) & ĐỒ THỊ EQUITY CURVE BÊN PHẢI (40%)
-        paned = tk.PanedWindow(self.bt_main_frame, orient=tk.HORIZONTAL, bg="#1a2230", sashwidth=4)
-        paned.pack(fill=tk.BOTH, expand=True, padx=6, pady=(0, 4))
-
-        # Nửa Trái: Bảng chi tiết toàn bộ các lệnh mô phỏng
-        left_tbl_frame = tk.Frame(paned, bg=PANEL_BG)
-        paned.add(left_tbl_frame, minsize=350, stretch="always")
-
-        cols = ("ticket", "in_time", "out_time", "duration", "type", "lot", "in_price", "out_price", "pnl", "reason")
-        headers = {
-            "ticket": "Mã Lệnh", "in_time": "Giờ Vào", "out_time": "Giờ Đóng", "duration": "Thời Gian",
-            "type": "Loại", "lot": "Lot", "in_price": "Giá Vào", "out_price": "Giá Ra",
-            "pnl": "Lãi Ròng ($)", "reason": "Lý Do Đóng"
-        }
-        widths = {
-            "ticket": 65, "in_time": 95, "out_time": 95, "duration": 70,
-            "type": 45, "lot": 45, "in_price": 75, "out_price": 75,
-            "pnl": 85, "reason": 130
-        }
-
-        self.bt_tree = ttk.Treeview(left_tbl_frame, columns=cols, show="headings", height=5)
-        sb_y = ttk.Scrollbar(left_tbl_frame, orient="vertical", command=self.bt_tree.yview)
-        self.bt_tree.configure(yscrollcommand=sb_y.set)
-        sb_y.pack(side=tk.RIGHT, fill=tk.Y)
-        self.bt_tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-
-        for c in cols:
-            self.bt_tree.heading(c, text=headers[c])
-            self.bt_tree.column(c, width=widths[c], anchor=tk.CENTER)
-
-        self.bt_tree.tag_configure("tag_win", foreground=GREEN_UP)
-        self.bt_tree.tag_configure("tag_loss", foreground=RED_DOWN)
-        self.bt_tree.tag_configure("tag_be", foreground=GOLD_ACCENT)
-
-        # Nửa Phải: Đồ thị đường cong vốn tài khoản (Equity Curve)
-        right_chart_frame = tk.Frame(paned, bg="#0b0e14", highlightthickness=1, highlightbackground="#1b2435")
-        paned.add(right_chart_frame, minsize=260, stretch="always")
-
-        chart_hdr = tk.Frame(right_chart_frame, bg="#131822", padx=6, pady=2)
-        chart_hdr.pack(fill=tk.X)
-        tk.Label(
-            chart_hdr, text="📈 ĐỒ THỊ TĂNG TRƯỞNG VỐN (EQUITY CURVE)",
-            bg="#131822", fg=CYAN_LIVE, font=("Segoe UI", 8, "bold")
-        ).pack(side=tk.LEFT)
-
-        self.bt_chart_canvas = tk.Canvas(right_chart_frame, bg="#0b0e14", highlightthickness=0)
-        self.bt_chart_canvas.pack(fill=tk.BOTH, expand=True)
-        self.bt_chart_canvas.bind("<Configure>", lambda e: self._draw_equity_curve(self._bt_equity_points))
-        self._update_bt_tf_display()
-
-    def _create_kpi_card(self, parent: tk.Frame, col_idx: int, title: str, init_val: str, val_color: str) -> tk.Label:
-        """Tạo thẻ hiển thị chỉ số tài chính dạng hộp nhỏ."""
-        box = tk.Frame(parent, bg="#131822", padx=4, pady=2, highlightthickness=1, highlightbackground="#1c2433")
-        box.grid(row=0, column=col_idx, sticky="nsew", padx=2)
-        tk.Label(box, text=title, bg="#131822", fg=TEXT_MUTED, font=("Segoe UI", 7, "bold")).pack()
-        lbl = tk.Label(box, text=init_val, bg="#131822", fg=val_color, font=("Segoe UI", 9, "bold"))
-        lbl.pack()
-        return lbl
-
-    def _update_bt_tf_display(self):
-        """Cập nhật nhãn hiển thị khung thời gian theo cấu hình chiến lược trên thanh Backtest."""
-        if hasattr(self, "bt_tf_info_lbl") and self.bt_tf_info_lbl.winfo_exists():
-            sym = self.bt_sym_var.get().strip()
-            pk = "BTCUSD" if "BTC" in sym.upper() else "XAUUSD"
-            cfg = self._get_bt_cfg(pk)
-            ana_tf = str(cfg.get("analysis_tf", "M15")).strip()
-            scalp_tf = str(cfg.get("tf", "M5")).strip()
-            desc = f"{ana_tf}" if ana_tf == scalp_tf else f"{ana_tf} ➔ {scalp_tf}"
-            self.bt_tf_info_lbl.config(text=f"⚡ Khung: {desc} (Backtest {pk})")
-
-    def _copy_menu_settings_to_bt(self):
-        """Chép TOÀN BỘ thông số chiến lược từ Menu Live sang cấu hình Backtest riêng của mã đang chọn (không đổi cấu hình Live)."""
-        sym = self.bt_sym_var.get().strip()
-        is_btc = "BTC" in sym.upper()
-        target_pk = "BTCUSD" if is_btc else "XAUUSD"
-        cfg = self._get_profile_cfg(target_pk)
-        cfg_sym = str(cfg.get("symbol", sym)).strip()
-        cfg_lot = str(cfg.get("lot", "0.01" if is_btc else "0.02")).strip()
-
-        if not isinstance(getattr(self, "bt_settings", None), dict):
-            self._load_bt_settings()
-        self.bt_settings[target_pk] = self._bt_filter_cfg(cfg)
-        self._save_bt_settings()
-
-        if cfg_sym:
-            self.bt_sym_var.set(cfg_sym)
-        if cfg_lot:
-            self.bt_lot_var.set(cfg_lot)
-
-        self._update_bt_tf_display()
-        self._refresh_bt_settings_window()
-        self.show_toast(f"Đã chép toàn bộ thông số Menu Live [{target_pk}] sang Backtest!", is_error=False, duration_ms=2500)
-
-    def _on_bt_symbol_changed(self, event=None):
-        """Khi người dùng chọn mã tiền tệ ở Backtest (BTC / XAU): Cập nhật thông số Backtest tương ứng mà KHÔNG hoán đổi Menu Bot Live."""
-        sym = self.bt_sym_var.get().strip()
-        is_btc = "BTC" in sym.upper()
-        target_pk = "BTCUSD" if is_btc else "XAUUSD"
-
-        # Tự động nạp thông số lot tham khảo từ profile mà không chuyển đổi Profile Live
-        cfg = self._get_profile_cfg(target_pk)
-        lot = str(cfg.get("lot", "0.01" if is_btc else "0.02")).strip()
-        if lot:
-            self.bt_lot_var.set(lot)
-
-        self._update_bt_tf_display()
-        self.show_toast(f"Backtest đã chọn [{sym}] (Lot tham khảo: {lot})", is_error=False, duration_ms=2500)
-        self._refresh_bt_settings_window()
-
-    def _apply_bt_settings_to_menu(self):
-        """Chép cấu hình Backtest (mọi thông số khác Live + Mã + Lot) sang Menu Bot Live của đúng mã đang test.
-        Có popup xác nhận liệt kê từng thông số thay đổi; không bấm YES thì Live giữ nguyên."""
-        sym = self.bt_sym_var.get().strip()
-        is_btc = "BTC" in sym.upper()
-        target_pk = "BTCUSD" if is_btc else "XAUUSD"
-        test_lot = self.bt_lot_var.get().strip()
-
-        # Thông số Backtest sai / mâu thuẫn (ô tô đỏ): không chép sang bot live, yêu cầu nhập lại
-        try:
-            bt_cfg_chk = self._get_bt_cfg(target_pk)
-            bt_keys = set(self.bt_settings.get(target_pk, {})) | {"lot"}
-            bt_errs = [it["msg"] for it in validate_param_values(bt_cfg_chk)
-                       if it["level"] == "error" and bt_keys & set(it["keys"])]
-        except Exception:
-            bt_errs = []
-        if bt_errs:
-            messagebox.showwarning(
-                "Thông số Backtest chưa hợp lệ",
-                "Chưa áp dụng vào Bot Live. Vui lòng nhập lại các ô tô đỏ trong bảng Thông số Backtest:\n\n"
-                + "\n".join(f"• {m}" for m in bt_errs[:8]),
-                parent=self.root,
-            )
-            return
-
-        changes = self._bt_collect_changes(target_pk)
-        if not changes:
-            self.show_toast(f"Cấu hình Backtest giống hệt Bot Live [{target_pk}], không có gì để áp dụng.", is_error=False, duration_ms=2500)
-            return
-        smap = self._get_settings_vars_map()
-        lines = []
-        for k, old, new in changes[:20]:
-            lbl = self._bt_param_spec(k, smap.get(k))["label"]
-            lines.append(f"  • {lbl}: {self._bt_show_val(k, old, smap.get(k))} → {self._bt_show_val(k, new, smap.get(k))}")
-        if len(changes) > 20:
-            lines.append(f"  ... và {len(changes) - 20} thông số khác")
-
-        # Hiển thị popup xác nhận an toàn để người dùng không bao giờ bấm nhầm làm thay đổi cấu hình Live
-        confirm = messagebox.askyesno(
-            "Xác Nhận Áp Dụng Sang Bot Live",
-            f"⚠️ CẢNH BÁO GHI ĐÈ BOT LIVE [{target_pk}]:\n\n"
-            f"Sẽ đổi {len(changes)} thông số của bot live:\n" + "\n".join(lines) + "\n\n"
-            f"Thao tác này ghi đè cấu hình Live ngay lập tức!\n"
-            f"(YES = áp dụng vào Live, NO = hủy bỏ).",
-            parent=self.root
-        )
-        if not confirm:
-            self.show_toast("Đã hủy bỏ thao tác áp dụng vào Bot Live.", is_error=False, duration_ms=2000)
-            return
-
-        # 1. Đảm bảo Menu đang trỏ vào đúng profile đích
-        if self.active_profile_key != target_pk:
-            self._switch_active_profile(target_pk)
-
-        # 2. Cập nhật các biến giao diện & lưu vào profile
-        smap = self._get_settings_vars_map()
-        for k, _old, new in changes:
-            var = smap.get(k)
-            if var is None:
-                continue
-            try:
-                var.set(self._bt_to_bool(new) if isinstance(var, tk.BooleanVar) else str(new))
-            except Exception as e:
-                self._write_file_log(f"[BACKTEST] Không áp dụng được {k}={new}: {e}", is_error=True)
-
-        # Đồng bộ ngược vào profile context, lưu xuống ổ cứng và áp dụng ngay cho Backend AI
-        self._sync_self_to_active_ctx(include_ai_state=False)
-        self.save_user_settings()
-        self.apply_live_settings_and_rescan(profile_key=target_pk, source_label="Áp dụng từ Backtest")
-        self._update_bt_tf_display()
-        self.show_toast(f"✓ Đã áp dụng {len(changes)} thông số Backtest vào Bot Live [{target_pk}]!", is_error=False, duration_ms=3000)
-        self.log(f"[BACKTEST] Đã áp dụng {len(changes)} thông số Backtest vào cấu hình Live [{target_pk}]: "
-                 + ", ".join(f"{k}={new}" for k, _o, new in changes[:30]))
-
-    # ── CẤU HÌNH BACKTEST RIÊNG (tách khỏi cấu hình bot live) ──────────────────────────────
-    # Sửa thông số để kiểm thử KHÔNG được làm đổi bot live: backtest đọc self.bt_settings (lưu ở backtest_settings.json),
-    # "Lấy từ Menu" chép live -> backtest, "Áp Dụng Vào Bot Live" chép backtest -> live (có xác nhận).
-    BT_SETTINGS_FILE_NAME = "backtest_settings.json"
-    # Khóa không thuộc cấu hình backtest: bí mật (token), kết nối/thông báo, không ảnh hưởng kết quả, hoặc lấy từ thanh Backtest (Mã, Lot)
-    BT_EXCLUDED_KEYS = frozenset({
-        "hf_token", "hf_space", "engine", "telegram_enabled", "telegram_bot_token", "telegram_chat_id", "telegram_admin_ids",
-        "telegram_notify_open", "telegram_notify_close", "mt5_path", "magic_number", "ai_threads", "debug_trace",
-        "fast_sl_cooldown_mins", "symbol", "lot",
-    })
-    BT_SECRET_KEYS = ("hf_token", "telegram_bot_token", "telegram_chat_id")
-    # Khóa đã ẩn trên menu live thì cũng ẩn trong bảng backtest và không chép sang live
-    BT_HIDDEN_KEYS = frozenset({"trend_filter", "structure_conflict_mode"})
-
-    def _bt_settings_path(self) -> str:
-        return os.path.join(SETTINGS_DIR, self.BT_SETTINGS_FILE_NAME)
-
-    def _bt_filter_cfg(self, cfg: dict) -> dict:
-        return {k: v for k, v in dict(cfg or {}).items() if k not in self.BT_EXCLUDED_KEYS}
-
-    @staticmethod
-    def _bt_to_bool(v) -> bool:
-        if isinstance(v, bool):
-            return v
-        return str(v).strip().lower() in ("1", "true", "yes", "on")
-
-    @staticmethod
-    def _bt_norm(v) -> str:
-        """Chuẩn hóa giá trị để so sánh backtest với live (True/'True'/'1' như nhau, '1.0' == '1')."""
-        if isinstance(v, bool):
-            return "1" if v else "0"
-        t = "" if v is None else str(v).strip()
-        if t.lower() in ("true", "false"):
-            return "1" if t.lower() == "true" else "0"
-        try:
-            return repr(float(t))
-        except ValueError:
-            return t
-
-    def _load_bt_settings(self) -> dict:
-        """Nạp cấu hình backtest riêng từ ổ đĩa (không chứa token). Lỗi đọc -> bắt đầu trống (chép từ live khi cần)."""
-        self.bt_settings = {}
-        try:
-            path = self._bt_settings_path()
-            if os.path.exists(path):
-                with open(path, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-                if isinstance(data, dict):
-                    for pk in ("XAUUSD", "BTCUSD"):
-                        if isinstance(data.get(pk), dict):
-                            self.bt_settings[pk] = self._bt_filter_cfg(data[pk])
-        except Exception as e:
-            self._write_file_log(f"[BACKTEST] Không đọc được cấu hình backtest ({e}) -> chép lại từ Live khi cần.", is_error=True)
-        return self.bt_settings
-
-    def _save_bt_settings(self):
-        try:
-            os.makedirs(SETTINGS_DIR, exist_ok=True)
-            path = self._bt_settings_path()
-            tmp = path + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump({pk: self._bt_filter_cfg(v) for pk, v in self.bt_settings.items()}, f, ensure_ascii=False, indent=2)
-            os.replace(tmp, path)
-        except Exception as e:
-            self._write_file_log(f"[BACKTEST] Không lưu được cấu hình backtest: {e}", is_error=True)
-
-    def _get_bt_cfg(self, pk: str) -> dict:
-        """Cấu hình dùng cho backtest của profile pk = cấu hình live làm nền (khóa mới chưa có trong bản backtest)
-        phủ bằng cấu hình backtest riêng; Mã/Lot lấy theo thanh Backtest. Lần đầu chưa có bản backtest -> chép từ live.
-        KHÔNG bao giờ ghi vào cấu hình live; bỏ token."""
-        if not isinstance(getattr(self, "bt_settings", None), dict):
-            self._load_bt_settings()
-        live = self._get_profile_cfg(pk)
-        if pk not in self.bt_settings:
-            self.bt_settings[pk] = self._bt_filter_cfg(live)
-            self._save_bt_settings()
-        cfg = dict(live)
-        cfg.update(self.bt_settings[pk])
-        for k in self.BT_SECRET_KEYS:
-            cfg.pop(k, None)
-        try:
-            sym = self.bt_sym_var.get().strip()
-            if sym and (("BTC" in sym.upper()) == (pk == "BTCUSD")):
-                cfg["symbol"] = sym
-                lot = self.bt_lot_var.get().strip()
-                if lot:
-                    cfg["lot"] = lot
-        except Exception:
-            pass
-        return cfg
-
-    def _bt_collect_changes(self, pk: str) -> list:
-        """Danh sách (khóa, giá trị live, giá trị backtest) khác nhau, gồm Mã/Lot của thanh Backtest. Bỏ khóa ẩn/khóa không thuộc backtest."""
-        bt_cfg = self._get_bt_cfg(pk)
-        live_cfg = self._get_profile_cfg(pk)
-        smap = self._get_settings_vars_map()
-        changes = []
-        for k in list(self.bt_settings.get(pk, {}).keys()) + ["symbol", "lot"]:
-            if k not in smap or k in self.BT_HIDDEN_KEYS or (k in self.BT_EXCLUDED_KEYS and k not in ("symbol", "lot")):
-                continue
-            new = bt_cfg.get(k)
-            if new is None or str(new).strip() == "":
-                continue
-            if self._bt_norm(new) != self._bt_norm(live_cfg.get(k)):
-                changes.append((k, live_cfg.get(k), new))
-        return changes
-
-    def _bt_param_spec(self, key: str, live_var) -> dict:
-        """Mô tả 1 ô thông số (nhãn, kiểu, lựa chọn, nút ?) lấy từ chính ô trên menu live để bảng backtest giống menu."""
-        meta = self.__dict__.get("_param_meta", {}).get(str(live_var)) if live_var is not None else None
-        meta = dict(meta or {})
-        guide = PARAM_HELP_GUIDE.get(key, {})
-        label = str(meta.get("label") or guide.get("title") or key).strip().rstrip(":").strip()
-        typ = meta.get("type")
-        if typ is None:
-            typ = "bool" if isinstance(live_var, tk.BooleanVar) else "entry"
-        help_key = meta.get("help_key") or (key if key in PARAM_HELP_GUIDE else None)
-        return {"type": typ, "label": label, "values": list(meta.get("values") or []),
-                "code_labels": dict(meta.get("code_labels") or {}), "help_key": help_key}
-
-    def _bt_show_val(self, key: str, v, live_var=None) -> str:
-        spec = self._bt_param_spec(key, live_var)
-        if spec["type"] == "bool":
-            return "BẬT" if self._bt_to_bool(v) else "TẮT"
-        if spec["type"] == "coded":
-            return str(spec["code_labels"].get(str(v), v))
-        return str(v)
-
-    def _refresh_bt_settings_window(self):
-        win = getattr(self, "_bt_cfg_win", None)
-        try:
-            if win is not None and win.winfo_exists():
-                self._open_bt_settings_window()
-        except Exception:
-            pass
-
-    def _open_bt_settings_window(self):
-        """Bảng thông số RIÊNG cho Backtest (giống Menu Mục 1-4). Sửa ở đây chỉ đổi cấu hình backtest, không đổi bot live."""
-        sym = self.bt_sym_var.get().strip()
-        pk = "BTCUSD" if "BTC" in sym.upper() else "XAUUSD"
-        old = getattr(self, "_bt_cfg_win", None)
-        geo = None
-        try:
-            if old is not None and old.winfo_exists():
-                geo = old.geometry()
-                old.destroy()
-        except Exception:
-            pass
-        cfg = self._get_bt_cfg(pk)
-        smap = self._get_settings_vars_map()
-
-        win = tk.Toplevel(self.root)
-        self._bt_cfg_win = win
-        win.title(f"Thông số Backtest [{pk}] - riêng, không ảnh hưởng bot live")
-        win.configure(bg=PANEL_BG)
-        win.geometry(geo or "540x700")
-
-        hdr = tk.Frame(win, bg="#2a1d0b", padx=8, pady=6)
-        hdr.pack(fill=tk.X)
-        tk.Label(hdr, text=f"⚙️ CẤU HÌNH BACKTEST [{pk}]", bg="#2a1d0b", fg=GOLD_ACCENT,
-                 font=("Segoe UI", 10, "bold"), anchor="w").pack(fill=tk.X)
-        tk.Label(hdr, text="Sửa ở đây chỉ dùng cho kiểm thử, KHÔNG làm thay đổi bot live.\n"
-                           "Mã và Lot lấy theo thanh Backtest. Dùng 'Áp Dụng Vào Bot Live' khi thông số đã ổn.",
-                 bg="#2a1d0b", fg=TEXT_MAIN, font=("Segoe UI", 8), justify="left", anchor="w").pack(fill=tk.X)
-
-        btns = tk.Frame(win, bg=PANEL_BG, pady=4)
-        btns.pack(fill=tk.X, padx=8)
-        tk.Button(btns, text="🔄 Lấy từ Menu Live", bg="#1e2c44", fg=CYAN_LIVE, font=("Segoe UI", 8, "bold"),
-                  relief=tk.FLAT, padx=7, cursor="hand2", command=self._copy_menu_settings_to_bt).pack(side=tk.LEFT, padx=2)
-        tk.Button(btns, text="💾 Áp Dụng Vào Bot Live", bg="#163832", fg="#00e676", font=("Segoe UI", 8, "bold"),
-                  relief=tk.FLAT, padx=7, cursor="hand2", command=self._apply_bt_settings_to_menu).pack(side=tk.LEFT, padx=2)
-        tk.Button(btns, text="Đóng", bg="#232d3f", fg=TEXT_MUTED, font=("Segoe UI", 8),
-                  relief=tk.FLAT, padx=7, cursor="hand2", command=win.destroy).pack(side=tk.RIGHT, padx=2)
-        btns2 = tk.Frame(win, bg=PANEL_BG)
-        btns2.pack(fill=tk.X, padx=8, pady=(0, 4))
-        tk.Button(btns2, text="💾 Lưu ra file...", bg="#2a2440", fg="#c4b5fd", font=("Segoe UI", 8, "bold"),
-                  relief=tk.FLAT, padx=7, cursor="hand2", command=lambda: self._bt_export_settings_file(pk)).pack(side=tk.LEFT, padx=2)
-        tk.Button(btns2, text="📂 Mở file...", bg="#2a2440", fg="#c4b5fd", font=("Segoe UI", 8, "bold"),
-                  relief=tk.FLAT, padx=7, cursor="hand2", command=lambda: self._bt_import_settings_file(pk)).pack(side=tk.LEFT, padx=2)
-        tk.Label(btns2, text="giữ lại / nạp lại bộ thông số Backtest", bg=PANEL_BG, fg=TEXT_MUTED,
-                 font=("Segoe UI", 7, "italic")).pack(side=tk.LEFT, padx=6)
-        # Lý do ô sai (tô đỏ) / cần lưu ý (tô cam) của bảng Backtest; không có vấn đề thì ẩn
-        issue_box = tk.Frame(win, bg=PANEL_BG)
-        issue_box.pack(fill=tk.X, padx=10)
-        self._bt_issue_lbl = tk.Label(issue_box, text="", bg=PANEL_BG, fg="#ff6b6b", font=("Segoe UI", 8, "bold"),
-                                      justify=tk.LEFT, anchor="w", wraplength=500)
-
-        outer = tk.Frame(win, bg=PANEL_BG)
-        outer.pack(fill=tk.BOTH, expand=True)
-        canvas = tk.Canvas(outer, bg=PANEL_BG, highlightthickness=0)
-        sb = ttk.Scrollbar(outer, orient="vertical", command=canvas.yview)
-        body = tk.Frame(canvas, bg=PANEL_BG)
-        body.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
-        body_id = canvas.create_window((0, 0), window=body, anchor="nw")
-        canvas.bind("<Configure>", lambda e: canvas.itemconfigure(body_id, width=e.width))
-        canvas.configure(yscrollcommand=sb.set)
-        canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        sb.pack(side=tk.RIGHT, fill=tk.Y)
-        win.bind("<MouseWheel>", lambda e: canvas.yview_scroll(int(-e.delta / 120), "units"))
-
-        self._bt_form_vars = {}
-        self._bt_form_widgets = {}
-        for sec_num in (1, 2, 3, 4):
-            title, keys = self.SETTINGS_SECTION_MAP[sec_num]
-            shown = [k for k in keys if k in smap and k not in self.BT_EXCLUDED_KEYS and k not in self.BT_HIDDEN_KEYS]
-            if not shown:
-                continue
-            tk.Label(body, text=title, bg="#161e2e", fg=GOLD_ACCENT, font=("Segoe UI", 9, "bold"),
-                     anchor="w", padx=6, pady=3).pack(fill=tk.X, padx=4, pady=(8, 2))
-            for key in shown:
-                try:
-                    self._bt_add_form_row(body, pk, key, smap.get(key), cfg.get(key))
-                except Exception as e:
-                    self._write_file_log(f"[BACKTEST] Không dựng được ô {key}: {e}", is_error=True)
-        self._schedule_param_validation("bt", lambda: self._validate_bt_form(pk))
-
-    BT_EXPORT_KIND = "kronos_backtest_settings"
-
-    def _bt_dialog_parent(self):
-        """Cửa sổ cha cho hộp chọn file: bảng Thông số Backtest nếu còn mở, không thì cửa sổ chính."""
-        win = getattr(self, "_bt_cfg_win", None)
-        try:
-            if win is not None and win.winfo_exists():
-                return win
-        except Exception:
-            pass
-        return getattr(self, "root", None)
-
-    def _bt_export_settings_file(self, pk: str):
-        """Lưu bộ thông số Backtest của pk ra file .json (KHÔNG có token) để giữ lại / dùng lại sau.
-        Cùng dạng file cấu hình của app ({"profiles": {pk: {...}}}) nên dùng được với tools/live_replay.py --config."""
-        try:
-            cfg = self._get_bt_cfg(pk)
-            for k in self.BT_SECRET_KEYS + self.MACHINE_LOCAL_KEYS:  # không token, không thông số riêng máy
-                cfg.pop(k, None)
-            parent = self._bt_dialog_parent()
-            file_path = filedialog.asksaveasfilename(
-                parent=parent, title=f"Lưu cấu hình Backtest [{pk}] ra file", defaultextension=".json",
-                initialfile=f"backtest_{pk}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json",
-                filetypes=[("JSON Files", "*.json"), ("All Files", "*.*")])
-            if not file_path:
-                return
-            data = {"kind": self.BT_EXPORT_KIND, "saved_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-                    "last_active_tab": pk, "profiles": {pk: cfg}}
-            with open(file_path, "w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False, indent=2, default=str)
-            self.log(f"[BACKTEST] Đã lưu cấu hình Backtest [{pk}] ra file: {file_path}")
-            self.show_toast(f"Đã lưu cấu hình Backtest: {os.path.basename(file_path)}", is_error=False, duration_ms=2500)
-        except Exception as e:
-            self._write_file_log(f"[BACKTEST] Lỗi lưu file cấu hình Backtest: {e}", is_error=True)
-            self.show_toast(f"Lỗi lưu file cấu hình Backtest: {e}", is_error=True, duration_ms=3500)
-
-    def _bt_import_settings_file(self, pk: str):
-        """Nạp bộ thông số [pk] từ file .json vào cấu hình Backtest: file đã lưu bằng nút 'Lưu ra file' HOẶC file cấu hình
-        xuất từ menu live. Chỉ thay cấu hình BACKTEST (không đụng bot live), bỏ token và các khóa không thuộc backtest."""
-        try:
-            parent = self._bt_dialog_parent()
-            file_path = filedialog.askopenfilename(parent=parent, title=f"Mở file cấu hình cho Backtest [{pk}]",
-                                                   filetypes=[("JSON Files", "*.json"), ("All Files", "*.*")])
-            if not file_path:
-                return
-            with open(file_path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-            prof = None
-            if isinstance(data, dict):
-                profs = data.get("profiles")
-                if isinstance(profs, dict):
-                    prof = profs.get(pk)
-                elif "analysis_tf" in data or "consensus" in data:  # file chỉ có 1 bộ thông số
-                    prof = data
-            if not isinstance(prof, dict) or not prof:
-                self.show_toast(f"File không có cấu hình [{pk}]: {os.path.basename(file_path)}", is_error=True, duration_ms=3500)
-                return
-            new = {k: v for k, v in self._bt_filter_cfg(prof).items() if k not in self.BT_SECRET_KEYS and k not in self.BT_HIDDEN_KEYS}
-            if not messagebox.askyesno(
-                    "Nạp cấu hình Backtest",
-                    f"Nạp {len(new)} thông số [{pk}] từ file:\n{os.path.basename(file_path)}\n\n"
-                    f"Chỉ thay cấu hình BACKTEST, KHÔNG thay đổi bot live.", parent=parent):
-                return
-            self._get_bt_cfg(pk)  # bảo đảm đã nạp cấu hình backtest hiện có
-            self.bt_settings[pk] = new
-            self._save_bt_settings()
-            lot = prof.get("lot")
-            if lot not in (None, "") and hasattr(self, "bt_lot_var"):
-                self.bt_lot_var.set(str(lot))
-            try:
-                self._update_bt_tf_display()
-            except Exception:
-                pass
-            self._refresh_bt_settings_window()
-            self.log(f"[BACKTEST] Đã nạp {len(new)} thông số Backtest [{pk}] từ file: {file_path}")
-            self.show_toast(f"Đã nạp cấu hình Backtest từ {os.path.basename(file_path)}", is_error=False, duration_ms=2500)
-        except Exception as e:
-            self._write_file_log(f"[BACKTEST] Lỗi nạp file cấu hình Backtest: {e}", is_error=True)
-            self.show_toast(f"Lỗi nạp file cấu hình Backtest: {e}", is_error=True, duration_ms=3500)
-
-    def _bt_add_form_row(self, parent, pk: str, key: str, live_var, value):
-        spec = self._bt_param_spec(key, live_var)
-        row = tk.Frame(parent, bg=PANEL_BG)
-        row.pack(fill=tk.X, padx=10, pady=1)
-
-        def _store(v):
-            self.bt_settings.setdefault(pk, {})[key] = v
-            self._save_bt_settings()
-            if key in ("analysis_tf", "tf"):
-                self._update_bt_tf_display()
-            self._schedule_param_validation("bt", lambda: self._validate_bt_form(pk))
-
-        if spec["type"] == "bool":
-            var = tk.BooleanVar(value=self._bt_to_bool(value))
-            tk.Checkbutton(row, text=spec["label"], variable=var, bg=PANEL_BG, fg=TEXT_MAIN, selectcolor=BG_DARK,
-                           activebackground=PANEL_BG, font=("Segoe UI", 8, "bold"), anchor="w",
-                           command=lambda: _store(bool(var.get()))).pack(side=tk.LEFT)
-            if spec["help_key"] and spec["help_key"] in PARAM_HELP_GUIDE:
-                self._create_help_badge(row, spec["help_key"])
-        else:
-            lbl = tk.Frame(row, bg=PANEL_BG)
-            lbl.pack(side=tk.LEFT, fill=tk.X, expand=True)
-            tk.Label(lbl, text=spec["label"] + ":", bg=PANEL_BG, fg=TEXT_MAIN, font=("Segoe UI", 8), anchor="w").pack(side=tk.LEFT)
-            if spec["help_key"] and spec["help_key"] in PARAM_HELP_GUIDE:
-                self._create_help_badge(lbl, spec["help_key"])
-            if spec["type"] in ("coded", "combo"):
-                if spec["type"] == "coded":
-                    label_of = spec["code_labels"]
-                    code_of = {v: k for k, v in label_of.items()}
-                    shown_vals = list(label_of.values())
-                    var = tk.StringVar(value=label_of.get(str(value), str(value)))
-                    to_store = lambda: code_of.get(var.get(), var.get())
-                else:
-                    shown_vals = [str(x) for x in spec["values"]]
-                    var = tk.StringVar(value="" if value is None else str(value))
-                    to_store = lambda: var.get()
-                width = max(12, min(max((len(x) for x in shown_vals), default=12) + 1, 30))
-                cb = ttk.Combobox(row, textvariable=var, values=shown_vals, state="readonly", font=("Segoe UI", 8), width=width)
-                cb.pack(side=tk.RIGHT)
-                cb.bind("<<ComboboxSelected>>", lambda e: _store(to_store()))
-            else:
-                var = tk.StringVar(value="" if value is None else str(value))
-                ent = tk.Entry(row, textvariable=var, bg="#10141d", fg=TEXT_MAIN, insertbackground=TEXT_MAIN, relief=tk.FLAT,
-                               font=("Consolas", 8), width=12, justify="center")
-                ent.pack(side=tk.RIGHT)
-                self.__dict__.setdefault("_bt_form_widgets", {})[key] = ent
-                var.trace_add("write", lambda *_a: _store(var.get().strip()))
-        self._bt_form_vars[key] = var
-
-    def _clear_backtest_data(self):
-        """Xóa trắng toàn bộ dữ liệu bảng lệnh, biểu đồ và chỉ số KPI để chuẩn bị chạy lượt test mới."""
-        self._bt_cancel_flag = True
-        self._bt_trades_cache = []
-        self._bt_equity_points = []
-
-        if hasattr(self, "bt_tree") and self.bt_tree.winfo_exists():
-            for item in self.bt_tree.get_children():
-                self.bt_tree.delete(item)
-
-        if hasattr(self, "bt_kpi_total_lbl") and self.bt_kpi_total_lbl.winfo_exists():
-            self.bt_kpi_total_lbl.config(text="0 Lệnh", fg=GOLD_ACCENT)
-        if hasattr(self, "bt_kpi_winrate_lbl") and self.bt_kpi_winrate_lbl.winfo_exists():
-            self.bt_kpi_winrate_lbl.config(text="0.0%", fg=GREEN_UP)
-        if hasattr(self, "bt_kpi_pnl_lbl") and self.bt_kpi_pnl_lbl.winfo_exists():
-            self.bt_kpi_pnl_lbl.config(text="+0.00 $", fg=CYAN_LIVE)
-        if hasattr(self, "bt_kpi_pf_lbl") and self.bt_kpi_pf_lbl.winfo_exists():
-            self.bt_kpi_pf_lbl.config(text="0.00", fg=GOLD_ACCENT)
-        if hasattr(self, "bt_kpi_dd_lbl") and self.bt_kpi_dd_lbl.winfo_exists():
-            self.bt_kpi_dd_lbl.config(text="-0.00$", fg=RED_DOWN)
-        if hasattr(self, "bt_kpi_maxwin_lbl") and self.bt_kpi_maxwin_lbl.winfo_exists():
-            self.bt_kpi_maxwin_lbl.config(text="+0.00 $", fg=TEXT_MAIN)
-
-        self._draw_equity_curve([])
-        self._update_bt_status("Đã xóa sạch dữ liệu. Sẵn sàng cho lượt kiểm thử mới.", 0)
-        self.show_toast("Đã xóa trắng dữ liệu Backtest!", is_error=False, duration_ms=2000)
-
-    def _update_bt_status(self, msg: str, pct: int):
-        """Cập nhật thanh tiến độ và thông điệp trạng thái."""
-        if hasattr(self, "bt_status_lbl") and self.bt_status_lbl.winfo_exists():
-            self.bt_status_lbl.config(text=msg)
-        if hasattr(self, "bt_progress_canvas") and self.bt_progress_canvas.winfo_exists():
-            w = max(int(160 * (min(max(pct, 0), 100) / 100.0)), 0)
-            self.bt_progress_canvas.coords(self.bt_progress_bar, 0, 0, w, 8)
-
-    def _start_backtest_worker(self):
-        """Khởi động luồng ngầm chạy mô phỏng Backtest không đơ giật UI."""
-        if getattr(self, "_bt_worker_running", False):
-            self.show_toast("Kiểm thử đang chạy, vui lòng đợi!", is_error=True)
-            return
-
-        if self._bt_engine_is_live():
-            self._start_live_engine_backtest()
-            return
-
-        self._bt_cancel_flag = False
-        self._bt_worker_running = True
-        self._reset_backtest_view_for_run()
-        try:
-            self._bt_ws_message("⚡ Engine cũ: không có màn hình chạy trực tiếp, kết quả hiện ở bảng lệnh bên dưới.\n"
-                                "Chọn engine '🧠 Code Live' để xem bot chạy theo thời gian như thật.")
-        except Exception:
-            pass
-        self._update_bt_status("Đang khởi tạo môi trường kiểm thử...", 2)
-
-        def _runner():
-            try:
-                self._run_backtest_simulation()
-            except Exception as e:
-                self.root.after(0, lambda: self._update_bt_status(f"Lỗi kiểm thử: {str(e)}", 0))
-                self.root.after(0, lambda: self.show_toast(f"Lỗi Backtest: {str(e)}", is_error=True, duration_ms=4000))
-            finally:
-                self._bt_worker_running = False
-
-        self._bt_worker_thread = threading.Thread(target=_runner, daemon=True)
-        self._bt_worker_thread.start()
-
-    def _stop_backtest_worker(self):
-        """Dừng tiến trình kiểm thử."""
-        if getattr(self, "_bt_proc", None) is not None:
-            self._bt_request_cancel_live()
-            return
-        if getattr(self, "_bt_worker_running", False):
-            self._bt_cancel_flag = True
-            self._update_bt_status("Đang hủy tiến trình kiểm thử...", 0)
-            self.show_toast("Đang dừng Backtest...", is_error=False, duration_ms=2000)
-
-    # ── BACKTEST BẰNG CODE LIVE (TIẾN TRÌNH RIÊNG) + TRÌNH PHÁT LẠI ─────────────────────────
-    # Engine "Code Live" chạy tools/live_replay (CHÍNH code bot live trên tick quá khứ, sàn giả lập) ở tiến trình con:
-    # live_replay thay mt5/time/datetime cấp module nên KHÔNG được chạy chung tiến trình với bot live.
-    # Tiến trình con: độ ưu tiên thấp, ít luồng AI; báo tiến độ qua file progress.jsonl, kết quả result.json + player.npz.
-    BT_LIVE_ENGINE_LABEL = "🧠 Code Live (giống bot live)"
-    BT_LEGACY_ENGINE_LABEL = "⚡ Engine cũ (nhanh, khác live)"
-    BT_RUNS_KEEP = 10
-
-    def _bt_on_engine_changed(self):
-        """Engine Code Live luôn dùng tick thật + AI: làm mờ 2 ô chỉ dùng cho engine cũ (Dữ liệu, Não AI)."""
-        live = self._bt_engine_is_live()
-        for name, on_state in (("bt_prec_combo", "readonly"), ("bt_ai_chk", "normal")):
-            w = getattr(self, name, None)
-            try:
-                if w is not None and w.winfo_exists():
-                    w.config(state="disabled" if live else on_state)
-            except Exception:
-                pass
-
-    def _bt_engine_is_live(self) -> bool:
-        try:
-            return not str(self.bt_engine_var.get()).startswith("⚡")
-        except Exception:
-            return True
-
-    @staticmethod
-    def _bt_child_threads() -> int:
-        """Số luồng AI cho tiến trình backtest: chừa CPU cho bot live (máy từng bị Kernel-Power 41)."""
-        cpu = os.cpu_count() or 4
-        return max(1, min(2, cpu // 4))
-
-    @staticmethod
-    def _bt_build_replay_command(job_path: str) -> tuple:
-        """Lệnh khởi chạy tiến trình backtest. Bản .exe (launcher + core_engine.bin): chạy lại chính chương trình với biến môi trường
-        KRONOS_REPLAY_JOB -> code bot thấy biến này thì chạy backtest rồi thoát (không mở giao diện). Từ mã nguồn: tools/live_replay.py --job."""
-        env = dict(os.environ)
-        env.pop("KRONOS_REPLAY_JOB", None)
-        env["PYTHONIOENCODING"] = "utf-8"  # tiến trình con in chữ Việt: tránh UnicodeEncodeError cp1252
-        env["PYTHONUTF8"] = "1"
-        main_mod = sys.modules.get("__main__")
-        if getattr(sys, "frozen", False):
-            env["KRONOS_REPLAY_JOB"] = job_path
-            return [sys.executable], env
-        if getattr(main_mod, "_CONTAINER_RAW_DICT", None) and getattr(main_mod, "__file__", None):
-            env["KRONOS_REPLAY_JOB"] = job_path
-            return [sys.executable, os.path.abspath(main_mod.__file__)], env
-        tool = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tools", "live_replay.py")
-        if not os.path.exists(tool):
-            raise FileNotFoundError(f"Không thấy công cụ phát lại: {tool}")
-        return [sys.executable, "-u", tool, "--job", job_path], env
-
-    def _bt_cleanup_old_runs(self):
-        """Giữ BT_RUNS_KEEP lượt backtest gần nhất trong thư mục backtest_runs (chỉ xóa thư mục run_* do app tạo)."""
-        try:
-            root_dir = os.path.join(SETTINGS_DIR, "backtest_runs")
-            runs = sorted(d for d in os.listdir(root_dir) if d.startswith("run_") and os.path.isdir(os.path.join(root_dir, d)))
-            for d in runs[:-self.BT_RUNS_KEEP]:
-                shutil.rmtree(os.path.join(root_dir, d), ignore_errors=True)
-        except Exception:
-            pass
-
-    def _start_live_engine_backtest(self):
-        """Chạy backtest bằng CODE LIVE ở tiến trình riêng theo cấu hình Backtest (không đọc menu live)."""
-        sym = self.bt_sym_var.get().strip()
-        pk = "BTCUSD" if "BTC" in sym.upper() else "XAUUSD"
-        start_s, end_s = self.bt_start_var.get().strip(), self.bt_end_var.get().strip()
-        try:
-            d0, d1 = datetime.strptime(start_s, "%Y-%m-%d"), datetime.strptime(end_s, "%Y-%m-%d")
-            if d1 < d0:
-                raise ValueError("'Đến ngày' phải sau 'Từ ngày'")
-        except ValueError as e:
-            self.show_toast(f"Ngày không hợp lệ ({e}). Nhập dạng YYYY-MM-DD.", is_error=True, duration_ms=3500)
-            return
-        try:
-            capital = float(self.bt_capital_var.get() or 1000)
-        except ValueError:
-            capital = 1000.0
-        cfg = self._get_bt_cfg(pk)
-        for k in self.BT_SECRET_KEYS:
-            cfg.pop(k, None)
-        threads = self._bt_child_threads()
-        run_dir = os.path.join(SETTINGS_DIR, "backtest_runs", datetime.now().strftime("run_%Y%m%d_%H%M%S"))
-        try:
-            os.makedirs(run_dir, exist_ok=True)
-            job_path = os.path.join(run_dir, "job.json")
-            with open(job_path, "w", encoding="utf-8") as f:
-                json.dump({"profile": pk, "symbol": sym, "cfg": cfg, "start": start_s, "end": end_s, "capital": capital,
-                           "threads": threads, "seed": 1, "out_dir": run_dir}, f, ensure_ascii=False, indent=1, default=str)
-            cmd, env = self._bt_build_replay_command(job_path)
-            flags = (0x08000000 | 0x00004000) if os.name == "nt" else 0  # CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS
-            self._bt_stderr_fh = open(os.path.join(run_dir, "stderr.txt"), "w", encoding="utf-8")
-            self._bt_proc = subprocess.Popen(cmd, env=env, cwd=os.getcwd(), stdin=subprocess.DEVNULL,
-                                             stdout=subprocess.DEVNULL, stderr=self._bt_stderr_fh, creationflags=flags)
-        except Exception as e:
-            self._bt_proc = None
-            self._update_bt_status(f"Lỗi khởi chạy backtest code live: {e}", 0)
-            self.show_toast(f"Không khởi chạy được backtest: {e}", is_error=True, duration_ms=4000)
-            self._write_file_log(f"[BACKTEST] Lỗi khởi chạy tiến trình backtest: {e}", is_error=True)
-            return
-        self._bt_run_dir = run_dir
-        self._bt_prog_pos = 0
-        self._bt_last_event = {}
-        self._bt_live_meta = {"pk": pk, "sym": sym, "capital": capital, "start": start_s, "end": end_s, "threads": threads}
-        self._bt_ev_pos = 0
-        self._bt_worker_running = True
-        self._bt_cancel_flag = False
-        self._reset_backtest_view_for_run()
-        try:
-            self._bt_goto_workspace()
-            self.bt_ws_title_lbl.config(text=f"🧪 MÀN HÌNH BACKTEST — {sym} | {start_s} → {end_s} | chạy CODE LIVE theo cấu hình Backtest "
-                                             f"(tách riêng, không ảnh hưởng bot live)")
-            self._bt_ws_message("⏳ Đang nạp dữ liệu nến + tick từ MT5 (chỉ đọc)...\n"
-                                "Nạp xong, biểu đồ sẽ chạy theo thời gian như thật (tua được 1x...600x).")
-        except Exception as e:
-            self._write_file_log(f"[BACKTEST] Lỗi mở màn hình Backtest: {e}", is_error=True)
-        self._update_bt_status(f"🧠 Đang chạy CODE LIVE {start_s} → {end_s} (tiến trình riêng, {threads} luồng AI, ưu tiên thấp)...", 1)
-        self.log(f"[BACKTEST] Bắt đầu backtest bằng CODE LIVE [{pk} {sym}] {start_s} → {end_s} | thư mục: {run_dir}")
-        self._bt_cleanup_old_runs()
-        self.root.after(250, self._poll_live_bt)
-
-    def _bt_request_cancel_live(self):
-        run_dir = getattr(self, "_bt_run_dir", None)
-        try:
-            if run_dir:
-                with open(os.path.join(run_dir, "cancel"), "w", encoding="utf-8") as f:
-                    f.write("1")
-        except Exception:
-            pass
-        self._update_bt_status("Đang dừng backtest code live...", 0)
-        self.show_toast("Đang dừng Backtest...", is_error=False, duration_ms=2000)
-        self._bt_cancel_deadline = time.time() + 8.0  # quá hạn mà tiến trình chưa tự dừng -> buộc dừng
-
-    def _bt_kill_child(self):
-        proc = getattr(self, "_bt_proc", None)
-        if proc is not None and proc.poll() is None:
-            try:
-                proc.terminate()
-            except Exception:
-                pass
-
-    def _bt_read_progress_events(self) -> list:
-        """Đọc các dòng tiến độ MỚI (chỉ dòng hoàn chỉnh) từ progress.jsonl của lượt đang chạy."""
-        events = []
-        path = os.path.join(getattr(self, "_bt_run_dir", "") or "", "progress.jsonl")
-        try:
-            if os.path.exists(path):
-                with open(path, "rb") as f:
-                    f.seek(self._bt_prog_pos)
-                    data = f.read()
-                cut = data.rfind(b"\n")
-                if cut >= 0:
-                    self._bt_prog_pos += cut + 1
-                    for line in data[:cut + 1].splitlines():
-                        if line.strip():
-                            try:
-                                events.append(json.loads(line.decode("utf-8")))
-                            except Exception:
-                                pass
-        except Exception:
-            pass
-        return events
-
-    def _poll_live_bt(self):
-        proc = getattr(self, "_bt_proc", None)
-        if proc is None:
-            return
-        for ev in self._bt_read_progress_events():
-            self._bt_last_event = ev
-            typ = ev.get("type")
-            if typ == "start":
-                prm = ev.get("params", {})
-                self.log(f"[BACKTEST] {ev.get('note', '')} | Thông số chính: " + ", ".join(f"{k}={v}" for k, v in prm.items()))
-            elif typ == "progress":
-                pct = int(ev.get("pct", 0))
-                mins = float(ev.get("mins", 0.0))
-                eta = f" | còn ~{mins * (100 - pct) / pct:.0f} phút" if pct >= 3 else ""
-                stage = ev.get("stage")
-                when = datetime.fromtimestamp(float(ev.get("t", 0)), VN_TZ).strftime("%d/%m %H:%M") if ev.get("t") else ""
-                txt = stage or (f"🧠 Code live: {pct}% | đang ở {when} | {ev.get('closed', 0)} lệnh đã đóng | "
-                                f"{ev.get('analyses', 0)} lần AI | {mins:.1f} phút{eta}")
-                self._update_bt_status(txt, max(pct, 1))
-            elif typ == "data_ready":
-                self._bt_on_data_ready(ev)
-        self._bt_feed_live_events()
-        deadline = getattr(self, "_bt_cancel_deadline", None)
-        if deadline and time.time() > deadline and proc.poll() is None:
-            self._bt_kill_child()
-        if proc.poll() is None:
-            self.root.after(250, self._poll_live_bt)
-            return
-        self._bt_feed_live_events()  # sự kiện cuối cùng trước khi tiến trình thoát
-        _p = getattr(self, "_bt_player", None)
-        if _p is not None and getattr(self, "_bt_player_run", None) == self._bt_run_dir and _p.live and not _p.finished:
-            # Tính xong: bỏ giới hạn mốc đã tính. Dừng/lỗi giữa chừng: chỉ phát tới mốc đã tính được.
-            _p.finish(None if os.path.exists(os.path.join(self._bt_run_dir, "result.json")) else _p.frontier)
-        # Tiến trình đã kết thúc
-        try:
-            self._bt_stderr_fh.close()
-        except Exception:
-            pass
-        self._bt_proc = None
-        self._bt_worker_running = False
-        self._bt_cancel_deadline = None
-        run_dir = self._bt_run_dir
-        res_path = os.path.join(run_dir, "result.json")
-        last = getattr(self, "_bt_last_event", {}) or {}
-        if os.path.exists(res_path):
-            try:
-                with open(res_path, "r", encoding="utf-8") as f:
-                    res = json.load(f)
-                self._bt_show_live_result(res, run_dir)
-                return
-            except Exception as e:
-                last = {"type": "error", "msg": f"Không đọc được kết quả: {e}"}
-        if last.get("type") == "cancelled" or os.path.exists(os.path.join(run_dir, "cancel")):
-            self._update_bt_status("⏹ Đã dừng backtest code live.", 0)
-            return
-        msg = last.get("msg") or ""
-        if not msg:
-            try:
-                with open(os.path.join(run_dir, "stderr.txt"), "r", encoding="utf-8", errors="replace") as f:
-                    msg = f.read()[-400:].strip()
-            except Exception:
-                msg = ""
-        msg = msg or f"tiến trình thoát mã {proc.returncode}"
-        self._update_bt_status(f"❌ Lỗi backtest code live: {msg[:160]}", 0)
-        self.show_toast(f"Lỗi Backtest: {msg[:120]}", is_error=True, duration_ms=5000)
-        self._write_file_log(f"[BACKTEST] Lỗi backtest code live: {msg} | {last.get('tb', '')}", is_error=True)
-
-    def _bt_show_live_result(self, res: dict, run_dir: str):
-        """Đổ kết quả backtest code live vào bảng lệnh + thẻ KPI + biểu đồ vốn có sẵn của tab Backtest."""
-        capital = float(res.get("capital", 1000.0))
-        is_btc = "BTC" in str(res.get("symbol", "")).upper()
-        contract = 1.0 if is_btc else 100.0
-        trades, eq_curve = self._bt_rows_from_closed(res.get("closed", []), capital, contract)
-        self._bt_last_result = res
-        self._bt_last_run_dir = run_dir
-        p = getattr(self, "_bt_player", None)
-        follow = p is not None and not getattr(p, "_closed", True) and getattr(self, "_bt_player_run", None) == run_dir
-        if follow:
-            # Bảng lệnh + thẻ KPI chạy theo thời điểm đang phát trên màn hình Backtest (_bt_view_loop);
-            # báo cáo tổng kết (log + CSV) vẫn ghi 1 lần cho cả lượt
-            self._bt_table_n = -1
-            try:
-                self._emit_backtest_summary(trades, capital)
-            except Exception as e:
-                self.log_error("BACKTEST_SUMMARY", e, show_in_ui=False)
-        else:
-            self._bt_table_n = len(trades)
-            self._bt_trades_cache = trades
-            self._bt_equity_points = eq_curve
-            self._render_backtest_results(trades, eq_curve, capital)
-        try:
-            self.bt_tree.bind("<Double-1>", self._on_bt_tree_double_click)
-        except Exception:
-            pass
-        sm = res.get("summary", {})
-        n_err = int(res.get("n_errors", 0))
-        err_tag = f" | ⚠️ {n_err} lỗi trong code bot (xem log.txt)" if n_err else ""
-        self._update_bt_status(
-            f"✅ Xong (code live): {sm.get('n', len(trades))} lệnh | lãi ròng {float(sm.get('net', 0.0)):+.2f}$ | "
-            f"{res.get('n_analyses', 0)} lần AI | {float(res.get('minutes', 0.0)):.1f} phút{err_tag} — "
-            + ("bảng lệnh chạy theo thời gian trên biểu đồ (⏭ Cuối để xem hết), " if follow else "")
-            + "bấm đúp 1 lệnh để tua biểu đồ tới lệnh đó", 100)
-        self.log(f"[BACKTEST] Xong backtest CODE LIVE: {sm.get('n', 0)} lệnh, lãi ròng {float(sm.get('net', 0.0)):+.2f}$, "
-                 f"PF {sm.get('pf', 0)}, sụt vốn {sm.get('max_dd', 0)}$, lỗi code bot {n_err}. Log: {os.path.join(run_dir, 'log.txt')}")
-
-    def _on_bt_tree_select(self, event=None):
-        """Bấm 1 lệnh trong sổ lệnh Backtest -> tô lệnh đó lên biểu đồ màn hình Backtest (tạm dừng, như tab live)."""
-        try:
-            p = getattr(self, "_bt_player", None)
-            sel = self.bt_tree.selection()
-            if p is None or getattr(p, "_closed", True) or not sel:
-                return
-            no = str(self.bt_tree.item(sel[0], "values")[0]).lstrip("#")
-            tr = self._bt_trades_cache[int(no) - 1]
-            if tr.get("mt5_ticket") is not None:
-                self._bt_set_workspace_visible(True)
-                p.focus_trade(tr.get("mt5_ticket"))
-        except Exception:
-            pass
-
-    def _bt_toggle_pause(self):
-        """Nút ⏸ Tạm dừng / ▶ Phát tiếp ở thanh Backtest: dừng/chạy biểu đồ để kiểm tra (tiến trình tính vẫn chạy nền)."""
-        p = getattr(self, "_bt_player", None)
-        if p is None or getattr(p, "_closed", True):
-            self.show_toast("Chưa có biểu đồ Backtest đang chạy.", is_error=True, duration_ms=2500)
-            return
-        self._bt_set_workspace_visible(True)
-        p.toggle_play()
-
-    def _on_bt_tree_double_click(self, event=None):
-        try:
-            sel = self.bt_tree.selection()
-            if not sel:
-                return
-            no = str(self.bt_tree.item(sel[0], "values")[0]).lstrip("#")
-            tr = self._bt_trades_cache[int(no) - 1]
-            self._open_bt_player(ticket=tr.get("mt5_ticket"))
-        except Exception:
-            pass
-
-    # ───── Màn hình Backtest riêng (khung biểu đồ phía trên, giống tab Vàng/BTC) ─────
-    def _bt_ensure_workspace(self):
-        """Màn hình Backtest ở khung biểu đồ phía trên (tạo 1 lần, nằm cùng chỗ với biểu đồ live)."""
-        ws = getattr(self, "bt_ws_frame", None)
-        if ws is not None and ws.winfo_exists():
-            return ws
-        ws = tk.Frame(self.chart_holder, bg="#131722")
-        bar = tk.Frame(ws, bg="#2a1f3d", padx=10, pady=3)
-        bar.pack(fill=tk.X)
-        self.bt_ws_title_lbl = tk.Label(
-            bar, text="🧪 MÀN HÌNH BACKTEST (tách riêng, không ảnh hưởng bot live)", bg="#2a1f3d", fg="#d1c4e9",
-            font=("Segoe UI", 9, "bold"), anchor="w")
-        self.bt_ws_title_lbl.pack(side=tk.LEFT, fill=tk.X, expand=True)
-        self.bt_ws_body = tk.Frame(ws, bg="#131722")
-        self.bt_ws_body.pack(fill=tk.BOTH, expand=True)
-        self.bt_ws_placeholder = tk.Label(
-            self.bt_ws_body, bg="#131722", fg="#b2b5be", font=("Segoe UI", 11), justify=tk.CENTER,
-            text="Chọn ngày rồi bấm ▶ BẮT ĐẦU TEST (engine 🧠 Code Live).\n"
-                 "Nạp xong dữ liệu, biểu đồ sẽ chạy theo thời gian như thật: tín hiệu AI, nến dự báo, vùng canh, lệnh, nhật ký.\n"
-                 "Chọn tốc độ tua 1x...600x hoặc 'Tối đa'.")
-        self.bt_ws_placeholder.pack(expand=True)
-        self.bt_ws_frame = ws
-        return ws
-
-    def _bt_workspace_shown(self) -> bool:
-        """Màn hình Backtest đang chiếm khung biểu đồ phía trên (biểu đồ live đang ẩn)."""
-        try:
-            ws = getattr(self, "bt_ws_frame", None)
-            return bool(ws is not None and ws.winfo_exists() and ws.winfo_manager())
-        except Exception:
-            return False
-
-    def _bt_set_workspace_visible(self, show: bool):
-        """Đổi khung phía trên giữa biểu đồ live và màn hình Backtest (không dừng/đổi gì của bot live)."""
-        if getattr(self, "chart_holder", None) is None or getattr(self, "live_chart_frame", None) is None:
-            return
-        ws = getattr(self, "bt_ws_frame", None)
-        sb = getattr(self, "live_sig_box", None)
-        if show:
-            ws = self._bt_ensure_workspace()
-            if not ws.winfo_manager():
-                self.live_chart_frame.pack_forget()
-                if sb is not None:
-                    sb.pack_forget()
-                ws.pack(fill=tk.BOTH, expand=True)
-        else:
-            if ws is not None and ws.winfo_exists() and ws.winfo_manager():
-                ws.pack_forget()
-            if not self.live_chart_frame.winfo_manager():
-                self.live_chart_frame.pack(fill=tk.BOTH, expand=True)
-            if sb is not None and not sb.winfo_manager() and self._panels_shown():
-                sb.pack(fill=tk.X, pady=(0, 4), before=self.right_paned)
-
-    def _bt_goto_workspace(self):
-        try:
-            if self._tab_logical_idx() != 3:
-                self.bottom_notebook.select(self.backtest_tab)
-        except Exception:
-            pass
-        self._bt_set_workspace_visible(True)
-
-    def _bt_close_ws_player(self):
-        p = getattr(self, "_bt_player", None)
-        if p is not None:
-            try:
-                p.close()
-            except Exception:
-                pass
-        self._bt_player = None
-        self._bt_player_run = None
-
-    def _bt_ws_message(self, text: str):
-        """Thông báo giữa màn hình Backtest (khi chưa có biểu đồ)."""
-        self._bt_ensure_workspace()
-        self._bt_close_ws_player()
-        self.bt_ws_placeholder.config(text=text)
-        if not self.bt_ws_placeholder.winfo_manager():
-            self.bt_ws_placeholder.pack(expand=True)
-
-    def _bt_make_ws_player(self, run_dir: str, start_utc: float, end_utc: float, contract: float, tf: str, live: bool,
-                           closed=(), sltp=()):
-        """Dựng trình phát lại NHÚNG vào màn hình Backtest từ player.npz của lượt chạy."""
-        from trading_modules.replay_player import ReplayPlayer
-        with np.load(os.path.join(run_dir, "player.npz")) as z:
-            data = {k: z[k] for k in ("sec", "o", "h", "l", "c")}
-        self._bt_ensure_workspace()
-        self._bt_close_ws_player()
-        try:
-            self.bt_ws_placeholder.pack_forget()
-        except Exception:
-            pass
-        tf = tf if tf in ("M1", "M5", "M15") else "M1"
-        self._bt_player = ReplayPlayer(self.root, data, list(closed), list(sltp), float(start_utc), float(end_utc),
-                                       contract=float(contract), tf=tf, parent=self.bt_ws_body, live=live, speed=60)
-        self._bt_player_run = run_dir
-        self._bt_table_n = -1
-        try:
-            self.bt_tree.bind("<<TreeviewSelect>>", self._on_bt_tree_select)
-            self.bt_tree.bind("<Double-1>", self._on_bt_tree_double_click)
-        except Exception:
-            pass
-        if not getattr(self, "_bt_view_loop_on", False):
-            self._bt_view_loop_on = True
-            self.root.after(400, self._bt_view_loop)
-        return self._bt_player
-
-    @staticmethod
-    def _bt_read_jsonl(path: str, pos: int) -> tuple:
-        """Đọc các dòng JSON MỚI (chỉ dòng hoàn chỉnh) từ vị trí pos. Trả (danh sách, vị trí mới)."""
-        out = []
-        try:
-            if os.path.exists(path):
-                with open(path, "rb") as f:
-                    f.seek(pos)
-                    data = f.read()
-                cut = data.rfind(b"\n")
-                if cut >= 0:
-                    pos += cut + 1
-                    for line in data[:cut + 1].splitlines():
-                        if line.strip():
-                            try:
-                                out.append(json.loads(line.decode("utf-8")))
-                            except Exception:
-                                pass
-        except Exception:
-            pass
-        return out, pos
-
-    def _bt_feed_live_events(self):
-        """Đưa sự kiện mới của lượt đang chạy (events.jsonl) vào biểu đồ trực tiếp."""
-        p = getattr(self, "_bt_player", None)
-        run_dir = getattr(self, "_bt_run_dir", None)
-        if p is None or not run_dir or getattr(self, "_bt_player_run", None) != run_dir:
-            return
-        evs, self._bt_ev_pos = self._bt_read_jsonl(os.path.join(run_dir, "events.jsonl"), getattr(self, "_bt_ev_pos", 0))
-        if evs:
-            p.add_events(evs)
-
-    def _bt_on_data_ready(self, ev: dict):
-        """Tiến trình con đã nạp xong nến/tick -> dựng biểu đồ trực tiếp và bắt đầu chạy theo thời gian."""
-        meta = getattr(self, "_bt_live_meta", {}) or {}
-        contract = float(ev.get("contract", 100.0) or 100.0)
-        self._bt_view_meta = {"capital": float(meta.get("capital", 1000.0)), "contract": contract}
-        self._bt_ev_pos = 0
-        try:
-            p = self._bt_make_ws_player(self._bt_run_dir, float(ev["start"]), float(ev["end"]), contract,
-                                        str(ev.get("tf") or "M1").strip(), live=True)
-            p.play()
-        except Exception as e:
-            self._bt_ws_message(f"Không dựng được biểu đồ trực tiếp: {e}")
-            self._write_file_log(f"[BACKTEST] Lỗi dựng biểu đồ trực tiếp: {e}", is_error=True)
-
-    def _bt_view_loop(self):
-        """Đồng bộ bảng lệnh + thẻ KPI theo thời điểm đang phát (khi đang chạy trực tiếp)."""
-        p = getattr(self, "_bt_player", None)
-        if p is None or getattr(p, "_closed", True):
-            self._bt_view_loop_on = False
-            return
-        try:
-            self._bt_sync_table_to_cursor()
-        except Exception as e:
-            if not getattr(self, "_bt_sync_err_logged", False):
-                self._bt_sync_err_logged = True
-                self._write_file_log(f"[BACKTEST] Lỗi đồng bộ bảng lệnh theo biểu đồ: {e}", is_error=True)
-        self.root.after(400, self._bt_view_loop)
-
-    def _bt_sync_table_to_cursor(self):
-        """Bảng lệnh + thẻ KPI chỉ gồm lệnh đã đóng TỚI thời điểm đang phát trên màn hình Backtest (như thật),
-        cả khi đang tính, đã tính xong hay xem lại. Muốn xem hết: nút ⏭ Cuối."""
-        p = self._bt_player
-        n = p.n_closed_at_cursor()
-        if n == getattr(self, "_bt_table_n", -1):
-            return
-        self._bt_table_n = n
-        meta = getattr(self, "_bt_view_meta", {}) or {}
-        capital = float(meta.get("capital", 1000.0))
-        trades, eq = self._bt_rows_from_closed(p._closed_sorted[:n], capital, p.contract)
-        self._bt_trades_cache = trades
-        self._bt_equity_points = eq
-        self._render_backtest_results(trades, eq, capital, final=False)
-
-    def _bt_rows_from_closed(self, closed: list, capital: float, contract: float) -> tuple:
-        """Lệnh đã đóng (định dạng live_replay) -> dòng bảng lệnh + đường vốn của tab Backtest."""
-        closed = sorted(closed, key=lambda c: float(c.get("close_ms", 0)))
-        trades, equity, eq_curve = [], float(capital), [(0, float(capital))]
-        for i, c in enumerate(closed):
-            o_dt = datetime.fromtimestamp(float(c["open_ms"]) / 1000.0, VN_TZ)
-            x_dt = datetime.fromtimestamp(float(c["close_ms"]) / 1000.0, VN_TZ)
-            pnl = round(float(c.get("profit", 0.0)), 2)
-            equity += pnl
-            vol = float(c.get("volume", 0.0))
-            sl0 = float(c.get("sl0", 0.0) or 0.0)
-            trades.append({
-                "ticket": f"#{i + 1:04d}", "date": o_dt.strftime("%Y-%m-%d"),
-                "risk_usd": round(abs(float(c["price_open"]) - sl0) * vol * contract, 2) if sl0 > 0 else 0.0,
-                "cost_spread": 0.0, "cost_kind": "LIVE_REPLAY",
-                "in_time": o_dt.strftime("%d/%m %H:%M:%S"), "out_time": x_dt.strftime("%d/%m %H:%M:%S"),
-                "duration": self._format_duration(int((float(c["close_ms"]) - float(c["open_ms"])) / 1000.0)),
-                "type": c.get("type", ""), "lot": f"{vol:.2f}", "in_price": f"{float(c['price_open']):.2f}",
-                "out_price": f"{float(c['price_close']):.2f}", "pnl": pnl,
-                "reason": c.get("reason_label") or c.get("reason", ""), "mt5_ticket": c.get("ticket"),
-            })
-            eq_curve.append((len(trades), round(equity, 2)))
-        return trades, eq_curve
-
-    def _open_bt_player(self, ticket=None):
-        """Xem lại lượt backtest code live trên màn hình Backtest (khung phía trên). ticket: tua tới lệnh đó."""
-        p = getattr(self, "_bt_player", None)
-        if p is not None and not getattr(p, "_closed", True):
-            self._bt_goto_workspace()
-            if ticket is not None:
-                p.jump_to_trade(ticket)
-            else:
-                p.go_start()
-                p.play()
-            return
-        res = getattr(self, "_bt_last_result", None)
-        run_dir = getattr(self, "_bt_last_run_dir", None)
-        if not res or not run_dir:
-            self.show_toast("Chưa có kết quả để phát lại: chạy Backtest bằng engine '🧠 Code Live' trước.", is_error=True, duration_ms=3500)
-            return
-        try:
-            self._bt_goto_workspace()
-            is_btc = "BTC" in str(res.get("symbol", "")).upper()
-            contract = 1.0 if is_btc else 100.0
-            self._bt_view_meta = {"capital": float(res.get("capital", 1000.0)), "contract": contract}
-            p = self._bt_make_ws_player(run_dir, float(res["start_utc"]), float(res["end_utc"]), contract,
-                                        str(res.get("tf") or "M1").strip(), live=False, closed=res.get("closed", []),
-                                        sltp=res.get("sltp", []))
-            self._bt_table_n = -1  # bảng lệnh chạy theo thời điểm đang phát
-            evs, _pos = self._bt_read_jsonl(os.path.join(run_dir, "events.jsonl"), 0)
-            p.add_events([e for e in evs if e.get("type") in ("ai", "zone", "log")])
-            if ticket is not None:
-                p.jump_to_trade(ticket)
-            else:
-                p.play()
-        except Exception as e:
-            self.show_toast(f"Không mở được trình phát lại: {e}", is_error=True, duration_ms=4000)
-            self._write_file_log(f"[BACKTEST] Lỗi mở trình phát lại: {e}", is_error=True)
-
-    def _fetch_or_load_ticks(self, sym: str, start_dt: datetime, end_dt: datetime):
-        """
-        Tải dòng tick thực tế từ MetaTrader 5 với đệm múi giờ và lưu cache nhị phân trong APPDATA/Kronos_MT5_Bot/tick_cache
-        """
-        tick_cache_dir = os.path.join(SETTINGS_DIR, "tick_cache")
-        try:
-            os.makedirs(tick_cache_dir, exist_ok=True)
-        except Exception:
-            pass
-
-        start_ts = int(start_dt.timestamp())
-        end_ts = int(end_dt.timestamp())
-        cache_file = os.path.join(tick_cache_dir, f"ticks_{sym}_{start_ts}_{end_ts}.npz")
-
-        if os.path.exists(cache_file):
-            try:
-                data = np.load(cache_file)
-                return data["ticks"]
-            except Exception:
-                pass
-
-        if not MT5_AVAILABLE:
-            return None
-
-        with self._mt5_lock:
-            query_from = datetime.fromtimestamp(start_ts - 7200)
-            query_to = datetime.fromtimestamp(end_ts + 7200)
-            ticks = mt5.copy_ticks_range(sym, query_from, query_to, mt5.COPY_TICKS_ALL)
-
-        if ticks is not None and len(ticks) > 0:
-            try:
-                np.savez_compressed(cache_file, ticks=ticks)
-            except Exception:
-                pass
-
-        return ticks
-
-    def _resample_ticks_to_s1(self, ticks):
-        """Ghép tick MT5 thành nến 1 giây (S1). Logic ở trading_modules/tick_resample.py."""
-        return resample_ticks_to_s1(ticks)
-
-    def _evaluate_bt_ai_candle(
-        self,
-        predictor,
-        df_rates_ana: pd.DataFrame,
-        idx_ana: int,
-        cfg: dict,
-        def_cfg: dict,
-        ana_tf_str: str,
-        is_btc: bool,
-        atr: float,
-        df_rates_scalp: Optional[pd.DataFrame] = None,
-        idx_scalp: int = 0,
-        scalp_tf_str: str = "M5",
-        cur_sec: Optional[int] = None,
-    ) -> Optional[dict]:
-        """
-        Đánh giá tín hiệu AI trong Backtest chuẩn xác 100% đồng nhất với Não Live:
-        - Sử dụng đúng số nến lookback cài đặt (mặc định 450 nến).
-        - Sử dụng đúng số kịch bản num_scenarios (mặc định 8 kịch bản).
-        - Tự động điều chỉnh nhiệt độ thích ứng (Dynamic Temperature & Top-P theo khung M1/M5).
-        - Chấm điểm xác suất Transformer (Bayesian Log-Likelihood) + Đồng thuận quỹ đạo đa bước.
-        - Lọc bẫy giá phân tán kịch bản (max_dispersion).
-        - Đồng bộ 100% Cấu Trúc Thị Trường Zero-Lag (BOS/CHoCH) từ live:
-          + Lấy 60 nến scalp đã đóng hoàn toàn (không nhìn trước tương lai).
-          + Tính ATR chuẩn: max(atr_scalp, atr_ana * 0.65).
-          + Áp dụng trend_filter: macro_dir == -1 chặn BUY, macro_dir == 1 chặn SELL.
-        """
-        try:
-            lookback = min(max(int(cfg.get("lookback", def_cfg.get("lookback", 450))), 50), 450)
-            num_scenarios = int(cfg.get("scenarios", def_cfg.get("scenarios", 8)))
-            min_consensus = float(cfg.get("consensus", def_cfg.get("consensus", 75)))
-            min_move = float(cfg.get("min_move", def_cfg.get("min_move", 60.0 if is_btc else 1.2)))
-            max_dispersion = float(cfg.get("max_dispersion", def_cfg.get("max_dispersion", 2.5)))
-            sl_atr = float(cfg.get("sl_atr", def_cfg.get("sl_atr", 1.5)))
-            sl_buffer = float(cfg.get("sl_buffer", def_cfg.get("sl_buffer", 20.0 if is_btc else 0.5)))
-            bt_use_live_structure = bool(cfg.get("bt_use_live_structure", True))
-            trend_filter_on = bool(cfg.get("trend_filter", def_cfg.get("trend_filter", True)))
-
-            sub_df = df_rates_ana.iloc[max(0, idx_ana - lookback):idx_ana].copy().reset_index(drop=True)
-            if len(sub_df) < 30:
-                return None
-
-            sub_scalp_df = None
-            if df_rates_scalp is not None and idx_scalp > 0:
-                sub_scalp_df = df_rates_scalp.iloc[max(0, idx_scalp - 60):idx_scalp].copy().reset_index(drop=True)
-
-            # Đồng bộ công thức ATR và trích xuất Cấu Trúc Zero-Lag y hệt bản Live
-            macro_dir = 0
-            macro_ctx = {"macro_dir": 0, "structure_reason": "Cân bằng / Tích lũy"}
-            if bt_use_live_structure and sub_scalp_df is not None and len(sub_scalp_df) >= 15:
-                atr_scalp = self.calculate_atr(sub_scalp_df, 14)
-                atr_ana = self.calculate_atr(sub_df, 14) if ana_tf_str != scalp_tf_str else atr_scalp
-                atr = max(atr_scalp, atr_ana * 0.65)
-                macro_ctx = self._analyze_scalping_micro_macro_context(sub_df, sub_scalp_df, atr)
-                macro_dir = macro_ctx.get("macro_dir", 0)
-            # THỬ NGHIỆM (mặc định tắt): thay xu hướng SMC/BOS bằng N nến Heikin Ashi đã đóng cùng màu (khung phân tích)
-            try:
-                _ha_n = int(float(cfg.get("exp_ha_trend", 0) or 0))
-            except (ValueError, TypeError):
-                _ha_n = 0
-            if _ha_n > 0:
-                _ha_df = sub_df
-                if str(cfg.get("exp_ha_src", "ana")).strip().lower() == "scalp" and sub_scalp_df is not None and len(sub_scalp_df) >= _ha_n + 2:
-                    _ha_df = sub_scalp_df  # THỬ NGHIỆM: xu hướng HA trên khung scalp thay vì khung phân tích
-                _hc = heikin_ashi_colors(_ha_df["open"], _ha_df["high"], _ha_df["low"], _ha_df["close"])[-_ha_n:]
-                macro_dir = 1 if all(x == 1 for x in _hc) else (-1 if all(x == -1 for x in _hc) else 0)
-                macro_ctx = {"macro_dir": macro_dir, "structure_reason": f"Heikin Ashi {_ha_n} nến"}
-
-            x_ts = sub_df["timestamps"].copy().reset_index(drop=True)
-            dt_step = x_ts.iloc[-1] - x_ts.iloc[-2] if len(x_ts) >= 2 else pd.Timedelta(minutes=5)
-            y_ts = pd.Series([x_ts.iloc[-1] + dt_step * (k + 1) for k in range(6)])
-
-            dyn_t, dyn_top_p, regime_tag = self._compute_adaptive_sampling_params(sub_df, ana_tf_str)
-            dyn_t, regime_tag = self._apply_ai_temperature(cfg, dyn_t, regime_tag)
-            # Cache kịch bản AI thô: chỉ tools/run_backtest.py gắn vào (live/UI: None -> chạy AI như cũ)
-            _sc_cache = getattr(self, "_bt_scenario_cache", None)
-            scenarios = None
-            _sc_key = None
-            if _sc_cache is not None:
-                try:
-                    _sc_key = _sc_cache.make_key(predictor, sub_df, y_ts, num_scenarios, dyn_t, dyn_top_p)
-                    scenarios = _sc_cache.get(_sc_key, y_ts)
-                except Exception:
-                    scenarios, _sc_key = None, None
-            if scenarios is None:
-                scenarios = self._fast_predict_scenarios(
-                    predictor=predictor,
-                    df_in=sub_df,
-                    x_timestamp=x_ts,
-                    y_timestamp=y_ts,
-                    pred_len=6,
-                    num_scenarios=num_scenarios,
-                    T=dyn_t,
-                    top_k=0,
-                    top_p=dyn_top_p
-                )
-                if scenarios and _sc_cache is not None and _sc_key is not None:
-                    try:
-                        _sc_cache.put(_sc_key, scenarios)
-                    except Exception:
-                        pass
-            if not scenarios:
-                return None
-
-            last_c = float(sub_df["close"].iloc[-1])
-            # Chấm điểm kịch bản (dùng chung với live): module trading_modules/scenario_scoring.py
-            sc = score_scenarios(scenarios, last_c, atr, macro_ctx)
-            bull_cnt, bear_cnt, total_scen = sc["bull_count"], sc["bear_count"], sc["total"]
-            b_pct, s_pct = sc["bull_pct"], sc["bear_pct"]
-            avg_end_close, exp_m = sc["avg_end_close"], sc["expected_move"]
-            scenario_std, dispersion_r, best_idx = sc["scenario_std"], sc["dispersion_r"], sc["best_idx"]
-            dir_pct, ai_dom_dir, confidence_pct = sc["dir_pct"], sc["ai_dom_dir"], sc["confidence_pct"]
-            if max_dispersion > 0.0 and dispersion_r > max_dispersion:
-                return None
-
-            mean_df = scenarios[best_idx]
-            pred_hi = float(mean_df["high"].max())
-            pred_lo = float(mean_df["low"].min())
-
-            spread_est = float(cfg.get("max_spread", def_cfg.get("max_spread", 30.0 if is_btc else 0.35))) * 0.5
-            slippage_est = max(spread_est * 0.5, 1.0 if is_btc else 0.05)
-            try:
-                k_factor = float(cfg.get("expected_move_k", def_cfg.get("expected_move_k", 3.0)))
-            except (ValueError, TypeError):
-                k_factor = 3.0
-            min_effective_move = max(min_move, k_factor * (spread_est + slippage_est))
-
-            base_atr_sl = max(atr * sl_atr, 8.0 if is_btc else 0.5)
-
-            use_confidence_gate = bool(cfg.get("use_confidence_gate", False))
-            is_bull_consensus = (confidence_pct >= min_consensus and b_pct > s_pct) if use_confidence_gate else (b_pct >= min_consensus)
-            is_bear_consensus = (confidence_pct >= min_consensus and s_pct > b_pct) if use_confidence_gate else (s_pct >= min_consensus)
-
-            sig_dir = None
-            if is_bull_consensus and exp_m >= min_effective_move:
-                # Cổng quyết định Cấu Trúc Zero-Lag (y hệt live): Chặn BUY nếu Cấu trúc đang Giảm (-1)
-                if bt_use_live_structure and trend_filter_on and macro_dir == -1:
-                    sig_dir = None
-                else:
-                    sig_dir = "BUY"
-                    raw_sl_d = max(base_atr_sl, max(last_c - pred_lo, 0.0)) + sl_buffer
-                    if str(cfg.get("sl_swing", "0")) in ("1", "true", "True"):  # THỬ NGHIỆM (mặc định tắt)
-                        _swd = nearest_swing_dist(sub_df, "BUY", last_c)
-                        if _swd is not None:
-                            raw_sl_d = max(8.0 if is_btc else 0.5, _swd) + sl_buffer
-                    sl_p = last_c - raw_sl_d
-            elif is_bear_consensus and (-exp_m) >= min_effective_move:
-                # Cổng quyết định Cấu Trúc Zero-Lag (y hệt live): Chặn SELL nếu Cấu trúc đang Tăng (+1)
-                if bt_use_live_structure and trend_filter_on and macro_dir == 1:
-                    sig_dir = None
-                else:
-                    sig_dir = "SELL"
-                    raw_sl_d = max(base_atr_sl, max(pred_hi - last_c, 0.0)) + sl_buffer
-                    if str(cfg.get("sl_swing", "0")) in ("1", "true", "True"):  # THỬ NGHIỆM (mặc định tắt)
-                        _swd = nearest_swing_dist(sub_df, "SELL", last_c)
-                        if _swd is not None:
-                            raw_sl_d = max(8.0 if is_btc else 0.5, _swd) + sl_buffer
-                    sl_p = last_c + raw_sl_d
-
-            if sig_dir is not None:
-                return {
-                    "signal": sig_dir,
-                    "sl_price": sl_p,
-                    "atr": atr,
-                    "mean_df": mean_df,
-                    "macro_dir": macro_dir,
-                    "break_type": macro_ctx.get("break_type", "none"),
-                    "timeframe_conflict": macro_ctx.get("timeframe_conflict", False),
-                    "structure_reason": macro_ctx.get("structure_reason", "Cân bằng")
-                }
-        except Exception:
-            pass
-        return None
-
-    def _run_backtest_simulation(self):
-        """Động cơ mô phỏng giao dịch quá khứ chuẩn xác theo nến lịch sử hoặc nến Tick 1s và đệm giật giá Exness."""
-        sym = self.bt_sym_var.get().strip()
-        start_s = self.bt_start_var.get().strip()
-        end_s = self.bt_end_var.get().strip()
-        is_s1_mode = "S1" in self.bt_data_precision_var.get()
-        use_ai = bool(self.bt_use_ai_var.get())
-
-        try:
-            init_cap = float(self.bt_capital_var.get() or 1000)
-        except Exception:
-            init_cap = 1000.0
-        try:
-            lot = float(self.bt_lot_var.get() or 0.02)
-        except Exception:
-            lot = 0.02
-
-        try:
-            start_d = datetime.strptime(start_s, "%Y-%m-%d").date()
-            end_d = datetime.strptime(end_s, "%Y-%m-%d").date()
-        except Exception:
-            self.root.after(0, lambda: self.show_toast("Định dạng ngày không hợp lệ (YYYY-MM-DD)!", is_error=True))
-            return
-
-        if start_d > end_d:
-            start_d, end_d = end_d, start_d
-
-        start_dt = datetime(start_d.year, start_d.month, start_d.day, 0, 0, 0, tzinfo=VN_TZ)
-        end_dt = datetime(end_d.year, end_d.month, end_d.day, 23, 59, 59, tzinfo=VN_TZ)
-
-        is_btc = "BTC" in sym.upper()
-        pk = "BTCUSD" if is_btc else "XAUUSD"
-        # Cấu hình backtest RIÊNG (không phải menu live) khi chạy từ tab Backtest của app; app giả (tools/run_backtest.py, test) dùng _get_profile_cfg
-        _bt_cfg_getter = getattr(self, "_get_bt_cfg", None)
-        cfg = _bt_cfg_getter(pk) if (callable(_bt_cfg_getter) and "bt_sym_var" in self.__dict__) else self._get_profile_cfg(pk)
-        def_cfg = DEFAULT_PROFILE_SETTINGS.get(pk, {})
-
-        ana_tf_str = str(cfg.get("analysis_tf", self.analysis_tf_var.get() if hasattr(self, "analysis_tf_var") else "M15")).strip() or "M15"
-        scalp_tf_str = str(cfg.get("tf", self.tf_var.get() if hasattr(self, "tf_var") else "M5")).strip() or "M5"
-
-        sl_atr = float(cfg.get("sl_atr", def_cfg.get("sl_atr", "1.5")))
-        sl_buffer = float(cfg.get("sl_buffer", def_cfg.get("sl_buffer", "20.0" if is_btc else "0.5")))
-        max_sl_price = float(cfg.get("max_sl_price", def_cfg.get("max_sl_price", "350.0" if is_btc else "5.0")))
-        rr = float(cfg.get("rr", def_cfg.get("rr", "2.0")))
-        auto_be = bool(cfg.get("auto_be", def_cfg.get("auto_be", True)))
-        be_trigger_r = float(cfg.get("be_trigger_r", def_cfg.get("be_trigger_r", "1.0")))
-        be_plus_price = float(cfg.get("be_plus_price", def_cfg.get("be_plus_price", "5.0" if is_btc else "0.2")))
-        auto_trail = bool(cfg.get("auto_trail", def_cfg.get("auto_trail", True)))
-        trail_dist_r = float(cfg.get("trail_dist_r", def_cfg.get("trail_dist_r", "0.35")))
-        max_hold_mins = int(float(cfg.get("max_hold_mins", def_cfg.get("max_hold_mins", "0"))))
-        # Khóa THỬ NGHIỆM (chỉ backtest chế độ nến, mặc định tắt; đặt bằng --set exp_*=...)
-        try:
-            exp_min_sl = float(cfg.get("exp_min_sl", 0) or 0)
-            exp_confirm = str(cfg.get("exp_confirm", "0")) in ("1", "true", "True")
-            exp_runner = str(cfg.get("exp_runner", "0")) in ("1", "true", "True")
-            exp_daystop = int(float(cfg.get("exp_daystop", 0) or 0))
-            exp_realfill = str(cfg.get("exp_realfill", "0")) in ("1", "true", "True")
-            exp_sr = float(cfg.get("exp_sr", 0) or 0)  # >0: bỏ lệnh khi cản (đỉnh/đáy swing) cách entry < exp_sr x ATR
-            exp_trail_neg = str(cfg.get("exp_trail_neg", "0")) in ("1", "true", "True")  # chỉ bám SL (trailing) khi PnL ngày đang âm
-            exp_ha_exit = int(float(cfg.get("exp_ha_exit", 0) or 0))  # >0: bỏ TP/trailing, gồng tới khi N nến HA (khung vào lệnh) ngược màu (sau BE)
-        except Exception:
-            exp_ha_exit = 0
-            exp_min_sl, exp_confirm, exp_runner, exp_daystop, exp_realfill, exp_sr, exp_trail_neg = 0.0, False, False, 0, False, 0.0, False
-        _ha_cols = None
-        min_consensus = float(cfg.get("consensus", def_cfg.get("consensus", "75")))
-        min_move = float(cfg.get("min_move", def_cfg.get("min_move", "60.0" if is_btc else "1.2")))
-        model_choice = str(cfg.get("model", def_cfg.get("model", "AI-base (102.3M - Mạnh nhất)")))
-        contract_size = 1.0 if is_btc else 100.0
-
-        tf_map = {
-            "M1": mt5.TIMEFRAME_M1, "M5": mt5.TIMEFRAME_M5, "M15": mt5.TIMEFRAME_M15,
-            "M30": mt5.TIMEFRAME_M30, "H1": mt5.TIMEFRAME_H1
-        } if MT5_AVAILABLE else {}
-        mt5_ana_tf = tf_map.get(ana_tf_str, getattr(mt5, "TIMEFRAME_M15", 15))
-        mt5_scalp_tf = tf_map.get(scalp_tf_str, getattr(mt5, "TIMEFRAME_M5", 5))
-
-        interval_map = {"M1": 60, "M5": 300, "M15": 900, "M30": 1800, "H1": 3600}
-        interval_sec = interval_map.get(scalp_tf_str, 300)
-
-        # Nạp nến lùi trước start theo SỐ NẾN cần (đủ lookback phân tích + nến scalp/ATR/cấu trúc), không theo 72 giờ cố định.
-        # Nến trước start chỉ làm ngữ cảnh: vòng mô phỏng chỉ đánh giá AI/mở lệnh từ nến (giây) đầu tiên >= start.
-        start_ts = int(start_dt.timestamp())
-        try:
-            bt_lookback = min(max(int(float(cfg.get("lookback", def_cfg.get("lookback", 450)))), 50), 450)
-        except (ValueError, TypeError):
-            bt_lookback = 450
-        warmup_sec = max((bt_lookback + 10) * interval_map.get(ana_tf_str, 300),
-                         80 * interval_map.get(scalp_tf_str, 300))
-        # x1.5 bù cuối tuần/nghỉ phiên, +3 ngày đệm; tối đa 10 ngày lịch
-        warmup_sec = min(int(warmup_sec * 1.5) + 3 * 86400, 10 * 86400)
-
-        tf_desc = f"{ana_tf_str}" if ana_tf_str == scalp_tf_str else f"{ana_tf_str} ➔ {scalp_tf_str}"
-        self.root.after(0, lambda: self._update_bt_status(f"Đang tải dữ liệu {sym} ({tf_desc}) từ MetaTrader 5...", 5))
-
-        rates_ana = None
-        rates_scalp = None
-        if MT5_AVAILABLE:
-            with self._mt5_lock:
-                query_from = datetime.fromtimestamp(start_ts - warmup_sec)
-                query_to = datetime.fromtimestamp(int(end_dt.timestamp()) + 7200)
-                rates_ana = mt5.copy_rates_range(sym, mt5_ana_tf, query_from, query_to)
-                if ana_tf_str == scalp_tf_str:
-                    rates_scalp = rates_ana
-                else:
-                    rates_scalp = mt5.copy_rates_range(sym, mt5_scalp_tf, query_from, query_to)
-
-        if rates_ana is None or len(rates_ana) < 30 or rates_scalp is None or len(rates_scalp) < 30:
-            self.root.after(0, lambda: self.show_toast(f"Không lấy được nến lịch sử của {sym} ({tf_desc}) trong khoảng ngày này!", is_error=True))
-            self.root.after(0, lambda: self._update_bt_status("Kiểm thử thất bại: Không đủ nến lịch sử từ MT5.", 0))
-            return
-
-        # Chuẩn hóa bảng nến lịch sử thành DataFrame chuẩn với đầy đủ các cột phục vụ Não AI và phân tích kỹ thuật
-        df_rates_ana = pd.DataFrame(rates_ana)
-        if "timestamps" not in df_rates_ana.columns:
-            df_rates_ana["timestamps"] = pd.to_datetime(df_rates_ana["time"], unit="s", utc=True).dt.tz_convert(VN_TZ)
-        if "volume" not in df_rates_ana.columns:
-            df_rates_ana["volume"] = df_rates_ana["tick_volume"].astype(float) if "tick_volume" in df_rates_ana.columns else 1.0
-        rate_ana_times = df_rates_ana["time"].values
-
-        df_rates_scalp = pd.DataFrame(rates_scalp)
-        if "timestamps" not in df_rates_scalp.columns:
-            df_rates_scalp["timestamps"] = pd.to_datetime(df_rates_scalp["time"], unit="s", utc=True).dt.tz_convert(VN_TZ)
-        if "volume" not in df_rates_scalp.columns:
-            df_rates_scalp["volume"] = df_rates_scalp["tick_volume"].astype(float) if "tick_volume" in df_rates_scalp.columns else 1.0
-        rate_scalp_times = df_rates_scalp["time"].values
-
-        n_ana_before = int(np.searchsorted(rate_ana_times, start_ts, side="left"))
-        n_scalp_before = int(np.searchsorted(rate_scalp_times, start_ts, side="left"))
-        if n_ana_before < bt_lookback or n_scalp_before < 60:
-            self.root.after(0, lambda a=n_ana_before, sc=n_scalp_before: self.log(
-                f"⚠️ [BACKTEST] Ngữ cảnh trước {start_s} chưa đủ: {a}/{bt_lookback} nến {ana_tf_str}, {sc}/60 nến {scalp_tf_str} "
-                f"(giới hạn nạp 10 ngày lịch hoặc dữ liệu sàn) -> các lệnh đầu kỳ dùng ngữ cảnh ngắn hơn live."))
-
-        # Nạp AI Predictor nếu người dùng bật Não AI Kronos
-        predictor = None
-        if use_ai:
-            self.root.after(0, lambda: self._update_bt_status(f"Đang chuẩn bị Não AI Kronos ({model_choice})...", 10))
-            try:
-                predictor = self.get_local_predictor(model_choice)
-            except Exception as pe:
-                self.root.after(0, lambda: self.log(f"⚠️ [BACKTEST] Không nạp được model {model_choice} ({str(pe)}), chuyển sang thuật toán kỹ thuật."))
-                use_ai = False
-
-        s1_bars = []
-        if is_s1_mode:
-            self.root.after(0, lambda: self._update_bt_status(f"Đang tải dòng Tick thực tế của {sym} từ máy chủ Exness...", 12))
-            ticks = self._fetch_or_load_ticks(sym, start_dt, end_dt)
-            if ticks is not None and len(ticks) > 50:
-                self.root.after(0, lambda: self._update_bt_status(f"Đã nạp {len(ticks):,} ticks. Đang ghép thành nến 1 giây (S1)...", 18))
-                s1_bars = self._resample_ticks_to_s1(ticks)
-            else:
-                self.root.after(0, lambda: self.log(f"ℹ️ [BACKTEST] Không lấy được đủ ticks cho {sym}, tự động fallback về nến MT5."))
-                is_s1_mode = False
-
-        trades = []
-        equity = init_cap
-        equity_curve = [(0, equity)]
-        bt_ai_cache = {}
-
-        # ── KỊCH BẢN 1: MÔ PHỎNG NẾN TICK 1 GIÂY (S1 PRECISION) ───────────────
-        if is_s1_mode and len(s1_bars) > 50:
-            total_s1 = len(s1_bars)
-            self.root.after(0, lambda: self._update_bt_status(f"Đang mô phỏng {total_s1:,} nến 1 giây (Canh vùng AI {ana_tf_str})...", 22))
-            # Cổng ngày: chỉ bắt đầu từ giây đầu tiên >= start (tick trước start chỉ là đệm, không đánh giá AI/mở lệnh)
-            s1_idx = int(np.searchsorted(np.fromiter((x[0] for x in s1_bars), dtype=np.int64, count=total_s1), start_ts, side="left"))
-            active_bt_zone = None
-            last_ana_idx = -1
-
-            while s1_idx < total_s1 - 1 and not self._bt_cancel_flag:
-                pct = 22 + int((s1_idx / total_s1) * 75)
-                if s1_idx % 800 == 0:
-                    cur_pnl = sum(t["pnl"] for t in trades)
-                    pnl_tag = f" | Lãi: {cur_pnl:+,.2f} $" if trades else ""
-                    self.root.after(0, lambda p=pct, i=s1_idx, n=len(trades), pt=pnl_tag: self._update_bt_status(f"Đang mô phỏng giây {i:,}/{total_s1:,} ({n} lệnh{pt})...", p))
-
-                cur_sec = s1_bars[s1_idx][0]
-                cur_time = datetime.fromtimestamp(cur_sec, tz=VN_TZ)
-
-                # 1. Chỉ gọi AI khi có cây nến Khung Phân Tích (ana_tf, VD: M5) mới đóng cửa
-                idx_ana = int(np.searchsorted(rate_ana_times, cur_sec, side="right")) - 1
-                if idx_ana >= 50 and idx_ana != last_ana_idx:
-                    last_ana_idx = idx_ana
-                    active_bt_zone = None
-
-                    # Trừ 1: searchsorted(right) đếm cả nến scalp ĐANG HÌNH THÀNH (open <= cur_sec); chỉ lấy nến đã đóng như live (chống lookahead)
-                    idx_scalp = int(np.searchsorted(rate_scalp_times, cur_sec, side="right")) - 1
-                    atr = 20.0 if is_btc else 1.5
-                    if idx_scalp >= 20:
-                        sub_recent = df_rates_scalp.iloc[max(0, idx_scalp - 14):idx_scalp]
-                        highs = sub_recent["high"].values
-                        lows = sub_recent["low"].values
-                        closes = sub_recent["close"].values
-                        trs = [max(highs[j] - lows[j], abs(highs[j] - closes[j-1]), abs(lows[j] - closes[j-1])) for j in range(1, len(highs))]
-                        atr = float(np.mean(trs)) if trs else (20.0 if is_btc else 1.5)
-
-                    if use_ai and predictor is not None:
-                        if idx_ana in bt_ai_cache:
-                            active_bt_zone = bt_ai_cache[idx_ana]
-                        else:
-                            # Nhường quyền ưu tiên số 1 cho Bot Live nếu đang quét AI thời gian thực
-                            while (
-                                getattr(self, "is_analyzing", False)
-                                or self.profile_ctx.get("XAUUSD", {}).get("is_analyzing", False)
-                                or self.profile_ctx.get("BTCUSD", {}).get("is_analyzing", False)
-                            ) and not self._bt_cancel_flag:
-                                time.sleep(0.05)
-
-                            active_bt_zone = self._evaluate_bt_ai_candle(
-                                predictor, df_rates_ana, idx_ana, cfg, def_cfg, ana_tf_str, is_btc, atr,
-                                df_rates_scalp=df_rates_scalp, idx_scalp=idx_scalp, scalp_tf_str=scalp_tf_str, cur_sec=cur_sec
-                            )
-                            bt_ai_cache[idx_ana] = dict(active_bt_zone) if active_bt_zone else None
-                            time.sleep(0.005)
-                    elif not use_ai:
-                        if idx_scalp >= 14:
-                            recent = df_rates_scalp.iloc[max(0, idx_scalp - 14):idx_scalp]
-                            closes = recent["close"].values
-                            highs = recent["high"].values
-                            lows = recent["low"].values
-                            ma_short = np.mean(closes[-3:])
-                            ma_long = np.mean(closes[-10:])
-                            swing_high = max(highs[-10:-1])
-                            swing_low = min(lows[-10:-1])
-                            c_close = closes[-1]
-                            raw_sl_d = max(atr * sl_atr + sl_buffer, 8.0 if is_btc else 0.5)
-                            if c_close > swing_high and ma_short > ma_long:
-                                active_bt_zone = {"signal": "BUY", "sl_price": c_close - raw_sl_d, "atr": atr}
-                            elif c_close < swing_low and ma_short < ma_long:
-                                active_bt_zone = {"signal": "SELL", "sl_price": c_close + raw_sl_d, "atr": atr}
-
-                # 2. Python canh giá từng giây (S1) về đúng vùng Entry/SL-TP của AI để vào lệnh
-                signal = None
-                if active_bt_zone is not None:
-                    z_sig = active_bt_zone["signal"]
-                    z_sl = active_bt_zone["sl_price"]
-                    cur_p = s1_bars[s1_idx][5] if z_sig == "BUY" else s1_bars[s1_idx][4]
-                    cur_sl_d = (cur_p - z_sl) if z_sig == "BUY" else (z_sl - cur_p)
-                    if cur_sl_d <= 0.0:
-                        # Giá đã phá qua SL của AI -> Hủy vùng canh của chu kỳ M5 hiện tại
-                        active_bt_zone = None
-                    elif (z_ai_d := ((cur_p - ((z_sl + sl_buffer) if z_sig == "BUY" else (z_sl - sl_buffer))) if z_sig == "BUY" else (((z_sl + sl_buffer) if z_sig == "BUY" else (z_sl - sl_buffer)) - cur_p))) > 0.0 and (max_sl_price <= 0.0 or z_ai_d <= max_sl_price):
-                        # Vùng vào neo theo SL AI gốc (= SL thật ± Giá an toàn), SL thật giữ nguyên
-                        signal = z_sig
-                        sl_price = z_sl
-                        entry_price = cur_p
-                        one_r_dist = max(cur_sl_d, 8.0 if is_btc else 0.5)
-                        tp_mult = max(rr, 2.0) if rr > 0 else 2.0
-                        tp_price = (entry_price + one_r_dist * tp_mult) if z_sig == "BUY" else (entry_price - one_r_dist * tp_mult)
-                        active_bt_zone = None
-
-                if signal is not None:
-                    be_moved = False
-
-                    out_price = entry_price
-                    exit_reason = "Đóng cuối phiên"
-                    close_sec_idx = s1_idx + 1
-
-                    for f_idx in range(s1_idx + 1, total_s1):
-                        close_sec_idx = f_idx
-                        fb = s1_bars[f_idx]
-                        fb_time = datetime.fromtimestamp(fb[0], tz=VN_TZ)
-                        hold_mins = (fb_time - cur_time).total_seconds() / 60.0
-
-                        if signal == "BUY":
-                            bar_h, bar_l, bar_c = fb[2], fb[3], fb[4]      # giá BID
-                        else:
-                            bar_h, bar_l, bar_c = fb[5], fb[6], fb[7]      # giá ASK
-                        sl_price, be_moved, ex_price, ex_reason = step_position(
-                            signal, entry_price, sl_price, tp_price, one_r_dist, be_moved, bar_h, bar_l, bar_c, hold_mins,
-                            auto_be, auto_trail, be_trigger_r, trail_dist_r, be_plus_price, max_hold_mins)
-                        if ex_price is not None:
-                            out_price, exit_reason = ex_price, ex_reason
-                            break
-
-                    if signal == "BUY":
-                        net_pnl = round((out_price - entry_price) * lot * contract_size, 2)
-                    else:
-                        net_pnl = round((entry_price - out_price) * lot * contract_size, 2)
-
-                    equity += net_pnl
-                    out_time = datetime.fromtimestamp(s1_bars[min(close_sec_idx, total_s1 - 1)][0], tz=VN_TZ)
-                    dur_secs = max(1, int((out_time - cur_time).total_seconds()))
-                    dur_str = self._format_duration(dur_secs)
-
-                    trade_record = {
-                        "ticket": f"#{len(trades)+1:04d}",
-                        "date": cur_time.strftime("%Y-%m-%d"),
-                        "risk_usd": round(one_r_dist * lot * contract_size, 2),
-                        "cost_spread": round(float(s1_bars[s1_idx][8]) * lot * contract_size, 2),
-                        "cost_kind": "S1_EMBEDDED",
-                        "in_time": cur_time.strftime("%d/%m %H:%M:%S"),
-                        "out_time": out_time.strftime("%d/%m %H:%M:%S"),
-                        "duration": dur_str,
-                        "type": signal,
-                        "lot": f"{lot:.2f}",
-                        "in_price": f"{entry_price:.2f}",
-                        "out_price": f"{out_price:.2f}",
-                        "pnl": net_pnl,
-                        "reason": exit_reason
-                    }
-                    trades.append(trade_record)
-                    equity_curve.append((len(trades), round(equity, 2)))
-                    self._bt_trades_cache = trades
-                    self._bt_equity_points = equity_curve
-                    self.root.after(0, lambda tr=trade_record, trs=list(trades), eq=list(equity_curve), ic=init_cap: self._push_live_bt_trade(tr, trs, eq, ic))
-                    s1_idx = max(s1_idx + 1, close_sec_idx)
-                else:
-                    s1_idx += 1
-
-        # ── KỊCH BẢN 2: MÔ PHỎNG NẾN TIÊU CHUẨN (M1 / M5) ─────────────────────
-        else:
-            rates = rates_scalp
-            total_bars = len(rates)
-            self.root.after(0, lambda: self._update_bt_status(f"Đã nạp {total_bars} nến ({scalp_tf_str}). Đang mô phỏng canh vùng AI {ana_tf_str}...", 20))
-            # Cổng ngày: chỉ bắt đầu từ nến đầu tiên >= start (nến trước start chỉ là ngữ cảnh, không đánh giá AI/mở lệnh)
-            bar_idx = max(20, int(np.searchsorted(rate_scalp_times, start_ts, side="left")))
-            active_bt_zone = None
-            last_ana_idx = -1
-
-            while bar_idx < total_bars - 1 and not self._bt_cancel_flag:
-                pct = 20 + int((bar_idx / total_bars) * 75)
-                if bar_idx % 40 == 0:
-                    cur_pnl = sum(t["pnl"] for t in trades)
-                    pnl_tag = f" | Lãi: {cur_pnl:+,.2f} $" if trades else ""
-                    self.root.after(0, lambda p=pct, b=bar_idx, n=len(trades), pt=pnl_tag: self._update_bt_status(f"Đang mô phỏng nến {b}/{total_bars} ({scalp_tf_str} | {n} lệnh{pt})...", p))
-
-                window = rates[bar_idx-14:bar_idx]
-                closes = [r[4] for r in window]
-                highs = [r[2] for r in window]
-                lows = [r[3] for r in window]
-
-                trs = []
-                for j in range(1, len(window)):
-                    h = highs[j]
-                    l = lows[j]
-                    pc = closes[j-1]
-                    tr = max(h - l, abs(h - pc), abs(l - pc))
-                    trs.append(tr)
-                atr = float(np.mean(trs)) if trs else (20.0 if is_btc else 1.5)
-
-                cur_bar = rates[bar_idx]
-                cur_sec = int(cur_bar[0])
-                cur_time = datetime.fromtimestamp(cur_sec, tz=VN_TZ)
-                cur_high = float(cur_bar[2])
-                cur_low = float(cur_bar[3])
-                cur_close = float(cur_bar[4])
-
-                idx_ana = int(np.searchsorted(rate_ana_times, cur_sec, side="right")) - 1
-                if idx_ana >= 50 and idx_ana != last_ana_idx:
-                    last_ana_idx = idx_ana
-                    active_bt_zone = None
-                    if use_ai and predictor is not None:
-                        if idx_ana in bt_ai_cache:
-                            active_bt_zone = bt_ai_cache[idx_ana]
-                        else:
-                            while (
-                                getattr(self, "is_analyzing", False)
-                                or self.profile_ctx.get("XAUUSD", {}).get("is_analyzing", False)
-                                or self.profile_ctx.get("BTCUSD", {}).get("is_analyzing", False)
-                            ) and not self._bt_cancel_flag:
-                                time.sleep(0.05)
-
-                            active_bt_zone = self._evaluate_bt_ai_candle(
-                                predictor, df_rates_ana, idx_ana, cfg, def_cfg, ana_tf_str, is_btc, atr,
-                                df_rates_scalp=df_rates_scalp, idx_scalp=bar_idx, scalp_tf_str=scalp_tf_str, cur_sec=cur_sec
-                            )
-                            bt_ai_cache[idx_ana] = dict(active_bt_zone) if active_bt_zone else None
-                            time.sleep(0.005)
-                    elif not use_ai:
-                        ma_short = np.mean(closes[-3:])
-                        ma_long = np.mean(closes[-10:])
-                        swing_high = max(highs[-10:-1])
-                        swing_low = min(lows[-10:-1])
-                        raw_sl_d = max(atr * sl_atr + sl_buffer, 8.0 if is_btc else 0.5)
-                        if cur_close > swing_high and ma_short > ma_long:
-                            active_bt_zone = {"signal": "BUY", "sl_price": cur_close - raw_sl_d, "atr": atr}
-                        elif cur_close < swing_low and ma_short < ma_long:
-                            active_bt_zone = {"signal": "SELL", "sl_price": cur_close + raw_sl_d, "atr": atr}
-
-                signal = None
-                _zone_bak = active_bt_zone
-                if active_bt_zone is not None:
-                    z_sig = active_bt_zone["signal"]
-                    z_sl = active_bt_zone["sl_price"]
-                    # Vùng vào neo theo SL AI gốc (= SL thật ± Giá an toàn); hủy vùng khi nến ĐÓNG CỬA vượt SL THẬT (khớp live 25/11)
-                    z_ai = (z_sl + sl_buffer) if z_sig == "BUY" else (z_sl - sl_buffer)
-                    limit_p = (z_ai + max_sl_price) if (z_sig == "BUY" and max_sl_price > 0) else ((z_ai - max_sl_price) if (z_sig == "SELL" and max_sl_price > 0) else cur_close)
-                    if (z_sig == "BUY" and cur_close <= z_sl) or (z_sig == "SELL" and cur_close >= z_sl):
-                        active_bt_zone = None
-                    elif (z_sig == "BUY" and cur_close <= z_ai) or (z_sig == "SELL" and cur_close >= z_ai):
-                        pass  # đóng qua SL AI gốc nhưng chưa qua SL thật: giữ vùng, nến này chưa vào (live không vào khi giá vượt SL AI gốc)
-                    elif z_sig == "BUY" and (max_sl_price <= 0.0 or cur_low <= limit_p):
-                        signal = "BUY"
-                        entry_price = min(cur_close, limit_p) if max_sl_price > 0.0 else cur_close
-                        if exp_realfill and max_sl_price > 0.0:
-                            entry_price = min(float(cur_bar[1]), limit_p)  # lệnh chờ khớp đúng giá vùng (hoặc giá mở nếu gap)
-                        sl_price = z_sl
-                        one_r_dist = max(entry_price - sl_price, 8.0 if is_btc else 0.5)
-                        tp_mult = max(rr, 2.0) if rr > 0 else 2.0
-                        tp_price = entry_price + one_r_dist * tp_mult
-                        active_bt_zone = None
-                    elif z_sig == "SELL" and (max_sl_price <= 0.0 or cur_high >= limit_p):
-                        signal = "SELL"
-                        entry_price = max(cur_close, limit_p) if max_sl_price > 0.0 else cur_close
-                        if exp_realfill and max_sl_price > 0.0:
-                            entry_price = max(float(cur_bar[1]), limit_p)
-                        sl_price = z_sl
-                        one_r_dist = max(sl_price - entry_price, 8.0 if is_btc else 0.5)
-                        tp_mult = max(rr, 2.0) if rr > 0 else 2.0
-                        tp_price = entry_price - one_r_dist * tp_mult
-                        active_bt_zone = None
-
-                # Cổng THỬ NGHIỆM (mặc định tắt): SL tối thiểu / xác nhận nến / dừng ngày sau N lệnh thua liên tiếp
-                if signal is not None and (exp_min_sl > 0.0 or exp_confirm or exp_daystop > 0):
-                    if exp_min_sl > 0.0 and abs(entry_price - sl_price) < exp_min_sl:
-                        signal = None
-                    elif exp_daystop > 0:
-                        _today = [t for t in trades if t["date"] == cur_time.strftime("%Y-%m-%d")]
-                        _streak = 0
-                        for _t in reversed(_today):
-                            if _t["pnl"] < 0:
-                                _streak += 1
-                            else:
-                                break
-                        if _streak >= exp_daystop:
-                            signal = None
-                    if signal is not None and exp_confirm:
-                        _co = float(cur_bar[1])
-                        # Xác nhận SAU khi nến đóng (không nhìn trước): vào ở GIÁ ĐÓNG nến xác nhận, SL giữ nguyên,
-                        # và khoảng cách tới SL không được vượt Max SL (nếu không -> bỏ, tiếp tục canh vùng).
-                        _bad = (signal == "BUY" and cur_close <= _co) or (signal == "SELL" and cur_close >= _co)
-                        _d = (cur_close - sl_price) if signal == "BUY" else (sl_price - cur_close)
-                        if _bad or _d <= 0.0 or (max_sl_price > 0.0 and _d > max_sl_price):
-                            signal = None
-                            active_bt_zone = _zone_bak
-                        else:
-                            entry_price = cur_close
-                            one_r_dist = max(_d, 8.0 if is_btc else 0.5)
-                            _tm = max(rr, 2.0) if rr > 0 else 2.0
-                            tp_price = (entry_price + one_r_dist * _tm) if signal == "BUY" else (entry_price - one_r_dist * _tm)
-
-                # Cổng THỬ NGHIỆM hỗ trợ/kháng cự (mặc định tắt): chỉ dùng nến ĐÃ ĐÓNG trước nến hiện tại (không nhìn trước)
-                if signal is not None and exp_sr > 0.0:
-                    try:
-                        _sl = rates[max(0, bar_idx - 120):bar_idx]
-                        _h = [float(r[2]) for r in _sl]
-                        _l = [float(r[3]) for r in _sl]
-                        _res = [_h[i] for i in range(2, len(_h) - 2) if _h[i] > max(_h[i-2], _h[i-1], _h[i+1], _h[i+2])]
-                        _sup = [_l[i] for i in range(2, len(_l) - 2) if _l[i] < min(_l[i-2], _l[i-1], _l[i+1], _l[i+2])]
-                        if signal == "BUY":
-                            _near = [x - entry_price for x in _res if x > entry_price]
-                        else:
-                            _near = [entry_price - x for x in _sup if x < entry_price]
-                        if _near and min(_near) < exp_sr * atr:
-                            signal = None
-                    except Exception:
-                        pass
-
-                if signal is not None:
-                    be_moved = False
-                    out_price = entry_price
-                    exit_reason = "Đóng cuối phiên"
-                    _trail_eff = auto_trail
-                    if exp_trail_neg:  # THỬ NGHIỆM: ngày đang thắng/hòa -> tắt trailing; ngày đang thua -> bật
-                        _trail_eff = auto_trail and sum(t["pnl"] for t in trades if t["date"] == cur_time.strftime("%Y-%m-%d")) < 0
-                    close_bar_idx = bar_idx + 1
-                    if exp_ha_exit > 0:
-                        _trail_eff = False
-                        if _ha_cols is None:
-                            _ha_cols = heikin_ashi_colors([r[1] for r in rates], [r[2] for r in rates], [r[3] for r in rates], [r[4] for r in rates])
-                    _ha_opp = 0
-
-                    for f_idx in range(bar_idx + 1, total_bars):
-                        close_bar_idx = f_idx
-                        f_bar = rates[f_idx]
-                        f_high = float(f_bar[2])
-                        f_low = float(f_bar[3])
-                        f_close = float(f_bar[4])
-                        f_time = datetime.fromtimestamp(int(f_bar[0]), tz=VN_TZ)
-                        hold_mins = (f_time - cur_time).total_seconds() / 60.0
-
-                        sl_price, be_moved, ex_price, ex_reason = step_position(
-                            signal, entry_price, sl_price, tp_price, one_r_dist, be_moved, f_high, f_low, f_close, hold_mins,
-                            auto_be, _trail_eff, be_trigger_r, trail_dist_r, be_plus_price, max_hold_mins, runner_no_tp=(exp_runner or exp_ha_exit > 0))
-                        if ex_price is not None:
-                            out_price, exit_reason = ex_price, ex_reason
-                            break
-                        if exp_ha_exit > 0 and be_moved:  # THỬ NGHIỆM: gồng lãi theo Heikin Ashi (nến f_idx đã đóng)
-                            _opp = -1 if signal == "BUY" else 1
-                            _ha_opp = _ha_opp + 1 if _ha_cols[f_idx] == _opp else 0
-                            if _ha_opp >= exp_ha_exit:
-                                out_price, exit_reason = f_close, f"Heikin Ashi đổi màu ({exp_ha_exit} nến)"
-                                break
-
-                    spread_pts = 6.4 if is_btc else 0.20
-                    if signal == "BUY":
-                        pnl_raw = (out_price - entry_price) * lot * contract_size
-                    else:
-                        pnl_raw = (entry_price - out_price) * lot * contract_size
-
-                    spread_cost = spread_pts * lot * contract_size
-                    net_pnl = round(pnl_raw - spread_cost, 2)
-                    equity += net_pnl
-
-                    out_time = datetime.fromtimestamp(int(rates[min(close_bar_idx, total_bars - 1)][0]), tz=VN_TZ)
-                    dur_secs = max(60, int((out_time - cur_time).total_seconds()))
-                    dur_str = self._format_duration(dur_secs)
-
-                    trade_record = {
-                        "ticket": f"#{len(trades)+1:04d}",
-                        "date": cur_time.strftime("%Y-%m-%d"),
-                        "risk_usd": round(one_r_dist * lot * contract_size, 2),
-                        "cost_spread": round(spread_cost, 2),
-                        "cost_kind": "CANDLE_EXPLICIT",
-                        "in_time": cur_time.strftime("%d/%m %H:%M"),
-                        "out_time": out_time.strftime("%d/%m %H:%M"),
-                        "duration": dur_str,
-                        "type": signal,
-                        "lot": f"{lot:.2f}",
-                        "in_price": f"{entry_price:.2f}",
-                        "out_price": f"{out_price:.2f}",
-                        "pnl": net_pnl,
-                        "reason": exit_reason
-                    }
-                    trades.append(trade_record)
-                    equity_curve.append((len(trades), round(equity, 2)))
-                    self._bt_trades_cache = trades
-                    self._bt_equity_points = equity_curve
-                    self.root.after(0, lambda tr=trade_record, trs=list(trades), eq=list(equity_curve), ic=init_cap: self._push_live_bt_trade(tr, trs, eq, ic))
-                    bar_idx = max(bar_idx + 1, close_bar_idx)
-                else:
-                    bar_idx += 1
-
-        self._bt_trades_cache = trades
-        self._bt_equity_points = equity_curve
-
-        self.root.after(0, lambda: self._render_backtest_results(trades, equity_curve, init_cap))
-
-    def _reset_backtest_view_for_run(self):
-        """Reset sạch bảng lệnh, đồ thị và thẻ chỉ số trước khi bắt đầu lượt kiểm thử mới."""
-        self._bt_trades_cache = []
-        self._bt_equity_points = []
-        if hasattr(self, "bt_tree") and self.bt_tree.winfo_exists():
-            for item in self.bt_tree.get_children():
-                self.bt_tree.delete(item)
-
-        if hasattr(self, "bt_kpi_total_lbl") and self.bt_kpi_total_lbl.winfo_exists():
-            self.bt_kpi_total_lbl.config(text="0 Lệnh", fg=GOLD_ACCENT)
-        if hasattr(self, "bt_kpi_winrate_lbl") and self.bt_kpi_winrate_lbl.winfo_exists():
-            self.bt_kpi_winrate_lbl.config(text="0.0%", fg=GREEN_UP)
-        if hasattr(self, "bt_kpi_pnl_lbl") and self.bt_kpi_pnl_lbl.winfo_exists():
-            self.bt_kpi_pnl_lbl.config(text="+0.00 $", fg=CYAN_LIVE)
-        if hasattr(self, "bt_kpi_pf_lbl") and self.bt_kpi_pf_lbl.winfo_exists():
-            self.bt_kpi_pf_lbl.config(text="0.00", fg=GOLD_ACCENT)
-        if hasattr(self, "bt_kpi_dd_lbl") and self.bt_kpi_dd_lbl.winfo_exists():
-            self.bt_kpi_dd_lbl.config(text="-0.00$", fg=RED_DOWN)
-        if hasattr(self, "bt_kpi_maxwin_lbl") and self.bt_kpi_maxwin_lbl.winfo_exists():
-            self.bt_kpi_maxwin_lbl.config(text="+0.00 $", fg=TEXT_MAIN)
-
-        self._draw_equity_curve([])
-
-    def _push_live_bt_trade(self, t: dict, current_trades: list, current_equity: list, init_cap: float):
-        """Cập nhật tức thì lệnh vừa khớp, chỉ số tài chính Scorecards và đồ thị vốn lên giao diện để người dùng theo dõi trực quan theo thời gian thực."""
-        # 1. Chèn lệnh vừa khớp vào hàng đầu tiên của Treeview (newest at top)
-        if hasattr(self, "bt_tree") and self.bt_tree.winfo_exists():
-            pnl_val = t["pnl"]
-            tag = "tag_win" if pnl_val > 0.05 else ("tag_loss" if pnl_val < -0.05 else "tag_be")
-            row_vals = (
-                t["ticket"], t["in_time"], t["out_time"], t["duration"],
-                t["type"], t["lot"], t["in_price"], t["out_price"],
-                f"{pnl_val:+.2f} $", t["reason"]
-            )
-            self.bt_tree.insert("", 0, values=row_vals, tags=(tag,))
-
-        # 2. Tính toán lại nhanh các chỉ số Scorecards
-        total = len(current_trades)
-        wins = sum(1 for tr in current_trades if tr["pnl"] > 0.05)
-        losses = sum(1 for tr in current_trades if tr["pnl"] < -0.05)
-        bes = total - wins - losses
-        win_rate = (wins / max(total, 1)) * 100.0 if total > 0 else 0.0
-
-        total_pnl = sum(tr["pnl"] for tr in current_trades)
-        win_sum = sum(tr["pnl"] for tr in current_trades if tr["pnl"] > 0)
-        loss_sum = abs(sum(tr["pnl"] for tr in current_trades if tr["pnl"] < 0))
-        pf = (win_sum / max(loss_sum, 0.01)) if loss_sum > 0 else (99.0 if win_sum > 0 else 0.0)
-        avg_trade = (total_pnl / max(total, 1)) if total > 0 else 0.0
-
-        # Tính Drawdown tức thời
-        peak = init_cap
-        max_dd = 0.0
-        max_dd_pct = 0.0
-        for _, eq in current_equity:
-            if eq > peak:
-                peak = eq
-            dd = peak - eq
-            if dd > max_dd:
-                max_dd = dd
-                max_dd_pct = (dd / peak) * 100.0 if peak > 0 else 0.0
-
-        # Cập nhật ngay 6 thẻ Scorecards trên giao diện
-        if hasattr(self, "bt_kpi_total_lbl") and self.bt_kpi_total_lbl.winfo_exists():
-            self.bt_kpi_total_lbl.config(text=f"{total} Lệnh ({wins}W - {losses}L - {bes}BE)")
-        if hasattr(self, "bt_kpi_winrate_lbl") and self.bt_kpi_winrate_lbl.winfo_exists():
-            self.bt_kpi_winrate_lbl.config(text=f"{win_rate:.1f}%", fg=GREEN_UP if win_rate >= 55.0 else (GOLD_ACCENT if win_rate >= 45.0 else RED_DOWN))
-        if hasattr(self, "bt_kpi_pnl_lbl") and self.bt_kpi_pnl_lbl.winfo_exists():
-            self.bt_kpi_pnl_lbl.config(text=f"{total_pnl:+,.2f} $", fg=GREEN_UP if total_pnl >= 0 else RED_DOWN)
-        if hasattr(self, "bt_kpi_pf_lbl") and self.bt_kpi_pf_lbl.winfo_exists():
-            self.bt_kpi_pf_lbl.config(text=f"{pf:.2f}", fg=GREEN_UP if pf >= 1.5 else (GOLD_ACCENT if pf >= 1.0 else RED_DOWN))
-        if hasattr(self, "bt_kpi_dd_lbl") and self.bt_kpi_dd_lbl.winfo_exists():
-            self.bt_kpi_dd_lbl.config(text=f"-{max_dd:.2f}$ ({max_dd_pct:.1f}%)")
-        if hasattr(self, "bt_kpi_maxwin_lbl") and self.bt_kpi_maxwin_lbl.winfo_exists():
-            self.bt_kpi_maxwin_lbl.config(text=f"{avg_trade:+,.2f} $/lệnh", fg=GREEN_UP if avg_trade >= 0 else RED_DOWN)
-
-        # 3. Vẽ lại đồ thị đường cong tăng trưởng vốn (Equity Curve) trực tiếp theo thời gian thực
-        if len(current_equity) >= 2:
-            self._draw_equity_curve(current_equity)
-
-    def _render_backtest_results(self, trades: list, equity_curve: list, init_cap: float, final: bool = True):
-        """Xuất toàn bộ kết quả lên Treeview bảng lệnh, 6 thẻ Scorecard và biểu đồ Canvas."""
-        # 1. Đổ dữ liệu vào Treeview
-        if hasattr(self, "bt_tree") and self.bt_tree.winfo_exists():
-            for item in self.bt_tree.get_children():
-                self.bt_tree.delete(item)
-
-            for t in reversed(trades):
-                pnl_val = t["pnl"]
-                tag = "tag_win" if pnl_val > 0.05 else ("tag_loss" if pnl_val < -0.05 else "tag_be")
-                row_vals = (
-                    t["ticket"], t["in_time"], t["out_time"], t["duration"],
-                    t["type"], t["lot"], t["in_price"], t["out_price"],
-                    f"{pnl_val:+.2f} $", t["reason"]
-                )
-                self.bt_tree.insert("", tk.END, values=row_vals, tags=(tag,))
-
-        # 2. Tính toán chỉ số tài chính Scorecards
-        total = len(trades)
-        wins = sum(1 for t in trades if t["pnl"] > 0.05)
-        losses = sum(1 for t in trades if t["pnl"] < -0.05)
-        bes = total - wins - losses
-        win_rate = (wins / max(total, 1)) * 100.0 if total > 0 else 0.0
-
-        total_pnl = sum(t["pnl"] for t in trades)
-        win_sum = sum(t["pnl"] for t in trades if t["pnl"] > 0)
-        loss_sum = abs(sum(t["pnl"] for t in trades if t["pnl"] < 0))
-        pf = (win_sum / max(loss_sum, 0.01)) if loss_sum > 0 else (99.0 if win_sum > 0 else 0.0)
-        avg_trade = (total_pnl / max(total, 1)) if total > 0 else 0.0
-
-        # Tính Max Drawdown
-        peak = init_cap
-        max_dd = 0.0
-        max_dd_pct = 0.0
-        for _, eq in equity_curve:
-            if eq > peak:
-                peak = eq
-            dd = peak - eq
-            if dd > max_dd:
-                max_dd = dd
-                max_dd_pct = (dd / peak) * 100.0 if peak > 0 else 0.0
-
-        # 3. Cập nhật nhãn Scorecards
-        if hasattr(self, "bt_kpi_total_lbl"):
-            self.bt_kpi_total_lbl.config(text=f"{total} Lệnh ({wins}W - {losses}L - {bes}BE)")
-        if hasattr(self, "bt_kpi_winrate_lbl"):
-            self.bt_kpi_winrate_lbl.config(text=f"{win_rate:.1f}%", fg=GREEN_UP if win_rate >= 55.0 else (GOLD_ACCENT if win_rate >= 45.0 else RED_DOWN))
-        if hasattr(self, "bt_kpi_pnl_lbl"):
-            self.bt_kpi_pnl_lbl.config(text=f"{total_pnl:+,.2f} $", fg=GREEN_UP if total_pnl >= 0 else RED_DOWN)
-        if hasattr(self, "bt_kpi_pf_lbl"):
-            self.bt_kpi_pf_lbl.config(text=f"{pf:.2f}", fg=GREEN_UP if pf >= 1.5 else (GOLD_ACCENT if pf >= 1.0 else RED_DOWN))
-        if hasattr(self, "bt_kpi_dd_lbl"):
-            self.bt_kpi_dd_lbl.config(text=f"-{max_dd:.2f}$ ({max_dd_pct:.1f}%)")
-        if hasattr(self, "bt_kpi_maxwin_lbl"):
-            self.bt_kpi_maxwin_lbl.config(text=f"{avg_trade:+,.2f} $/lệnh", fg=GREEN_UP if avg_trade >= 0 else RED_DOWN)
-
-        # 4. Cập nhật thanh tiến độ và vẽ biểu đồ Equity Curve
-        if not final:  # đang xem trực tiếp: chỉ cập nhật bảng/thẻ/đường vốn theo thời điểm đang phát
-            self._draw_equity_curve(equity_curve)
-            return
-        self._update_bt_status(f"✓ Kiểm thử hoàn tất: {total} lệnh | Win Rate: {win_rate:.1f}% | Lãi ròng: {total_pnl:+,.2f} USD.", 100)
-        self._draw_equity_curve(equity_curve)
-
-        # 5. Báo cáo tổng kết nâng cao + xuất CSV (chỉ đọc kết quả, không ảnh hưởng logic vào/thoát lệnh)
-        try:
-            self._emit_backtest_summary(trades, init_cap)
-        except Exception as e:
-            self.log_error("BACKTEST_SUMMARY", e, show_in_ui=False)
-
-    def _emit_backtest_summary(self, trades: list, init_cap: float):
-        """Ghi báo cáo tổng kết backtest vào log và xuất CSV danh sách lệnh vào SETTINGS_DIR/backtests."""
-        for line in format_backtest_report(build_backtest_report(trades, init_cap)):
-            self.log(line)
-        if not trades:
-            return
-        sym = re.sub(r"[^A-Za-z0-9_.-]", "_", self.bt_sym_var.get().strip() or "SYM")
-        start_s = self.bt_start_var.get().strip()
-        end_s = self.bt_end_var.get().strip()
-        fname = f"backtest_{sym}_{start_s}_{end_s}_{datetime.now().strftime('%H%M%S')}.csv"
-        path = export_backtest_csv(trades, os.path.join(SETTINGS_DIR, "backtests", fname))
-        self.log(f"💾 Đã xuất danh sách lệnh backtest: {path}")
-
-    def _draw_equity_curve(self, points: list):
-        """Vẽ biểu đồ đường cong tăng trưởng vốn (Equity Curve) trực quan trên Tkinter Canvas."""
-        if not hasattr(self, "bt_chart_canvas") or not self.bt_chart_canvas.winfo_exists():
-            return
-        c = self.bt_chart_canvas
-        c.delete("all")
-        w = c.winfo_width()
-        h = c.winfo_height()
-        if w < 60 or h < 60:
-            return
-
-        if not points or len(points) < 2:
-            c.create_text(w / 2, h / 2, text="Chưa có dữ liệu đồ thị Backtest", fill=TEXT_MUTED, font=("Segoe UI", 9))
-            return
-
-        pad_left = 65
-        pad_right = 25
-        pad_top = 25
-        pad_bottom = 25
-
-        plot_w = w - pad_left - pad_right
-        plot_h = h - pad_top - pad_bottom
-
-        vals = [p[1] for p in points]
-        min_v = min(vals)
-        max_v = max(vals)
-        if max_v == min_v:
-            max_v += 10.0
-            min_v -= 10.0
-
-        v_range = max_v - min_v
-        n_pts = len(points)
-
-        # Khung nền đồ thị
-        c.create_rectangle(pad_left, pad_top, pad_left + plot_w, pad_top + plot_h, outline="#1f293d", fill="#0e121a")
-
-        # Lưới ngang & nhãn giá trị
-        for g_idx in range(5):
-            gy = pad_top + plot_h * (g_idx / 4.0)
-            gv = max_v - v_range * (g_idx / 4.0)
-            c.create_line(pad_left, gy, pad_left + plot_w, gy, fill="#182030", dash=(2, 2))
-            c.create_text(pad_left - 8, gy, text=f"${gv:,.0f}", fill=TEXT_MUTED, font=("Consolas", 7), anchor="e")
-
-        # Tọa độ các điểm trên Canvas
-        coords = []
-        for i, (tr_idx, val) in enumerate(points):
-            x = pad_left + plot_w * (i / max(n_pts - 1, 1))
-            y = pad_top + plot_h * (1.0 - (val - min_v) / v_range)
-            coords.append((x, y))
-
-        # Đổ bóng đa giác bên dưới đường cong
-        poly_coords = [coords[0][0], pad_top + plot_h]
-        for x, y in coords:
-            poly_coords.extend([x, y])
-        poly_coords.extend([coords[-1][0], pad_top + plot_h])
-        fill_color = "#102a24" if vals[-1] >= vals[0] else "#2a1518"
-        c.create_polygon(poly_coords, fill=fill_color, outline="")
-
-        # Vẽ đường cong tăng trưởng vốn Neon
-        line_color = "#00e676" if vals[-1] >= vals[0] else "#ff4b60"
-        for i in range(len(coords) - 1):
-            c.create_line(coords[i][0], coords[i][1], coords[i + 1][0], coords[i + 1][1], fill=line_color, width=2, smooth=True)
-
-        # Chấm tròn điểm đầu và điểm cuối
-        c.create_oval(coords[0][0] - 3, coords[0][1] - 3, coords[0][0] + 3, coords[0][1] + 3, fill=GOLD_ACCENT, outline="")
-        c.create_oval(coords[-1][0] - 4, coords[-1][1] - 4, coords[-1][0] + 4, coords[-1][1] + 4, fill=line_color, outline="#ffffff")
-        c.create_text(coords[-1][0], coords[-1][1] - 12, text=f"${vals[-1]:,.2f}", fill=line_color, font=("Consolas", 8, "bold"))
 
     # Chiều cao mặc định bảng lệnh dưới biểu đồ (02/12/2026: 240 -> 190 cho biểu đồ cao hơn, người dùng yêu cầu)
     BOTTOM_PANEL_DEFAULT_H = 190
@@ -6980,33 +2638,14 @@ class KronosDesktopApp:
             pass
 
     def _hist_filter_args(self):
-        """(symbol, profile_key, magic_scope) theo ô Mã và 'Gồm lệnh tay' của tab Lịch Sử."""
+        """(symbol, profile_key, magic_scope) theo ô Mã của tab Lịch Sử (18/12/2026: luôn mọi lệnh tay + copy kèo)."""
         sym_choice = self.hist_symbol_var.get().strip()
-        include_manual = getattr(self, "hist_include_manual_var", None)
-        is_manual = include_manual.get() if include_manual is not None else False
-        sym_filter = None
-        pk_hist = None
         if sym_choice == "USOIL":
-            # Dầu chỉ có lệnh tay (02/12/2026): luôn lấy mọi lệnh của mã dầu, không lọc magic bot
             return self._manual_mgr_symbol("USOIL") or "USOILm", None, "ALL"
-        if is_manual:
-            magic_scope = "ALL"
-            if sym_choice == "XAUUSD":
-                sym_filter = getattr(self, "symbol_xau", "XAUUSDm")
-            elif sym_choice == "BTCUSD":
-                sym_filter = getattr(self, "symbol_btc", "BTCUSDm")
-        else:
-            if sym_choice == "XAUUSD":
-                sym_filter = getattr(self, "symbol_xau", "XAUUSDm")
-                pk_hist = "XAUUSD"
-                magic_scope = "PROFILE"
-            elif sym_choice == "BTCUSD":
-                sym_filter = getattr(self, "symbol_btc", "BTCUSDm")
-                pk_hist = "BTCUSD"
-                magic_scope = "PROFILE"
-            else:
-                magic_scope = "BOT_ALL"
-        return sym_filter, pk_hist, magic_scope
+        if sym_choice in ("XAUUSD", "BTCUSD"):
+            sym = str((getattr(self, "profile_settings", {}).get(sym_choice) or {}).get("symbol", "")).strip()
+            return sym or DEFAULT_PROFILE_SETTINGS[sym_choice]["symbol"], None, "ALL"
+        return None, None, "ALL"
 
     def _hist_fetch_daily_pnl(self, start_iso: str, end_iso: str) -> dict:
         """Lãi/lỗ theo ngày cho Lịch (cùng bộ lọc với bảng; không ghi bộ đệm dùng chung của luật giao dịch)."""
@@ -7188,116 +2827,17 @@ class KronosDesktopApp:
         return f"{h}h {rem_m:02d}p"
 
     def _get_settings_vars_map(self) -> dict:
+        # 18/12/2026: bỏ bot tự động -> hồ sơ tab chỉ còn mã biểu đồ, MT5, hiển thị và Telegram
         return {
             "symbol": self.symbol_var,
-            "analysis_tf": self.analysis_tf_var,
             "tf": self.tf_var,
-            "lot": self.lot_var,
-            "max_pos": self.max_pos_var,
-            "magic_number": self.magic_number_var,
             "mt5_path": self.mt5_path_var,
-            "ai_threads": self.ai_threads_var,
-            "paper_trade": self.paper_trade_var,
-            "trade_method": self.trade_method_var,
-            "ssb_mode": self.ssb_mode_var,
-            "ssb_dist": self.ssb_dist_var,
-            "ssb_pend_step": self.ssb_pend_step_var,
-            "ssb_lot": self.ssb_lot_var,
-            "ssb_sl_price": self.ssb_sl_price_var,
-            "ssb_trail_price": self.ssb_trail_price_var,
-            "ssb_tp_price": self.ssb_tp_price_var,
-            "ssb_cooldown_sec": self.ssb_cooldown_sec_var,
-            "ssb_sl_usd": self.ssb_sl_usd_var,
-            "ssb_tp_usd": self.ssb_tp_usd_var,
-            "ssb_be_price": self.ssb_be_price_var,
-            "ssb_be_plus": self.ssb_be_plus_var,
-            "ssb_trail_usd": self.ssb_trail_usd_var,
-            "ssb_trail_be_spread": self.ssb_trail_be_spread_var,
-            "ssb_pend_candle": self.ssb_pend_candle_var,
-            "ssb_reverse": self.ssb_reverse_var,
-            "ssb_bar_reset": self.ssb_bar_reset_var,
-            "ssb_recover": self.ssb_recover_var,
-            "ssb_recover_pct": self.ssb_recover_pct_var,
-            "ssb_trail_from_tp": self.ssb_trail_from_tp_var,
-            "ssb_loss_tp_price": self.ssb_loss_tp_price_var,
-            "ssb_wait_bar": self.ssb_wait_bar_var,
-            "ssb_slip_guard": self.ssb_slip_guard_var,
-            "ssb_slip_price": self.ssb_slip_price_var,
-            "ssb_near_be": self.ssb_near_be_var,
-            "ssb_near_be_price": self.ssb_near_be_price_var,
-            "ssb_sl_pause_mins": self.ssb_sl_pause_mins_var,
-            "ssb_hold_be_mins": self.ssb_hold_be_mins_var,
-            "ssb_half_1r": self.ssb_half_1r_var,
-            "ssb_half_be_r": self.ssb_half_be_r_var,
-            "ssb_split2": self.ssb_split2_var,
-            "scenarios": self.scenarios_var,
-            "consensus": self.consensus_var,
-            "max_dispersion": self.max_dispersion_var,
-            "min_move": self.min_move_var,
-            "expected_move_k": self.expected_move_k_var,
-            "max_spread": self.max_spread_var,
-            "sl_atr": self.sl_atr_var,
-            "sl_buffer": self.sl_buffer_var,
-            "max_sl_price": self.max_sl_price_var,
-            "rr": self.rr_var,
-            "min_real_rr": self.min_real_rr_var,
-            "min_entry_spacing": self.min_entry_spacing_var,
-            "halve_spacing_with_sl": self.halve_spacing_with_sl_var,
-            "entry_mode": self.entry_mode_var,
-            "allow_opposite_entry": self.allow_opposite_entry_var,
-            "one_order_per_candle": self.one_order_per_candle_var,
-            "trend_filter": self.trend_filter_var,
-            "confirm_entry_pa": self.confirm_entry_pa_var,
-            "pa_fail_open": self.pa_fail_open_var,
-            "pa_min_confirmations": self.pa_min_confirmations_var,
-            "structure_conflict_mode": self.structure_conflict_mode_var,
-            "use_confidence_gate": self.use_confidence_gate_var,
-            "debug_trace": self.debug_trace_var,
-            "recovery_close": self.recovery_close_var,
-            "recovery_mode": self.recovery_mode_var,
-            "stack_half_be": self.stack_half_be_var,
-            "structure_direction": self.structure_direction_var,
-            "blocked_trading_windows": self.blocked_trading_windows_var,
-            "auto_be": self.auto_be_var,
-            "be_trigger_r": self.be_trigger_r_var,
-            "auto_trail": self.auto_trail_var,
-            "trail_dist_r": self.trail_dist_r_var,
-            "auto_rev_close": self.auto_rev_close_var,
-            "rev_consensus": self.rev_consensus_var,
-            "rev_be_consensus": self.rev_be_consensus_var,
-            "rev_min_move": self.rev_min_move_var,
-            "be_plus_price": self.be_plus_price_var,
-            "rev_loss_mode": self.rev_loss_mode_var,
-            "basket_tp_usd": self.basket_tp_usd_var,
-            "basket_cooldown_mins": self.basket_cooldown_mins_var,
-            "max_hold_mins": self.max_hold_mins_var,
-            "max_hold_action": self.max_hold_action_var,
-            "daily_tp_usd": self.daily_tp_usd_var,
-            "daily_sl_usd": self.daily_sl_usd_var,
-            "max_consec_loss": self.max_consec_loss_var,
-            "cooldown_mins": self.cooldown_mins_var,
-            "fast_sl_cooldown_candles": self.fast_sl_cooldown_candles_var,
-            "fast_sl_cooldown_mins": self.fast_sl_cooldown_candles_var,
-            "fast_sl_same_dir": self.fast_sl_same_dir_var,
-            "sl_dir_pause_mins": self.sl_dir_pause_mins_var,
-            "ai_selfcheck_n": self.ai_selfcheck_n_var,
-            "ai_selfcheck_candles": self.ai_selfcheck_candles_var,
-            "ai_selfcheck_min_pct": self.ai_selfcheck_min_pct_var,
-            "engine": self.engine_var,
-            "model": self.model_var,
-            "hf_space": self.hf_space_var,
-            "hf_token": self.hf_token_var,
-            "lookback": self.lookback_var,
-            "pred_len": self.pred_len_var,
-            "ai_temperature": self.ai_temperature_var,
             "realtime_chart": self.realtime_chart_var,
             "chart_view_bars": self.chart_view_bars_var,
             "telegram_enabled": self.telegram_enabled_var,
             "telegram_bot_token": self.telegram_bot_token_var,
             "telegram_chat_id": self.telegram_chat_id_var,
             "telegram_admin_ids": self.telegram_admin_ids_var,
-            "telegram_notify_open": self.telegram_notify_open_var,
-            "telegram_notify_close": self.telegram_notify_close_var,
         }
 
     def show_toast(self, message: str, is_error: bool = False, duration_ms: int = 2000):
@@ -7365,80 +2905,17 @@ class KronosDesktopApp:
         except Exception:
             pass
 
-    def _get_ai_scan_config_sig(self, profile_key: str = None) -> tuple:
-        """Lấy chữ ký các thông số ảnh hưởng đến phân tích AI của một Tab để chỉ quét lại khi người dùng thực sự đổi khung/thông số AI."""
-        pk = profile_key or self.active_profile_key
-        cfg = self._get_profile_cfg(pk)
-        scalp_tf = str(cfg.get("tf", "M5")).strip() or "M5"
-        ana_tf = str(cfg.get("analysis_tf", scalp_tf)).strip() or scalp_tf
-        return (
-            str(cfg.get("symbol", pk)).strip(),
-            ana_tf,
-            str(cfg.get("model", "")).strip(),
-            str(cfg.get("engine", "")).strip(),
-            str(cfg.get("lookback", "450")).strip(),
-            str(cfg.get("pred_len", "6")).strip(),
-            str(cfg.get("ai_temperature", "0")).strip(),
-            str(cfg.get("scenarios", "8")).strip(),
-            str(cfg.get("consensus", "75")).strip(),
-            str(cfg.get("max_dispersion", "2.5")).strip(),
-            str(cfg.get("min_move", "1.2")).strip(),
-            str(cfg.get("sl_atr", "1.5")).strip(),
-            str(cfg.get("sl_buffer", "0.5")).strip(),
-            str(cfg.get("max_sl_price", "5.0")).strip(),
-            str(cfg.get("rr", "2.0")).strip(),
-            str(cfg.get("trend_filter", True)).strip(),
-        )
-
-    def apply_live_settings_and_rescan(self, profile_key: str = None, source_label: str = "Menu Cài Đặt", force_rescan: bool = False):
-        """
-        Đồng bộ ngay lập tức toàn bộ thông số Cài đặt trên giao diện vào bộ nhớ điều hành của Bot,
-        cập nhật biểu đồ/vùng canh giá và CHỈ gửi Request cho AI phân tích lại nếu Khung Phân Tích AI hoặc thông số AI thực sự thay đổi.
-        """
-        pk = profile_key or self.active_profile_key
-        self._sync_self_to_active_ctx(include_ai_state=False)
-        cfg = self._get_profile_cfg(pk)
-        ctx = self.profile_ctx.get(pk, {})
-
-        # Đồng bộ khung xem biểu đồ nếu người dùng đổi Khung phân tích hoặc Khung vào lệnh
-        scalp_tf = str(cfg.get("tf", "M5")).strip() or "M5"
-        ana_tf = str(cfg.get("analysis_tf", scalp_tf)).strip() or scalp_tf
-        # Chỉ đưa khung xem về khung Scalp khi khung cài đặt THẬT SỰ đổi (09/12/2026: trước đây mỗi lần đóng Menu
-        # là khung xem M1 người dùng tự chọn bị nhảy về khung Scalp)
-        tf_sig_map = self.__dict__.setdefault("_chart_view_tf_sig", {})
-        prev_tf_sig = tf_sig_map.get(pk)
-        tf_sig_map[pk] = (scalp_tf, ana_tf)
-        if hasattr(self, "chart_view_tf_by_profile"):
-            cur_view = self.chart_view_tf_by_profile.get(pk)
-            if not cur_view or (prev_tf_sig is not None and prev_tf_sig != (scalp_tf, ana_tf)
-                                and cur_view not in (scalp_tf, ana_tf)):
-                self.chart_view_tf_by_profile[pk] = scalp_tf
-        self._update_forecast_tab_header()
-        self._update_bt_tf_display()
-
-        self._last_drawn_chart_key = None
-        self._last_drawn_pos_sig = None
-
-        new_ai_sig = self._get_ai_scan_config_sig(pk)
-        prev_ai_sig = ctx.get("_last_ai_scan_config_sig")
-        need_ai_rescan = force_rescan or (prev_ai_sig != new_ai_sig) or (ctx.get("cached_mean_df") is None)
-
-        if need_ai_rescan:
-            ctx["_last_ai_scan_config_sig"] = new_ai_sig
-            ctx["last_ana_candle_time"] = None
-            if not ctx.get("is_analyzing", False):
-                self.enqueue_ai_scan(profile_key=pk, reason="AUTO_CANDLE")
-            self.log(
-                f"⚡ [ÁP DỤNG CÀI ĐẶT - {pk}] Đã nạp cấu hình mới từ {source_label} "
-                f"(Phân tích AI: {ana_tf} -> Vào lệnh: {scalp_tf} | Lot: {cfg.get('lot')} | Max SL: {cfg.get('max_sl_price')}$ | RR: {cfg.get('rr')}R) -> Đồng bộ theo khung {ana_tf}!"
-            )
-        else:
-            self._refresh_realtime_chart(force_full_redraw=True)
-            if source_label != "Đóng Menu Cài Đặt":
-                self.log(
-                    f"✓ [CÀI ĐẶT TRỰC TIẾP - {pk}] Đã áp dụng ngay ({source_label}): "
-                    f"Phân tích AI [{ana_tf}] -> Vào lệnh [{scalp_tf}] | Lot: {cfg.get('lot')} | Max SL: {cfg.get('max_sl_price')}$ | RR: {cfg.get('rr')}R (Giữ nguyên chu kỳ quét tự động [{ana_tf}])."
-                )
+    def apply_live_settings_and_rescan(self, profile_key: str = None, source_label: str = ""):
+        """Áp dụng cài đặt vừa đổi (18/12/2026: không còn AI để quét lại): chép ô vào hồ sơ tab rồi vẽ lại biểu đồ."""
+        try:
+            pk = profile_key or self.active_profile_key
+            if pk == self.active_profile_key:
+                self._sync_self_to_active_ctx()
+            self._last_drawn_chart_key = None
+            if source_label:
+                self._write_file_log(f"[CÀI ĐẶT] Đã áp dụng cài đặt [{pk}] ({source_label})")
+        except Exception as e:
+            self.log_error("APPLY_SETTINGS", e, show_in_ui=False)
 
     def manual_save_user_settings(self):
         """Người dùng nhấn nút Lưu cài đặt: Ghi ra file, áp dụng ngay vào luồng Live + gọi lại Backend AI mà không cần restart app."""
@@ -7471,14 +2948,13 @@ class KronosDesktopApp:
             self.show_toast("Không thể lưu file cài đặt!", is_error=True, duration_ms=3000)
 
     # Thông số riêng từng máy: KHÔNG chép khi Xuất / Nhập file cấu hình (người dùng yêu cầu 19/11, tránh đè dữ liệu máy khác):
-    # Magic, đường dẫn MT5, số luồng AI (Mục 1) và toàn bộ Mục 5 Telegram (mỗi máy giữ bot / nhóm Telegram riêng)
-    MACHINE_LOCAL_KEYS = ("magic_number", "mt5_path", "ai_threads", "paper_trade",
-                          "telegram_enabled", "telegram_bot_token", "telegram_chat_id", "telegram_admin_ids", "telegram_notify_open", "telegram_notify_close")
+    # đường dẫn MT5 (Mục 1) và toàn bộ Mục 5 Telegram (mỗi máy giữ bot / nhóm Telegram riêng)
+    MACHINE_LOCAL_KEYS = ("mt5_path", "telegram_enabled", "telegram_bot_token", "telegram_chat_id", "telegram_admin_ids")
     # Trạng thái riêng từng máy (tab đang mở, chiều cao bảng dưới, bot đang chạy tự động để bật lại sau cập nhật): cũng không chép
     MACHINE_LOCAL_STATE_KEYS = ("last_active_tab", "bottom_panel_height", "auto_running_profiles", "show_panels")
     # Cấu hình mặc định do người dùng đặt (nút "Lưu cấu hình mặc định"): file riêng, KHÔNG gồm khóa riêng máy và token
     USER_DEFAULTS_FILE_NAME = "user_defaults.json"
-    USER_DEFAULTS_EXCLUDED = frozenset(MACHINE_LOCAL_KEYS) | {"hf_token"}
+    USER_DEFAULTS_EXCLUDED = frozenset(MACHINE_LOCAL_KEYS)
 
     @classmethod
     def _strip_machine_local(cls, data: dict) -> dict:
@@ -7514,8 +2990,8 @@ class KronosDesktopApp:
     # chỉ đổi tab đó. Dạng file {"profiles": {tab: {...}}} như trước nên tools/live_replay.py --config và nút nạp file Backtest vẫn đọc được.
     PROFILE_FILE_TAGS = {"XAUUSD": "XAU", "BTCUSD": "BTC"}
     PROFILE_TAB_NAMES = {"XAUUSD": "Vàng (XAUUSD)", "BTCUSD": "BTC (BTCUSD)"}
-    # Không xuất; khi nhập giữ của máy này: thông số riêng máy + HF Token/Space (dùng chung 2 tab, đổi sẽ ảnh hưởng tab kia)
-    PROFILE_IO_EXCLUDED = MACHINE_LOCAL_KEYS + ("hf_token", "hf_space")
+    # Không xuất; khi nhập giữ của máy này: thông số riêng máy
+    PROFILE_IO_EXCLUDED = MACHINE_LOCAL_KEYS
 
     @classmethod
     def _settings_file_profile(cls, data, active_pk: str):
@@ -7540,7 +3016,7 @@ class KronosDesktopApp:
 
     def export_settings_file(self):
         """Xuất cấu hình CHỈ của tab đang mở ra file XAU_settings_<giờ>.json / BTC_settings_<giờ>.json.
-        Không gồm thông số riêng máy (Magic, đường dẫn MT5, số luồng AI, Telegram) và HF Token/Space."""
+        Không gồm thông số riêng máy (đường dẫn MT5, Telegram)."""
         try:
             self.save_user_settings(show_feedback=False)
             pk = self.active_profile_key
@@ -7580,7 +3056,7 @@ class KronosDesktopApp:
 
     def import_settings_file(self):
         """Nhập file cấu hình vào ĐÚNG tab đang mở. File của tab khác -> báo lỗi "Sai cấu hình", không thay đổi gì.
-        Chỉ thay thông số tab đang mở; tab kia, thông số riêng máy (Magic, MT5, luồng AI, Telegram), HF Token/Space giữ nguyên.
+        Chỉ thay thông số tab đang mở; tab kia, thông số riêng máy (MT5, Telegram) giữ nguyên.
         File cũ có cả 2 tab: chỉ lấy phần của tab đang mở."""
         try:
             pk = self.active_profile_key
@@ -7658,30 +3134,16 @@ class KronosDesktopApp:
             cur_data = {k: v.get() for k, v in self._get_settings_vars_map().items()}
             self.profile_settings[self.active_profile_key] = dict(cur_data)
 
-            # Lấy HF Token và Space ID từ UI (nếu người dùng xóa thì lưu rỗng, không tự ý khôi phục token cũ)
-            token_val = str(self.hf_token_var.get()).strip()
-            space_val = str(self.hf_space_var.get()).strip()
-
-            # Đồng bộ các thông tin xác thực & kết nối chung (HF Token, HF Space) cho cả 2 tab
+            # Đường dẫn MT5 dùng chung cho cả 2 tab
             for pk in ("XAUUSD", "BTCUSD"):
                 if pk in self.profile_settings:
-                    self.profile_settings[pk]["hf_token"] = token_val
-                    self.profile_settings[pk]["hf_space"] = space_val
                     self.profile_settings[pk]["mt5_path"] = str(self.mt5_path_var.get()).strip()
-                    self.profile_settings[pk]["ai_threads"] = str(self.ai_threads_var.get()).strip() or "Auto"
 
             payload = dict(self.profile_settings.get(self.active_profile_key, cur_data))
-            payload["hf_token"] = token_val
-            payload["hf_space"] = space_val
             payload["last_active_tab"] = self.active_profile_key
             payload["bottom_panel_height"] = int(getattr(self, "_saved_bottom_panel_h", self.BOTTOM_PANEL_DEFAULT_H))
             if hasattr(self, "show_panels_var"):
                 payload["show_panels"] = bool(self.show_panels_var.get())
-            payload["auto_running_profiles"] = [
-                pk for pk in ("XAUUSD", "BTCUSD")
-                if self.profile_ctx.get(pk, {}).get("auto_loop_running", False)
-                or (pk == self.active_profile_key and getattr(self, "auto_loop_running", False))
-            ]
             payload["manual_mgr"] = self._manual_mgr_settings_dict()
             if hasattr(self, "manual_notify_var"):
                 payload["manual_notify"] = str(self.manual_notify_var.get())
@@ -7728,83 +3190,8 @@ class KronosDesktopApp:
                         merged = dict(DEFAULT_PROFILE_SETTINGS[pk])
                         for k, val in saved_p.items():
                             if k in merged:
-                                if k == "model" and isinstance(val, str) and val.startswith("Kronos-"):
-                                    val = val.replace("Kronos-", "AI-", 1)
-                                elif k == "engine" and isinstance(val, str) and "trực tiếp" in val:
-                                    val = "Chạy trực tiếp máy Local"
                                 merged[k] = val
                         self.profile_settings[pk] = merged
-            else:
-                # Tự động chuyển đổi (Migration) từ file cài đặt đơn cũ sang 2 hồ sơ độc lập XAUUSD & BTCUSD
-                shared_keys = (
-                    "lot", "max_pos", "scenarios", "consensus", "max_dispersion", "sl_atr", "rr",
-                    "auto_be", "be_trigger_r", "auto_trail", "trail_dist_r",
-                    "auto_rev_close", "rev_consensus", "rev_be_consensus", "rev_min_move", "be_plus_price",
-                    "daily_tp_usd", "daily_sl_usd", "max_consec_loss", "cooldown_mins", "fast_sl_cooldown_candles",
-                    "engine", "model", "hf_space", "hf_token", "lookback", "pred_len", "realtime_chart",
-                    "telegram_enabled", "telegram_bot_token", "telegram_chat_id", "telegram_admin_ids", "telegram_notify_open", "telegram_notify_close"
-                )
-                for pk in ("XAUUSD", "BTCUSD"):
-                    for sk in shared_keys:
-                        if sk in data:
-                            val = data[sk]
-                            if sk == "model" and isinstance(val, str) and val.startswith("Kronos-"):
-                                val = val.replace("Kronos-", "AI-", 1)
-                            elif sk == "engine" and isinstance(val, str) and "trực tiếp" in val:
-                                val = "Chạy trực tiếp máy Local"
-                            self.profile_settings[pk][sk] = val
-
-                sym_old = str(data.get("symbol", "XAUUSDm")).strip()
-                sym_specific_keys = ("symbol", "analysis_tf", "tf", "min_move", "max_spread", "sl_buffer", "max_sl_price", "be_plus_price")
-                if "BTC" in sym_old.upper():
-                    for k in sym_specific_keys:
-                        if k in data:
-                            self.profile_settings["BTCUSD"][k] = data[k]
-                else:
-                    for k in sym_specific_keys:
-                        if k in data:
-                            self.profile_settings["XAUUSD"][k] = data[k]
-                    # Nếu trước đó người dùng thử nghiệm thông số SL tối đa của BTC (>= 50 giá) trên mã Vàng -> Tách riêng cho BTCUSD và trả Vàng về 5.0 giá
-                    try:
-                        if float(self.profile_settings["XAUUSD"].get("max_sl_price", 5.0)) >= 50.0:
-                            self.profile_settings["BTCUSD"]["max_sl_price"] = str(self.profile_settings["XAUUSD"]["max_sl_price"])
-                            self.profile_settings["XAUUSD"]["max_sl_price"] = "5.0"
-                    except Exception:
-                        pass
-
-            # Tự động chuyển đổi thông số Nghỉ SL nhanh từ phút cũ sang đơn vị số nến AI
-            for pk in ("XAUUSD", "BTCUSD"):
-                if pk in self.profile_settings:
-                    pcfg = self.profile_settings[pk]
-                    if "fast_sl_cooldown_candles" not in pcfg:
-                        old_val = pcfg.get("fast_sl_cooldown_mins")
-                        if old_val is not None:
-                            try:
-                                old_m = float(old_val)
-                                ana_tf = pcfg.get("analysis_tf", "M15")
-                                tf_m = 15 if ana_tf == "M15" else (1 if ana_tf == "M1" else 5)
-                                pcfg["fast_sl_cooldown_candles"] = str(max(1, int(round(old_m / tf_m)))) if old_m > 0 else "0"
-                            except Exception:
-                                pcfg["fast_sl_cooldown_candles"] = "1"
-                        else:
-                            pcfg["fast_sl_cooldown_candles"] = "1"
-                    # Lọc cấu trúc BOS/CHoCH đã ẩn khỏi giao diện -> luôn TẮT (cấu hình cũ có thể đang lưu True)
-                    pcfg["trend_filter"] = False
-
-            # Trích xuất và đồng bộ HF Token cho cả 2 Tab nếu có lưu
-            token_saved = ""
-            for pk in ("XAUUSD", "BTCUSD"):
-                t = str(self.profile_settings.get(pk, {}).get("hf_token", "")).strip()
-                if t:
-                    token_saved = t
-                    break
-            if not token_saved and isinstance(data, dict):
-                token_saved = str(data.get("hf_token", "")).strip()
-
-            if token_saved:
-                for pk in ("XAUUSD", "BTCUSD"):
-                    if pk in self.profile_settings:
-                        self.profile_settings[pk]["hf_token"] = token_saved
 
             # Trích xuất và đồng bộ Telegram Token, Chat ID & trạng thái cho cả 2 Tab nếu có lưu
             tg_token_saved = ""
@@ -7842,9 +3229,9 @@ class KronosDesktopApp:
             if hasattr(self, "tf_quick_btns"):
                 self._highlight_active_tf_btn(self.chart_view_tf_by_profile.get(last_tab, "M5"))
 
-            if hasattr(self, "bottom_notebook"):
+            for k, b in getattr(self, "chart_sym_btns", {}).items():
                 try:
-                    self.bottom_notebook.select(self.pos_tab_by_pk.get(last_tab, 0))
+                    b.config(bg=GOLD_ACCENT if k == last_tab else "#222c3c", fg="#000000" if k == last_tab else TEXT_MAIN)
                 except Exception:
                     pass
 
@@ -7864,14 +3251,7 @@ class KronosDesktopApp:
                 except Exception:
                     self._saved_bottom_panel_h = self.BOTTOM_PANEL_DEFAULT_H
 
-            if ("--after-update" in sys.argv) and isinstance(data, dict) and isinstance(data.get("auto_running_profiles"), list):
-                self._pending_restore_running_profiles = [
-                    pk for pk in data["auto_running_profiles"] if pk in ("XAUUSD", "BTCUSD")
-                ]
-
-            self.log(f"Đã khôi phục hồ sơ cài đặt riêng cho Tab {last_tab} (XAUUSD & BTCUSD độc lập).")
-            if token_saved:
-                self.log(f"🔑 Hugging Face Token đã sẵn sàng ({token_saved[:5]}...{token_saved[-4:]}).")
+            self.log(f"Đã khôi phục cài đặt (biểu đồ {last_tab}).")
         except Exception as e:
             self.log(f"⚠️ Lỗi đọc file cài đặt user_settings.json: {e}")
         finally:
@@ -7880,12 +3260,8 @@ class KronosDesktopApp:
 
     # Danh sách khóa cấu hình theo từng Mục của menu (nút Khôi phục mặc định + bảng thông số Backtest dùng chung)
     SETTINGS_SECTION_MAP = {
-        1: ("Mục 1: Cài đặt cơ bản", ["symbol", "analysis_tf", "tf", "lot", "max_pos", "magic_number", "mt5_path", "ai_threads", "paper_trade", "trade_method", "chart_view_bars"]),
-        2: ("Mục 2: Bộ lọc Entry & Nhồi lệnh", ["scenarios", "consensus", "max_dispersion", "min_move", "expected_move_k", "max_spread", "sl_atr", "sl_buffer", "max_sl_price", "rr", "min_real_rr", "min_entry_spacing", "halve_spacing_with_sl", "entry_mode", "allow_opposite_entry", "one_order_per_candle", "trend_filter", "confirm_entry_pa", "pa_fail_open", "pa_min_confirmations", "structure_conflict_mode", "use_confidence_gate", "blocked_trading_windows", "structure_direction"]),
-        3: ("Mục 3: Quản lý lệnh & Chốt lời", ["auto_be", "be_trigger_r", "auto_trail", "trail_dist_r", "auto_rev_close", "rev_consensus", "rev_be_consensus", "rev_min_move", "be_plus_price", "rev_loss_mode", "basket_tp_usd", "basket_cooldown_mins", "max_hold_mins", "max_hold_action", "daily_tp_usd", "daily_sl_usd", "max_consec_loss", "cooldown_mins", "fast_sl_cooldown_candles", "fast_sl_same_dir", "sl_dir_pause_mins", "recovery_close", "stack_half_be", "recovery_mode", "ai_selfcheck_n", "ai_selfcheck_candles", "ai_selfcheck_min_pct"]),
-        4: ("Mục 4: Phân tích AI & Mô hình", ["engine", "model", "hf_space", "hf_token", "lookback", "pred_len", "ai_temperature", "debug_trace"]),
-        5: ("Mục 5: Thông báo & Điều khiển Telegram", ["telegram_enabled", "telegram_bot_token", "telegram_chat_id", "telegram_admin_ids", "telegram_notify_open", "telegram_notify_close"]),
-        8: ("Mục 8: Buy Sell 2 đầu", ["ssb_mode", "ssb_dist", "ssb_pend_step", "ssb_lot", "ssb_sl_price", "ssb_trail_price", "ssb_tp_price", "ssb_cooldown_sec", "ssb_sl_usd", "ssb_tp_usd", "ssb_be_price", "ssb_be_plus", "ssb_trail_usd", "ssb_trail_be_spread", "ssb_pend_candle", "ssb_reverse", "ssb_bar_reset", "ssb_recover", "ssb_recover_pct", "ssb_trail_from_tp", "ssb_loss_tp_price", "ssb_wait_bar", "ssb_slip_guard", "ssb_slip_price", "ssb_near_be", "ssb_near_be_price", "ssb_sl_pause_mins", "ssb_hold_be_mins", "ssb_half_1r", "ssb_half_be_r", "ssb_split2"]),
+        1: ("Mục 1: Cài đặt cơ bản", ["symbol", "mt5_path", "chart_view_bars"]),
+        5: ("Mục 5: Thông báo & Điều khiển Telegram", ["telegram_enabled", "telegram_bot_token", "telegram_chat_id", "telegram_admin_ids"]),
     }
 
     def _get_effective_defaults(self, pk: str) -> dict:
@@ -7922,7 +3298,7 @@ class KronosDesktopApp:
             if not messagebox.askyesno(
                 "Lưu cấu hình mặc định",
                 f"Lấy thông số hiện tại của tab {pk} làm CẤU HÌNH MẶC ĐỊNH?\n\n"
-                "Các nút 'Khôi phục mặc định' sẽ trả về cấu hình này (không gồm Magic, đường dẫn MT5, số luồng AI, token và Telegram).",
+                "Các nút 'Khôi phục mặc định' sẽ trả về cấu hình này (không gồm đường dẫn MT5 và Telegram).",
                 parent=self.root,
             ):
                 return
@@ -8065,15 +3441,12 @@ class KronosDesktopApp:
         pk = self.active_profile_key
         defaults = self._get_effective_defaults(pk)
         smap = self._get_settings_vars_map()
-        cur_token = str(self.hf_token_var.get()).strip()
         cur_tg_token = str(getattr(self, "telegram_bot_token_var", tk.StringVar()).get()).strip()
         cur_tg_chat = str(getattr(self, "telegram_chat_id_var", tk.StringVar()).get()).strip()
 
         self._loading_settings = True
         try:
             for k in keys:
-                if k == "hf_token" and cur_token:
-                    continue  # Không xóa token bảo mật của người dùng khi reset
                 if k == "telegram_bot_token" and cur_tg_token:
                     continue  # Không xóa Telegram bot token khi reset
                 if k == "telegram_chat_id" and cur_tg_chat:
@@ -8105,15 +3478,12 @@ class KronosDesktopApp:
 
         defaults = self._get_effective_defaults(pk)
         smap = self._get_settings_vars_map()
-        cur_token = str(self.hf_token_var.get()).strip()
         cur_tg_token = str(getattr(self, "telegram_bot_token_var", tk.StringVar()).get()).strip()
         cur_tg_chat = str(getattr(self, "telegram_chat_id_var", tk.StringVar()).get()).strip()
 
         self._loading_settings = True
         try:
             for k, val in defaults.items():
-                if k == "hf_token" and cur_token:
-                    continue  # Không xóa token bảo mật cá nhân khi reset thông số giao dịch
                 if k == "telegram_bot_token" and cur_tg_token:
                     continue  # Không xóa Telegram bot token khi reset
                 if k == "telegram_chat_id" and cur_tg_chat:
@@ -8262,84 +3632,8 @@ class KronosDesktopApp:
 
     def _tg_deny_control_text(self, chat_id: str) -> str:
         if self._tg_admin_ids():
-            return "Chỉ chủ bot được bật/tắt bot giao dịch."
-        return "Chưa điền 'ID người điều khiển' (Mục 5) nên trong nhóm không ai được bật/tắt bot."
-
-    def _tg_capture_chart_png(self, timeout: float = 10.0):
-        """Chụp biểu đồ chính (PNG bytes) để gửi Telegram cùng phân tích AI.
-        Luôn chụp khung SCALP (Khung vào lệnh, vd M1: vùng canh, SL/TP AI, lệnh đang mở; nến dự báo AI chỉ có ở khung phân tích).
-        Màn hình đang xem khung khác thì vẽ TẠM khung scalp để chụp rồi trả lại khung + thu phóng cũ ngay trong cùng lượt.
-        Gọi từ luồng nền: việc vẽ chạy trên luồng Tk chính (matplotlib không an toàn đa luồng), luồng gọi chờ tối đa timeout giây.
-        Ẩn tạm đường chữ thập của chuột khi chụp. Ảnh rộng tối đa ~1280px (Telegram hiển thị tối đa cỡ này).
-        Lỗi/hết giờ -> None (chỉ gửi chữ như cũ)."""
-        fig = getattr(self, "fig", None)
-        root = getattr(self, "root", None)
-        if fig is None or root is None:
-            return None
-        box = {}
-        done = threading.Event()
-
-        def _grab():
-            views = getattr(self, "chart_view_tf_by_profile", None)
-            pk = getattr(self, "active_profile_key", None)
-            cur_view = views.get(pk) if isinstance(views, dict) else None
-            try:
-                ana_tf = str(self.tf_var.get()).strip()  # khung SCALP (vào lệnh), người dùng chọn 19/11/2026: nhìn dễ hơn
-            except Exception:
-                ana_tf = ""
-            switch = bool(cur_view and ana_tf and cur_view != ana_tf)
-            zoom_saved = (getattr(self, "user_zoomed", False), getattr(self, "saved_xlim", None), getattr(self, "saved_ylim", None))
-            try:
-                import io
-                if switch:
-                    views[pk] = ana_tf
-                    self.user_zoomed, self.saved_xlim, self.saved_ylim = False, None, None
-                    self._last_drawn_chart_key = None
-                    self._refresh_realtime_chart(force_full_redraw=True)
-                cross = [a for a in (getattr(self, n, None) for n in
-                                     ("cross_vline", "cross_hline", "cross_price_annot", "cross_time_annot")) if a is not None]
-                vis = [a.get_visible() for a in cross]
-                for a in cross:
-                    a.set_visible(False)
-                try:
-                    w_in = float(fig.get_size_inches()[0]) or 9.0
-                    dpi = min(max(1280.0 / w_in, float(fig.dpi)), float(fig.dpi) * 1.5)
-                    buf = io.BytesIO()
-                    fig.savefig(buf, format="png", dpi=dpi, facecolor=fig.get_facecolor())
-                    box["png"] = buf.getvalue()
-                finally:
-                    for a, v in zip(cross, vis):
-                        a.set_visible(v)
-            except Exception as e:
-                box["err"] = str(e)
-            finally:
-                if switch:
-                    try:
-                        views[pk] = cur_view
-                        self.user_zoomed, self.saved_xlim, self.saved_ylim = zoom_saved
-                        self._last_drawn_chart_key = None
-                        self._refresh_realtime_chart(force_full_redraw=True)
-                    except Exception:
-                        pass
-                try:
-                    self._request_canvas_redraw(full=True)
-                except Exception:
-                    pass
-                done.set()
-
-        if threading.current_thread() is threading.main_thread():
-            _grab()
-        else:
-            try:
-                root.after(0, _grab)
-            except Exception:
-                return None
-            if not done.wait(timeout):
-                self._tg_diag_log(f"Chụp biểu đồ quá {timeout:g}s (luồng giao diện bận) -> chỉ gửi chữ")
-                return None
-        if box.get("err"):
-            self._tg_diag_log(f"Chụp biểu đồ lỗi: {box['err']} -> chỉ gửi chữ")
-        return box.get("png")
+            return "Chỉ chủ bot được ra lệnh cho bot."
+        return "Chưa điền 'ID người điều khiển' (Mục 5) nên trong nhóm không ai được ra lệnh cho bot."
 
     def _tg_note_error(self, method: str, e: Exception, token: str = ""):
         """Ghi lý do lỗi khi gọi Telegram (chỉ chẩn đoán). Mỗi (lệnh API, lý do) tối đa 1 dòng/120s.
@@ -8402,240 +3696,13 @@ class KronosDesktopApp:
         except Exception:
             return ""
 
-    def _tg_diag_log(self, msg: str):
-        """Log chẩn đoán Telegram, tối đa 1 dòng/60 giây, không bao giờ ném lỗi."""
-        try:
-            now = time.monotonic()
-            if now - float(getattr(self, "_tg_diag_last_ts", -1e9)) >= 60.0:
-                self._tg_diag_last_ts = now
-                self.log(f"⚠️ [Telegram] {msg}")
-        except Exception:
-            pass
-
-    def _telegram_send_photo(self, token: str, chat_id: str, png: bytes, caption: str = "", timeout: int = 25,
-                             reply_markup: dict = None) -> Optional[dict]:
-        """Gửi ảnh PNG lên Telegram (sendPhoto, multipart/form-data qua urllib, không thư viện ngoài).
-        reply_markup: nút bấm gắn dưới ảnh (đã bỏ icon như tin chữ)."""
-        clean_token = (token or "").strip()
-        if not clean_token or not chat_id or not png:
-            return None
-        sg = str((self.__dict__.get("_sigcopy_snap") or {}).get("group_id", "")).strip()
-        if sg and str(chat_id).strip() == sg:
-            return None  # chốt cứng COPY KÈO: không gửi ảnh vào nhóm bắn kèo
-        import uuid
-        boundary = "KronosTg" + uuid.uuid4().hex
-        crlf = "\r\n"
-
-        def _field(name, val):
-            return (f"--{boundary}{crlf}Content-Disposition: form-data; name=\"{name}\"{crlf}{crlf}{val}{crlf}").encode("utf-8")
-
-        body = _field("chat_id", str(chat_id))
-        cap = self._tg_plain_text(caption or "")
-        if cap:
-            body += _field("caption", cap[:1024])
-        if reply_markup:
-            try:
-                rm = self._tg_strip_icons_payload({"reply_markup": reply_markup}).get("reply_markup")
-            except Exception:
-                rm = reply_markup
-            body += _field("reply_markup", json.dumps(rm, ensure_ascii=False))
-        body += (f"--{boundary}{crlf}Content-Disposition: form-data; name=\"photo\"; filename=\"chart.png\"{crlf}"
-                 f"Content-Type: image/png{crlf}{crlf}").encode("utf-8") + png + f"{crlf}--{boundary}--{crlf}".encode("utf-8")
-        req = urllib.request.Request(
-            f"https://api.telegram.org/bot{clean_token}/sendPhoto", data=body,
-            headers={"User-Agent": "Trading-AI-PRO-Bot", "Content-Type": f"multipart/form-data; boundary={boundary}"})
-        ctx = None
-        try:
-            import ssl
-            ctx = ssl._create_unverified_context()
-        except Exception:
-            pass
-        self._tg_tls_set("", "")
-        try:
-            with urllib.request.urlopen(req, context=ctx, timeout=timeout) as resp:
-                return json.loads(resp.read().decode("utf-8"))
-        except Exception as e:
-            self._tg_note_error("sendPhoto", e, clean_token)
-            return None
-
-    def _telegram_send_ai_report(self, token: str, chat_id: str):
-        """Nút 'Phân tích AI' / lệnh /ai (mẫu người dùng chọn 21/11/2026): mỗi mã đang AUTO BẬT gửi 1 ẢNH biểu đồ khung scalp
-        kèm 2 dòng ngắn (_tg_ai_brief); mã AUTO TẮT không gửi ảnh/lệnh, chỉ 1 dòng 'AUTO TẮT' ở tin cuối. Nút bấm gắn ở tin cuối.
-        Ảnh lỗi -> gửi chữ; ảnh đã gửi nhưng Telegram trả lời chậm -> không gửi thêm chữ (tránh trùng)."""
-        on, off = [], []
-        for pk, name in (("XAUUSD", "VÀNG"), ("BTCUSD", "BTC")):
-            ctx = (getattr(self, "profile_ctx", None) or {}).get(pk) or {}
-            (on if bool(ctx.get("auto_loop_running", False)) else off).append((pk, name))
-        off_txt = "\n".join(f"{name} · AUTO TẮT" for _, name in off)
-        if not on:
-            self._telegram_send_with_keyboard(token, chat_id, off_txt)
-            return
-        for i, (pk, name) in enumerate(on):
-            last = i == len(on) - 1
-            try:
-                cap = self._tg_ai_brief(pk)
-            except Exception:
-                cap = f"{name} · AUTO BẬT"
-            if last and off_txt:
-                cap += "\n" + off_txt
-            try:
-                png = self._tg_chart_png_for(pk)
-            except Exception:
-                png = None
-            if png:
-                self._tg_tls_set("", "")
-                try:
-                    res = self._telegram_send_photo(token, chat_id, png, cap,
-                                                    reply_markup=self._get_telegram_inline_keyboard() if last else None)
-                except Exception:
-                    res = None
-                if isinstance(res, dict) and res.get("ok"):
-                    if last:
-                        self._tg_track_kb_message(token, chat_id, res)
-                    continue
-                if self._tg_tls_get("kind") == "sent_slow":
-                    # Ảnh đã gửi đi nhưng Telegram trả lời chậm: ảnh có thể vẫn tới muộn -> không gửi thêm tin chữ (tránh trùng)
-                    self._tg_diag("photo_slow", "Gửi ảnh biểu đồ: Telegram trả lời chậm, ảnh có thể tới muộn -> không gửi thêm tin chữ (tránh trùng).", 60.0)
-                    continue
-                self._tg_diag_log(f"Gửi ảnh biểu đồ {name} thất bại ({getattr(self, '_tg_last_error', '') or 'không rõ lý do'}) -> gửi tin chữ")
-            if last:
-                self._telegram_send_with_keyboard(token, chat_id, cap)
-            else:
-                self._telegram_api_call(token, "sendMessage", {"chat_id": chat_id, "text": cap})
-
-    def _tg_ai_brief(self, pk: str) -> str:
-        """Chữ gọn 2 dòng cho 1 mã (mẫu B, người dùng chọn 21/11/2026). Dòng 1: tên + giờ phân tích AI + AUTO + kết luận AI
-        + vùng canh (mức vào thật) / tạm nghỉ / dừng hôm nay. Dòng 2: lệnh đang mở + kết quả lệnh đã đóng hôm nay.
-        Chỉ đọc dữ liệu đã có + lệnh của bot (lọc Magic), không gọi AI. Phần nào lỗi thì ghi '?'."""
-        name = "VÀNG" if pk == "XAUUSD" else ("BTC" if pk == "BTCUSD" else pk)
-        ctx = (getattr(self, "profile_ctx", None) or {}).get(pk) or {}
-        info = ctx.get("_tg_ai_info") if isinstance(ctx.get("_tg_ai_info"), dict) else {}
-        parts = [f"{name} {str(info.get('ts', ''))[:5]}".strip(), "AUTO BẬT"]
-        act = ctx.get("cached_action")
-        if not info:
-            parts.append("chưa có phân tích AI")
-        elif act in ("BUY", "SELL"):
-            dot = "🟢" if act == "BUY" else "🔴"  # chấm màu theo chiều (người dùng yêu cầu 21/11/2026)
-            parts.append(f"{dot} {act} {ctx['cached_consensus']}%" if ctx.get("cached_consensus") else f"{dot} {act}")
-        else:
-            parts.append("ĐỨNG NGOÀI")
-        try:
-            if self._is_daily_limit_locked(pk):
-                parts.append("dừng hôm nay")
-            elif self._is_cooldown_active(pk):
-                parts.append(self._get_cooldown_remaining_str(pk).replace("Tạm ngưng giao dịch do ", "nghỉ: ").replace("Tạm ngưng", "nghỉ"))
-            else:
-                pend = self.pending_pullback_order if pk == getattr(self, "active_profile_key", None) else ctx.get("pending_pullback_order")
-                if isinstance(pend, dict) and pend.get("zone_watch") and pend.get("action") in ("BUY", "SELL"):
-                    zl = self._zone_entry_limit(pend, pk)
-                    if zl and zl["ok"]:
-                        parts.append(f"canh {'<=' if pend['action'] == 'BUY' else '>='} {zl['line']:.2f}")
-                    elif zl:
-                        parts.append("vùng canh không vào được")
-        except Exception:
-            pass
-        symbol = ""
-        try:
-            symbol = str(self._get_profile_cfg(pk).get("symbol", "")).strip()
-        except Exception:
-            pass
-        pos_txt = "?"
-        try:
-            poss = self._get_bot_positions(symbol, profile_key=pk) if symbol else []
-            if poss:
-                buy_t = getattr(mt5, "POSITION_TYPE_BUY", 0)
-                nb = sum(1 for p in poss if p.type == buy_t)
-                ns = len(poss) - nb
-                sides = ", ".join(s for s in (f"{nb} BUY" if nb else "", f"{ns} SELL" if ns else "") if s)
-                pos_txt = f"{sides} {sum(float(getattr(p, 'profit', 0.0) or 0.0) for p in poss):+.2f}$"
-            else:
-                pos_txt = "không có"
-        except Exception:
-            pass
-        day_txt = "?"
-        try:
-            deals = self._get_today_closed_deals(symbol, profile_key=pk) if symbol else []
-            if deals:
-                day_txt = f"{sum(float(d.get('net_pnl', 0.0) or 0.0) for d in deals):+.2f}$ ({len(deals)} lệnh)"
-            else:
-                day_txt = "chưa có lệnh"
-        except Exception:
-            pass
-        return " · ".join(parts) + f"\nLệnh: {pos_txt} · Hôm nay: {day_txt}"
-
-    def _tg_chart_png_for(self, pk: str):
-        """Ảnh biểu đồ cho 1 mã: tab đang mở -> chụp biểu đồ chính (như trước); mã chạy ngầm -> vẽ ảnh gọn riêng."""
-        if pk == getattr(self, "active_profile_key", None):
-            return self._tg_capture_chart_png()
-        return self._tg_render_profile_png(pk)
-
-    def _tg_render_profile_png(self, pk: str):
-        """Ảnh gọn khung SCALP cho mã chạy ngầm (không mở tab): nến, SL/TP AI, đường Vùng canh (mức vào thật),
-        lệnh đang mở (Entry/SL/TP), giá hiện tại. Vẽ ở luồng Telegram bằng Figure riêng, không đụng biểu đồ chính. Lỗi -> None."""
-        try:
-            from trading_modules.tg_chart import render_chart_png
-            cfg = self._get_profile_cfg(pk)
-            symbol = str(cfg.get("symbol", "")).strip()
-            tf = str(cfg.get("tf", "M1")).strip() or "M1"
-            if not symbol:
-                return None
-            df = self.fetch_mt5_candles(symbol, tf, 150, include_forming=True)
-            ctx = self.profile_ctx.get(pk) or {}
-            lines = []
-            if ctx.get("cached_action") in ("BUY", "SELL"):
-                if ctx.get("cached_sl"):
-                    lines.append({"price": ctx["cached_sl"], "color": RED_DOWN, "label": "SL AI"})
-                if ctx.get("cached_tp"):
-                    lines.append({"price": ctx["cached_tp"], "color": GREEN_UP, "label": "TP AI"})
-            pend = ctx.get("pending_pullback_order")
-            if isinstance(pend, dict) and pend.get("action") in ("BUY", "SELL"):
-                zl = self._zone_entry_limit(pend, pk)
-                if zl and zl["ok"]:
-                    op = "<=" if pend["action"] == "BUY" else ">="
-                    lines.append({"price": zl["line"], "color": GOLD_ACCENT, "label": f"Vùng canh {pend['action']} {op} {zl['line']:.2f}"})
-            buy_t = getattr(mt5, "POSITION_TYPE_BUY", 0)
-            for p in self._get_bot_positions(symbol, profile_key=pk) or []:
-                side = "BUY" if p.type == buy_t else "SELL"
-                lines.append({"price": p.price_open, "color": "#90caf9", "ls": "-",
-                              "label": f"#{p.ticket} {side} {float(p.volume):g} ({float(p.profit):+.2f}$)"})
-                if p.sl:
-                    lines.append({"price": p.sl, "color": RED_DOWN, "label": f"#{p.ticket} SL", "ls": ":"})
-                if p.tp:
-                    lines.append({"price": p.tp, "color": GREEN_UP, "label": f"#{p.ticket} TP", "ls": ":"})
-            with self._mt5_lock:
-                tick = mt5.symbol_info_tick(symbol)
-            last = float(tick.bid) if tick else float(df["close"].iloc[-1])
-            name = "VÀNG" if pk == "XAUUSD" else ("BTC" if pk == "BTCUSD" else pk)
-            title = f"{name} {symbol} ({tf}) · {datetime.now(tz=VN_TZ).strftime('%H:%M')} · Giá {last:.2f}"
-            return render_chart_png(df, title, lines, last_price=last, up=GREEN_UP, down=RED_DOWN)
-        except Exception as e:
-            self._tg_diag_log(f"Vẽ ảnh biểu đồ {pk} lỗi ({e}) -> chỉ gửi chữ")
-            return None
-
     def _get_telegram_inline_keyboard(self) -> dict:
         """
         Tạo bàn phím nút bấm trực tiếp gắn dưới tin nhắn (Inline Keyboard).
         Người dùng chạm vào nút là tác động trực tiếp lên công tắc phần mềm mà KHÔNG gửi tin nhắn rác vào hộp chat.
-        Tự động hiển thị trạng thái ĐANG CHẠY / TẠM DỪNG riêng biệt của Vàng (XAU) và Bitcoin (BTC).
+        18/12/2026: bỏ bot tự động -> chỉ còn nút Báo cáo (+ hàng nút copy kèo khi bật).
         """
-        xau_running = bool(self.profile_ctx.get("XAUUSD", {}).get("auto_loop_running", False))
-        btc_running = bool(self.profile_ctx.get("BTCUSD", {}).get("auto_loop_running", False))
-
-        # Gọn 2 hàng 4 nút (người dùng chọn 21/11/2026): chữ nút ghi việc SẼ LÀM khi bấm ("Bật Vàng" = Vàng đang tắt, bấm để bật).
-        # Bỏ nút Dừng/Bật Cả 2 (tin cũ còn nút đó vẫn bấm được: callback tg_stop_all / tg_start_all giữ nguyên).
-        xau_text = "Dừng Vàng" if xau_running else "Bật Vàng"
-        btc_text = "Dừng BTC" if btc_running else "Bật BTC"
-
-        rows = [
-            [
-                {"text": "Báo cáo", "callback_data": "tg_stats"},
-                {"text": "Phân tích AI", "callback_data": "tg_ai"}
-            ],
-            [
-                {"text": xau_text, "callback_data": "tg_toggle_xau"},
-                {"text": btc_text, "callback_data": "tg_toggle_btc"}
-            ]
-        ]
+        rows = [[{"text": "Báo cáo", "callback_data": "tg_stats"}]]
         # Copy kèo đang BẬT: thêm hàng nút quản lý lệnh copy (người dùng yêu cầu 01/12/2026)
         if (self.__dict__.get("_sigcopy_snap") or {}).get("enabled"):
             rows.append([{"text": t, "callback_data": d} for t, d in self.SIGCOPY_BUTTONS[:3]])
@@ -8893,12 +3960,7 @@ class KronosDesktopApp:
         data = str(cq.get("data", "")).strip()
         msg_obj = cq.get("message") or {}
         msg_id = msg_obj.get("message_id")
-        # Nút BẬT/TẮT: chỉ người điều khiển (chủ bot); nút xem (Báo cáo, Phân tích AI) ai trong chat cũng bấm được
         cq_from = str((cq.get("from") or {}).get("id", ""))
-        if data in ("tg_toggle_xau", "tg_toggle_btc", "tg_stop_all", "tg_start_all") and not self._tg_can_control(chat_id, cq_from):
-            self._telegram_api_call(token, "answerCallbackQuery", {
-                "callback_query_id": cq_id, "text": self._tg_deny_control_text(chat_id), "show_alert": True})
-            return
         if data in dict((d, t) for t, d in self.SIGCOPY_BUTTONS) or data in self._SIGCOPY_CONFIRM:
             # Admin nhóm Telegram của bạn cũng bấm được 3 nút này (người dùng chọn 01/12/2026); việc khác vẫn chỉ ID Mục 5
             snap = self.__dict__.get("_sigcopy_snap") or {}
@@ -8937,129 +3999,13 @@ class KronosDesktopApp:
             report = self._generate_telegram_stats_report()
             self._telegram_send_with_keyboard(token, chat_id, report)
 
-        elif data == "tg_ai":
+        elif data in ("tg_ai", "tg_toggle_xau", "tg_toggle_btc", "tg_stop_all", "tg_start_all"):
+            # Nút của bot tự động trên tin cũ (đã bỏ 18/12/2026)
             self._telegram_api_call(token, "answerCallbackQuery", {
                 "callback_query_id": cq_id,
-                "text": "🧠 Đang lấy phân tích AI mới nhất...",
+                "text": "Bot tự động đã bỏ: app chỉ còn quản lý lệnh tay và copy kèo.",
                 "show_alert": False
             })
-            self._telegram_send_ai_report(token, chat_id)
-
-        elif data == "tg_toggle_xau":
-            xau_running = bool(self.profile_ctx.get("XAUUSD", {}).get("auto_loop_running", False))
-            if xau_running:
-                self.root.after(0, lambda: self.stop_auto_scan("XAUUSD"))
-                toast = "⏸️ Đã DỪNG Tự Động Trade Vàng (XAUUSD)!"
-            else:
-                self.root.after(0, lambda: self.start_auto_scan("XAUUSD"))
-                toast = "🟢 Đã BẬT Tự Động Trade Vàng (XAUUSD)!"
-
-            self._telegram_api_call(token, "answerCallbackQuery", {
-                "callback_query_id": cq_id,
-                "text": toast,
-                "show_alert": False
-            })
-            if msg_id:
-                time.sleep(0.2)
-                self._telegram_api_call(token, "editMessageReplyMarkup", {
-                    "chat_id": chat_id,
-                    "message_id": msg_id,
-                    "reply_markup": self._get_telegram_inline_keyboard()
-                })
-
-        elif data == "tg_toggle_btc":
-            btc_running = bool(self.profile_ctx.get("BTCUSD", {}).get("auto_loop_running", False))
-            if btc_running:
-                self.root.after(0, lambda: self.stop_auto_scan("BTCUSD"))
-                toast = "⏸️ Đã DỪNG Tự Động Trade Bitcoin (BTCUSD)!"
-            else:
-                self.root.after(0, lambda: self.start_auto_scan("BTCUSD"))
-                toast = "🟢 Đã BẬT Tự Động Trade Bitcoin (BTCUSD)!"
-
-            self._telegram_api_call(token, "answerCallbackQuery", {
-                "callback_query_id": cq_id,
-                "text": toast,
-                "show_alert": False
-            })
-            if msg_id:
-                time.sleep(0.2)
-                self._telegram_api_call(token, "editMessageReplyMarkup", {
-                    "chat_id": chat_id,
-                    "message_id": msg_id,
-                    "reply_markup": self._get_telegram_inline_keyboard()
-                })
-
-        elif data == "tg_stop_all":
-            self.root.after(0, lambda: self.stop_auto_scan("XAUUSD"))
-            self.root.after(0, lambda: self.stop_auto_scan("BTCUSD"))
-            self._telegram_api_call(token, "answerCallbackQuery", {
-                "callback_query_id": cq_id,
-                "text": "⏸️ ĐÃ DỪNG TẤT CẢ (Vàng & Bitcoin)!",
-                "show_alert": False
-            })
-            if msg_id:
-                time.sleep(0.2)
-                self._telegram_api_call(token, "editMessageReplyMarkup", {
-                    "chat_id": chat_id,
-                    "message_id": msg_id,
-                    "reply_markup": self._get_telegram_inline_keyboard()
-                })
-
-        elif data == "tg_start_all":
-            self.root.after(0, lambda: self.start_auto_scan("XAUUSD"))
-            self.root.after(0, lambda: self.start_auto_scan("BTCUSD"))
-            self._telegram_api_call(token, "answerCallbackQuery", {
-                "callback_query_id": cq_id,
-                "text": "🟢 ĐÃ BẬT TẤT CẢ (Vàng & Bitcoin)!",
-                "show_alert": False
-            })
-            if msg_id:
-                time.sleep(0.2)
-                self._telegram_api_call(token, "editMessageReplyMarkup", {
-                    "chat_id": chat_id,
-                    "message_id": msg_id,
-                    "reply_markup": self._get_telegram_inline_keyboard()
-                })
-
-    def _tg_pause_cancel(self):
-        """Hủy hẹn giờ tự chạy lại của lệnh Telegram 'dung N' (khi gõ /pause, /resume hoặc 'dung' mới)."""
-        t = self.__dict__.get("_tg_pause_timer")
-        if t is not None:
-            try:
-                t.cancel()
-            except Exception:
-                pass
-        self._tg_pause_timer = None
-
-    def _tg_timed_pause(self, mins: int, pks: list):
-        """Lệnh Telegram 'dung N' (16/12/2026, người dùng yêu cầu): dừng AUTO các hồ sơ đang chạy, sau N phút tự bật lại đúng các hồ sơ đó.
-        Chỉ hẹn giờ trong bộ nhớ (tắt app thì mất hẹn). Gọi từ luồng Telegram: đổi giao diện qua _ui_after."""
-        self._tg_pause_cancel()
-        pks = list(pks)
-        for pk in pks:
-            self._ui_after(0, lambda p=pk: self.stop_auto_scan(p))
-
-        def _resume():
-            if self.__dict__.get("_tg_pause_timer") is not t:
-                return
-            self._tg_pause_timer = None
-            for pk in pks:
-                self._ui_after(0, lambda p=pk: self.start_auto_scan(p))
-            try:
-                self.log(f"[Telegram] Hết {mins} phút tạm dừng (lệnh 'dung {mins}') -> bot chạy lại.")
-                self._telegram_queue.put((f"[TRADING AI PRO] Hết {mins} phút tạm dừng: bot đã chạy lại "
-                                          f"({datetime.now(tz=VN_TZ).strftime('%H:%M:%S')}).", None))
-            except Exception:
-                pass
-
-        t = threading.Timer(mins * 60.0, _resume)
-        t.daemon = True
-        self._tg_pause_timer = t
-        t.start()
-        try:
-            self.log(f"[Telegram] Tạm dừng bot {mins} phút theo lệnh 'dung {mins}', hết giờ tự chạy lại.")
-        except Exception:
-            pass
 
     def _handle_telegram_command(self, text: str, chat_id: str, token: str, from_id: str = None, in_group: bool = False):
         """Xử lý lệnh từ điện thoại gửi về qua tin nhắn văn bản.
@@ -9074,8 +4020,7 @@ class KronosDesktopApp:
                 return  # lệnh gửi cho bot KHÁC trong nhóm
         now_str = datetime.now(tz=VN_TZ).strftime("%H:%M:%S")
         from_id = chat_id if from_id is None else str(from_id)
-        control_cmds = ("tạm dừng", "/pause", "/stop", "bật bot", "chạy", "/resume", "/run", "/start_bot") + \
-            self.SIGCOPY_CMD_ON + self.SIGCOPY_CMD_OFF + self.SIGCOPY_CMD_CANCEL
+        control_cmds = self.SIGCOPY_CMD_ON + self.SIGCOPY_CMD_OFF + self.SIGCOPY_CMD_CANCEL
         is_protect = bool(re.match(r"^(/giu|giữ|/bo_giu|bỏ giữ|/quanly|/quan_ly)(\s|$)", norm_txt))
         # Gửi riêng số lệnh: '881302323', '#881302323' hoặc '/881302323' = giữ lệnh đó (người dùng yêu cầu 02/12/2026)
         is_bare_id = bool(re.match(r"^[#/]?\d{5,}$", norm_txt))
@@ -9086,22 +4031,13 @@ class KronosDesktopApp:
         is_mm_set = bool(re.match(r"^/?set(\s|$|sl|be|tp)", norm_txt))
         # 'cb xau 4000' / 'cb xau off' / 'cb': cảnh báo giá (người dùng yêu cầu 06/12/2026)
         is_pa = bool(re.match(r"^/?cb(\s|$)", norm_txt))
-        # 'ss' / 'ss huy': lệnh chờ 2 đầu BUY STOP + SELL STOP (người dùng yêu cầu 08/12/2026)
-        is_ss = bool(re.match(r"^/?ss(\s|$)", norm_txt))
         # '<ID> chot 50 <mức giá>' / '<ID> huy chot 50' / 'chot 50': hẹn chốt 50% theo giá cho mọi lệnh (15/12/2026)
         is_p50 = bool(
             re.match(r"^[#/]?\d{5,}\s+(?:chot|chốt)\s*50%?(?:\s|$)", norm_txt)
             or re.match(r"^[#/]?\d{5,}\s+(?:huy|hủy)\s+(?:chot|chốt)\s*50%?(?:\s|$)", norm_txt)
             or re.match(r"^/?(?:chot|chốt)\s*50%?$", norm_txt)
         )
-        # 'dung 30' / 'dừng 30' / '/pause 30': tạm dừng bot N phút rồi tự chạy lại (người dùng yêu cầu 16/12/2026)
-        m_pause = re.match(r"^/?(?:dung|dừng|tạm dừng|tam dung|pause|stop)\s*(\d{1,5})\s*(?:p|ph|phút|phut|m|min)?$", norm_txt)
-        # 'buy limit' / 'sell limit' = Buy Sell 2 đầu BẬT đánh đảo chiều; 'buy stop' / 'sell stop' = TẮT đảo chiều;
-        # 'phân tích ai' / 'phantichai' = về Phân tích AI (Kronos) (người dùng yêu cầu 17/12/2026; chỉ khớp nguyên tin)
-        mode_kind = self.TG_MODE_CMDS.get(" ".join(norm_txt.lstrip("/").split()))
-        # 'chot50 on' / 'chot50 off' / 'chot50 xem': bật/tắt ô Chốt 50% tại 1R của bot Vàng (người dùng yêu cầu 17/12/2026)
-        m_half = re.match(r"^/?(?:chot|chốt)\s*50%?\s+(on|off|bat|bật|tat|tắt|xem)$", norm_txt)
-        if (norm_txt in control_cmds or is_protect or is_mm_set or is_pa or is_ss or is_p50 or m_pause or mode_kind or m_half) \
+        if (norm_txt in control_cmds or is_protect or is_mm_set or is_pa or is_p50) \
                 and not self._tg_can_control(chat_id, from_id):
             self._telegram_api_call(token, "sendMessage", {"chat_id": chat_id, "text": self._tg_deny_control_text(chat_id)})
             return
@@ -9110,7 +4046,7 @@ class KronosDesktopApp:
             welcome = (
                 "🎛️ [TRADING AI PRO] BẢNG ĐIỀU KHIỂN TỪ XA\n"
                 "────────────────────────\n"
-                "Hệ thống đang kết nối trực tuyến. Bạn có thể điều khiển trực tiếp trạng thái chạy của bot hoặc xem thống kê qua các nút bấm bên dưới:"
+                "Hệ thống đang kết nối trực tuyến. Xem thống kê lệnh tay / copy kèo qua các nút bấm bên dưới:"
             )
             # Gỡ bỏ phím Reply Keyboard cũ ở đáy màn hình (Telegram bắt gửi kèm 1 tin) rồi XÓA ngay tin đó
             # (người dùng không muốn thấy tin "Đã kích hoạt chế độ phím bấm", 01/12/2026)
@@ -9130,56 +4066,6 @@ class KronosDesktopApp:
         elif norm_txt in ("thống kê", "/stats", "/status"):
             report = self._generate_telegram_stats_report()
             self._telegram_send_with_keyboard(token, chat_id, report)
-
-        elif mode_kind:
-            self._telegram_send_with_keyboard(token, chat_id, self._tg_mode_command(mode_kind, now_str))
-
-        elif m_half:
-            self._telegram_send_with_keyboard(token, chat_id, self._tg_half_command(m_half.group(1), now_str))
-
-        elif norm_txt in ("/ai", "phân tích"):
-            self._telegram_send_ai_report(token, chat_id)
-
-        elif m_pause:
-            mins = int(m_pause.group(1))
-            running = [pk for pk in ("XAUUSD", "BTCUSD") if (self.profile_ctx.get(pk) or {}).get("auto_loop_running")]
-            if not (1 <= mins <= 1440):
-                resp = "Số phút tạm dừng phải từ 1 tới 1440 (24 giờ). Ví dụ: dung 30"
-            elif not running:
-                resp = "Bot đang không chạy AUTO nên không có gì để tạm dừng. Gõ /resume để bật bot."
-            else:
-                self._tg_timed_pause(mins, running)
-                back = datetime.fromtimestamp(time.time() + mins * 60, tz=VN_TZ).strftime("%H:%M")
-                names = " & ".join("Vàng" if pk == "XAUUSD" else "Bitcoin" for pk in running)
-                resp = (f"[TRADING AI PRO] ĐÃ TẠM DỪNG BOT {mins} PHÚT ({names})\n"
-                        f"Thời gian: {now_str}, tự chạy lại lúc {back}.\n"
-                        "Lệnh chờ chưa khớp của bot đã hủy; lệnh đang mở vẫn được quản lý SL/TP bình thường.\n"
-                        "Gõ /resume để chạy lại ngay, /pause để dừng hẳn.")
-            self._telegram_send_with_keyboard(token, chat_id, resp)
-
-        elif norm_txt in ("tạm dừng", "/pause", "/stop"):
-            self._tg_pause_cancel()
-            self.root.after(0, lambda: self.stop_auto_scan("XAUUSD"))
-            self.root.after(0, lambda: self.stop_auto_scan("BTCUSD"))
-            resp = (
-                "⏸️ [TRADING AI PRO] ĐÃ TẠM DỪNG TẤT CẢ BOT\n"
-                f"⏰ Thời gian: {now_str}\n"
-                "Trạng thái: ĐÃ TẮT TỰ ĐỘNG VÀO LỆNH (Vàng & Bitcoin).\n"
-                "Các lệnh đang mở vẫn được bảo vệ SL/TP và Trailing Stop bình thường."
-            )
-            self._telegram_send_with_keyboard(token, chat_id, resp)
-
-        elif norm_txt in ("bật bot", "chạy", "/resume", "/run", "/start_bot"):
-            self._tg_pause_cancel()
-            self.root.after(0, lambda: self.start_auto_scan("XAUUSD"))
-            self.root.after(0, lambda: self.start_auto_scan("BTCUSD"))
-            resp = (
-                "🟢 [TRADING AI PRO] ĐÃ BẬT TẤT CẢ BOT HOẠT ĐỘNG\n"
-                f"⏰ Thời gian: {now_str}\n"
-                "Trạng thái: ĐANG CHẠY (RUNNING - Vàng & Bitcoin).\n"
-                "Bot đã sẵn sàng quét tín hiệu AI và vào lệnh tự động."
-            )
-            self._telegram_send_with_keyboard(token, chat_id, resp)
 
         elif norm_txt in self.SIGCOPY_CMD_CANCEL:
             n_rm = self._sigcopy_cancel_all()
@@ -9216,9 +4102,6 @@ class KronosDesktopApp:
         elif is_pa:
             self._telegram_api_call(token, "sendMessage", {"chat_id": chat_id, "text": self._pa_command(norm_txt.lstrip("/"), raw=text)})
 
-        elif is_ss:
-            self._telegram_api_call(token, "sendMessage", {"chat_id": chat_id, "text": self._ss_command(norm_txt)})
-
         elif is_p50:
             self._telegram_api_call(token, "sendMessage", {"chat_id": chat_id, "text": self._p50_command(norm_txt)})
 
@@ -9226,141 +4109,12 @@ class KronosDesktopApp:
             # Tin nhắn thường (không phải đúng một lệnh): KHÔNG kích hoạt gì, chỉ gợi ý lệnh hợp lệ (trong nhóm thì im lặng, tránh spam)
             self._telegram_api_call(token, "sendMessage", {
                 "chat_id": chat_id,
-                "text": "ℹ️ Lệnh hợp lệ (gõ đúng nguyên lệnh):\n- /menu: bảng điều khiển\n- /stats hoặc 'thống kê': thống kê\n- /ai hoặc 'phân tích': xem kết quả phân tích AI mới nhất\n- 'phân tích ai' hoặc 'phantichai': chuyển bot Vàng sang chế độ Phân tích AI (Kronos)\n- buy limit / sell limit: chuyển bot Vàng sang Buy Sell 2 đầu, BẬT đánh đảo chiều\n- buy stop / sell stop: chuyển bot Vàng sang Buy Sell 2 đầu, TẮT đánh đảo chiều\n- chot50 on / chot50 off / chot50 xem: bật / tắt / xem ô Chốt 50% tại 1R (bot 2 đầu Vàng)\n- /pause hoặc 'tạm dừng': dừng bot\n- dung 30: tạm dừng 30 phút rồi tự chạy lại\n- /resume hoặc 'bật bot', 'chạy': chạy bot\n- /copy_on, /copy_off: bật / tắt copy kèo\n- /copy: xem trạng thái copy kèo\n- /copy_cancel: hủy mọi lệnh chờ copy kèo\n- /giu <số lệnh>: bot không đụng lệnh đó\n- /bo_giu <số lệnh>: bỏ giữ lệnh\n- /quanly <số lệnh>: bot nhận quản lý lệnh tay đó\n- <ID> chot 50 <giá> / chot 50: hẹn chốt 50% theo giá cho mọi lệnh tay & kèo\n- set sl10 / set be3 / set tp5 / set tr2 / set gop on / set rieng on / set bao dong / set on / set off: lệnh tay Vàng\n- set btc ... / set dau ...: lệnh tay BTC / Dầu (gõ 'set' để xem)\n- cb xau 4000 / cb xau off / cb: cảnh báo giá (xau, btc, dau/usoi/oil, eth, gu/gbp, nas100/ustec, usd/cad, xag/bac, euro/eu, dxy)",
+                "text": "ℹ️ Lệnh hợp lệ (gõ đúng nguyên lệnh):\n- /menu: bảng điều khiển\n- /stats hoặc 'thống kê': thống kê\n- /copy_on, /copy_off: bật / tắt copy kèo\n- /copy: xem trạng thái copy kèo\n- /copy_cancel: hủy mọi lệnh chờ copy kèo\n- /giu <số lệnh>: bot không đụng lệnh đó\n- /bo_giu <số lệnh>: bỏ giữ lệnh\n- /quanly <số lệnh>: bot nhận quản lý lệnh tay đó\n- <ID> chot 50 <giá> / chot 50: hẹn chốt 50% theo giá cho mọi lệnh tay & kèo\n- set sl10 / set be3 / set tp5 / set tr2 / set gop on / set rieng on / set bao dong / set on / set off: lệnh tay Vàng\n- set btc ... / set dau ...: lệnh tay BTC / Dầu (gõ 'set' để xem)\n- cb xau 4000 / cb xau off / cb: cảnh báo giá (xau, btc, dau/usoi/oil, eth, gu/gbp, nas100/ustec, usd/cad, xag/bac, euro/eu, dxy)",
             })
         elif in_group:
-            self._tg_diag("ignore_group", f"Tin trong nhóm không phải lệnh hợp lệ nên bot im lặng: '{text[:30]}' (gõ đúng nguyên lệnh: /menu /stats /ai /pause /resume).", 60.0)
+            self._tg_diag("ignore_group", f"Tin trong nhóm không phải lệnh hợp lệ nên bot im lặng: '{text[:30]}' (gõ đúng nguyên lệnh: /menu /stats /copy).", 60.0)
 
-    TG_MODE_CMDS = {"buy limit": "limit", "sell limit": "limit", "buylimit": "limit", "selllimit": "limit",
-                    "buy stop": "stop", "sell stop": "stop", "buystop": "stop", "sellstop": "stop",
-                    "phân tích ai": "ai", "phan tich ai": "ai", "phantichai": "ai", "phântíchai": "ai", "kronos": "ai"}
 
-    def _tg_mode_command(self, kind: str, now_str: str = "") -> str:
-        """Telegram đổi cách vào lệnh bot Vàng (17/12/2026, người dùng yêu cầu). Luồng nghe chỉ trả câu báo, việc đổi ô
-        chạy trên luồng giao diện (_tg_apply_mode qua _ui_after)."""
-        self._ui_after(0, self._tg_apply_mode, kind)
-        if kind == "ai":
-            head = "ĐÃ CHUYỂN BOT VÀNG SANG PHÂN TÍCH AI (KRONOS)"
-            body = "Cặp lệnh chờ 2 đầu chưa khớp của bot sẽ được hủy; lệnh đang mở vẫn được quản lý SL/TP."
-        elif kind == "limit":
-            head = "ĐÃ CHUYỂN BOT VÀNG SANG BUY SELL 2 ĐẦU - BẬT ĐÁNH ĐẢO CHIỀU"
-            body = ("Kiểu đặt lệnh: SELL LIMIT phía trên + BUY LIMIT phía dưới (Siêu Scalp). "
-                    "Cặp lệnh chờ cũ chưa khớp sẽ được hủy và đặt lại theo kiểu mới sau vài giây.")
-        else:
-            head = "ĐÃ CHUYỂN BOT VÀNG SANG BUY SELL 2 ĐẦU - TẮT ĐÁNH ĐẢO CHIỀU"
-            body = ("Kiểu đặt lệnh: BUY STOP phía trên + SELL STOP phía dưới. "
-                    "Cặp lệnh chờ cũ chưa khớp sẽ được hủy và đặt lại theo kiểu mới sau vài giây.")
-        running = bool((self.profile_ctx.get("XAUUSD") or {}).get("auto_loop_running"))
-        tail = "" if running else "\nBot Vàng đang không chạy AUTO: gõ /resume để chạy."
-        return f"[TRADING AI PRO] {head}\nThời gian: {now_str}.\n{body}{tail}"
-
-    def _tg_half_command(self, arg: str, now_str: str = "") -> str:
-        """Telegram 'chot50 on/off/xem' (17/12/2026, người dùng yêu cầu): ô 'Chốt 50% tại 1R' (ssb_half_1r) của bot Vàng.
-        Luồng nghe chỉ trả câu báo; đổi ô chạy trên luồng giao diện (_tg_apply_half qua _ui_after)."""
-        try:
-            cfg = self._get_profile_cfg("XAUUSD") or {}
-        except Exception:
-            cfg = (getattr(self, "profile_settings", None) or {}).get("XAUUSD") or {}
-        cur_on = self._cfg_flag(cfg, "ssb_half_1r")
-        if arg == "xem":
-            new_on = cur_on
-            head = f"Ô CHỐT 50% TẠI 1R (BOT 2 ĐẦU VÀNG) ĐANG {'BẬT' if cur_on else 'TẮT'}"
-        else:
-            new_on = arg in ("on", "bat", "bật")
-            self._ui_after(0, self._tg_apply_half, new_on)
-            head = f"ĐÃ {'BẬT' if new_on else 'TẮT'} Ô CHỐT 50% TẠI 1R (BOT 2 ĐẦU VÀNG)"
-        if new_on:
-            body = ("Giữ SL ban đầu, không trượt SL. Lãi đủ 1R (Entry tới SL) thì đóng nửa lệnh và vào cặp mới; lãi đủ "
-                    f"{cfg.get('ssb_half_be_r', '2')}R thì SL về Entry + BE+; chạm TP (ô TP Mục 8) thì đóng. "
-                    "Ô trượt SL, mốc TP, 'Vào lại gần Entry lệnh trước', 'Lệnh giữ quá N phút' không dùng.")
-            notes = []
-            try:
-                lot = float(str(cfg.get("ssb_lot", "0.01")).strip().replace(",", ".") or "0")
-                if lot < 0.02 - 1e-9:
-                    notes.append(f"Lot Mục 8 đang {lot:g}: không chia đôi được, cần từ 0.02 trở lên.")
-            except (TypeError, ValueError):
-                pass
-            if str(cfg.get("trade_method", "")).strip() != TRADE_METHODS[1] or \
-                    str(cfg.get("ssb_mode", self.SS_MODE_SCALP)).strip() != self.SS_MODE_SCALP or self._cfg_flag(cfg, "ssb_reverse"):
-                notes.append("Ô chỉ có tác dụng khi bot Vàng chạy Buy Sell 2 đầu, kiểu Siêu Scalp, TẮT đánh đảo chiều.")
-            if notes:
-                body += "\n" + "\n".join(notes)
-        else:
-            body = "Lệnh 2 đầu quản lý như cũ (không chốt nửa lệnh)."
-        if arg != "xem":
-            body += "\nÁp dụng ngay, kể cả lệnh 2 đầu đang mở."
-        return f"[TRADING AI PRO] {head}\nThời gian: {now_str}.\n{body}"
-
-    def _tg_apply_half(self, on: bool):
-        """Luồng giao diện: ghi ô Chốt 50% tại 1R của hồ sơ Vàng, lưu file và áp dụng ngay (như _tg_apply_mode)."""
-        pk = "XAUUSD"
-        try:
-            if self.active_profile_key == pk:
-                self._get_settings_vars_map()["ssb_half_1r"].set(bool(on))
-            else:
-                self.profile_settings.setdefault(pk, dict(DEFAULT_PROFILE_SETTINGS.get(pk, {})))["ssb_half_1r"] = bool(on)
-            self.save_user_settings()
-            if self.active_profile_key == pk:
-                self.apply_live_settings_and_rescan(profile_key=pk, source_label="Telegram")
-            self.log(f"[Telegram] {'Bật' if on else 'Tắt'} ô Chốt 50% tại 1R bot 2 đầu Vàng.")
-        except Exception as e:
-            self.log_error("TG_HALF", e, show_in_ui=False)
-
-    def _tg_apply_mode(self, kind: str):
-        """Luồng giao diện: ghi ô Cách vào lệnh (+ ô Đánh đảo chiều) của hồ sơ Vàng, lưu file và áp dụng ngay."""
-        pk = "XAUUSD"
-        try:
-            vals = {"trade_method": TRADE_METHODS[0]} if kind == "ai" else \
-                {"trade_method": TRADE_METHODS[1], "ssb_reverse": kind == "limit"}
-            if kind == "limit":
-                vals["ssb_mode"] = self.SS_MODE_SCALP  # đánh đảo chiều chỉ có ở chế độ Siêu Scalp
-            if self.active_profile_key == pk:
-                smap = self._get_settings_vars_map()
-                for k, v in vals.items():
-                    smap[k].set(v)
-            else:
-                self.profile_settings.setdefault(pk, dict(DEFAULT_PROFILE_SETTINGS.get(pk, {}))).update(vals)
-            self.save_user_settings()
-            if self.active_profile_key == pk:
-                self.apply_live_settings_and_rescan(profile_key=pk, source_label="Telegram")
-            txt = {"ai": "Phân tích AI", "limit": "Buy Sell 2 đầu, BẬT đánh đảo chiều",
-                   "stop": "Buy Sell 2 đầu, TẮT đánh đảo chiều"}.get(kind, kind)
-            self.log(f"[Telegram] Đổi cách vào lệnh bot Vàng -> {txt}.")
-        except Exception as e:
-            self.log_error("TG_MODE", e, show_in_ui=False)
-
-    def _generate_telegram_ai_report(self) -> str:
-        """Tin cho nút '🧠 Phân tích AI' / lệnh /ai: kết quả phân tích AI mới nhất của từng mã (dòng tín hiệu, dự báo,
-        gợi ý Entry/SL/TP như trên app) + vùng đang canh. Chỉ đọc dữ liệu đã có, không gọi AI/MT5."""
-        parts = []
-        for pk, name in (("XAUUSD", "VÀNG"), ("BTCUSD", "BTC")):
-            ctx = (getattr(self, "profile_ctx", None) or {}).get(pk) or {}
-            info = ctx.get("_tg_ai_info")
-            if not isinstance(info, dict):
-                continue
-            try:
-                running = bool(ctx.get("auto_loop_running", False))
-                lines = [f"🧠 {name} · AI {info.get('tf', '')} lúc {info.get('ts', '')} · AUTO {'BẬT' if running else 'TẮT'}",
-                         str(ctx.get("_sig_title") or "").strip()]
-                for ln in str(ctx.get("_last_detail_prefix") or "").splitlines():
-                    if ln.strip():
-                        lines.append(re.sub(r"\s{2,}", " ", ln).strip())
-                pend = ctx.get("pending_pullback_order")
-                if isinstance(pend, dict) and pend.get("zone_watch") and pend.get("action") in ("BUY", "SELL") and pend.get("sl_ai_price"):
-                    eff = float(pend.get("effective_max_sl") or 0.0)
-                    if eff > 0.0:
-                        is_buy = pend["action"] == "BUY"
-                        zone = float(pend["sl_ai_price"]) + (eff if is_buy else -eff)
-                        _zl = self._zone_entry_limit(pend, pk)
-                        if _zl:
-                            zone = _zl["line"]
-                        lines.append(f"⏳ Đang canh vùng {pend['action']} {'≤' if is_buy else '≥'} {zone:.2f}")
-                parts.append("\n".join(x for x in lines if x))
-            except Exception:
-                continue
-        if not parts:
-            return "🧠 Chưa có kết quả phân tích AI (bot vừa khởi động hoặc chưa phân tích nến nào)."
-        return "\n\n".join(parts)
 
     def _cm_today_stats(self, symbol: str) -> dict:
         """Thống kê hôm nay (giờ VN, cách tính ngày giống thống kê bot) của lệnh copy kèo và lệnh tay mã symbol
@@ -9400,7 +4154,7 @@ class KronosDesktopApp:
             return {}
 
     def _generate_telegram_stats_report(self) -> str:
-        """Tạo chuỗi báo cáo chi tiết tài khoản và tách biệt thống kê cho từng cặp Vàng (XAU) và Bitcoin (BTC)."""
+        """Báo cáo Telegram: tài khoản + thống kê hôm nay của lệnh copy kèo / lệnh tay (Vàng, BTC, Dầu) + lệnh đang mở/chờ."""
         now_dt = datetime.now(tz=VN_TZ)
         time_str = now_dt.strftime("%H:%M:%S")
         date_str = now_dt.strftime("%d/%m/%Y")
@@ -9421,30 +4175,8 @@ class KronosDesktopApp:
             except Exception:
                 pass
 
-        xau_running = bool(self.profile_ctx.get("XAUUSD", {}).get("auto_loop_running", False))
-        btc_running = bool(self.profile_ctx.get("BTCUSD", {}).get("auto_loop_running", False))
-        xau_st = "🟢 ĐANG CHẠY" if xau_running else "⏸️ TẠM DỪNG"
-        btc_st = "🟢 ĐANG CHẠY" if btc_running else "⏸️ TẠM DỪNG"
-
-        cfg_xau = self._get_profile_cfg("XAUUSD")
-        sym_xau = str(cfg_xau.get("symbol", "XAUUSD")).strip()
-        pnl_xau, _, _ = self._get_today_deals_stats(symbol=sym_xau)
-        deals_xau = self._get_today_closed_deals(symbol=sym_xau)
-        w_xau = sum(1 for d in deals_xau if d.get("category") == "WIN")
-        l_xau = sum(1 for d in deals_xau if d.get("category") == "LOSS")
-        be_xau = sum(1 for d in deals_xau if d.get("category") in ("BE", "BE+"))
-        tot_xau = len(deals_xau)
-        wr_xau = (w_xau / max(tot_xau, 1)) * 100.0 if tot_xau > 0 else 0.0
-
-        cfg_btc = self._get_profile_cfg("BTCUSD")
-        sym_btc = str(cfg_btc.get("symbol", "BTCUSD")).strip()
-        pnl_btc, _, _ = self._get_today_deals_stats(symbol=sym_btc)
-        deals_btc = self._get_today_closed_deals(symbol=sym_btc)
-        w_btc = sum(1 for d in deals_btc if d.get("category") == "WIN")
-        l_btc = sum(1 for d in deals_btc if d.get("category") == "LOSS")
-        be_btc = sum(1 for d in deals_btc if d.get("category") in ("BE", "BE+"))
-        tot_btc = len(deals_btc)
-        wr_btc = (w_btc / max(tot_btc, 1)) * 100.0 if tot_btc > 0 else 0.0
+        sym_xau = str(self._get_profile_cfg("XAUUSD").get("symbol", "XAUUSD")).strip()
+        sym_btc = str(self._get_profile_cfg("BTCUSD").get("symbol", "BTCUSD")).strip()
 
         floating_profit = sum(float(p.profit) for p in open_positions) if open_positions else 0.0
         cm = self._cm_today_stats(sym_xau)  # lệnh copy kèo + lệnh tay mã Vàng (02/12/2026)
@@ -9455,26 +4187,18 @@ class KronosDesktopApp:
         except Exception:
             sym_oil = ""
         cm_oil = self._cm_today_stats(sym_oil) if sym_oil and sym_oil not in (sym_xau, sym_btc) else {}
-        total_pnl = (pnl_xau + pnl_btc + floating_profit + sum(v[0] for v in cm.values())
+        total_pnl = (floating_profit + sum(v[0] for v in cm.values())
                      + (cm_btc["manual"][0] if "manual" in cm_btc else 0.0)
                      + (cm_oil["manual"][0] if "manual" in cm_oil else 0.0))
 
         lines = [
-            "📊 [TRADING AI PRO] BÁO CÁO TOÀN DIỆN",
+            "📊 [TRADING AI PRO] BÁO CÁO LỆNH TAY & COPY KÈO",
             f"⏰ Thời gian: {time_str} ({date_str})",
             "────────────────────────",
             f"💳 Tài khoản MT5: {acc_id}",
             f"💰 Số dư (Balance): {balance:,.2f} USD",
             f"📈 Vốn (Equity): {equity:,.2f} USD",
             f"💵 Tổng Lãi/Lỗ hôm nay: {total_pnl:+,.2f} USD",
-            "────────────────────────",
-            f"🟡 VÀNG ({sym_xau}): {xau_st}",
-            f"   • Lãi ngày: {pnl_xau:+,.2f} USD",
-            f"   • Win Rate: {wr_xau:.1f}% ({w_xau}W - {l_xau}L - {be_xau}BE)",
-            "",
-            f"🟠 BITCOIN ({sym_btc}): {btc_st}",
-            f"   • Lãi ngày: {pnl_btc:+,.2f} USD",
-            f"   • Win Rate: {wr_btc:.1f}% ({w_btc}W - {l_btc}L - {be_btc}BE)",
         ]
         for kind, title in (("copy", "COPY KÈO"), ("manual", "LỆNH TAY")):
             if kind in cm:
@@ -9501,7 +4225,7 @@ class KronosDesktopApp:
 
         def _kind(o):
             mg = getattr(o, "magic", None)
-            k = "tay" if mg == 0 else ("copy" if mg == self.SIGCOPY_MAGIC else "bot")
+            k = "tay" if mg == 0 else ("copy" if mg == self.SIGCOPY_MAGIC else "khác")
             return k + (", GIỮ" if o.ticket in prot else "")
         if open_positions:
             for p in open_positions[:10]:
@@ -9529,116 +4253,6 @@ class KronosDesktopApp:
                 lines.append(f"   ... và còn {len(pend) - 10} lệnh chờ khác.")
 
         return "\n".join(lines)
-
-    def _telegram_notify_order_opened(self, ticket: int, symbol: str, action: str, lot: float, price: float, sl: float, tp: float, profile_key: str):
-        """Gửi thông báo mở lệnh mới lên Telegram."""
-        # execute_mt5_order gọi hàm này khi còn giữ _mt5_lock: luồng nền không đọc ô Tk ở đây (chờ luồng giao diện -> có thể treo),
-        # chuyển sang luồng giao diện (24/11/2026)
-        if threading.current_thread() is not threading.main_thread():
-            self._ui_after(0, self._telegram_notify_order_opened, ticket, symbol, action, lot, price, sl, tp, profile_key)
-            return
-        if not bool(getattr(self, "telegram_enabled_var", None) and self.telegram_enabled_var.get()):
-            return
-        if not bool(getattr(self, "telegram_notify_open_var", None) and self.telegram_notify_open_var.get()):
-            return
-
-        now_str = datetime.now(tz=VN_TZ).strftime("%H:%M:%S")
-        sl_dist = abs(price - sl)
-        tp_dist = abs(tp - price)
-        rr_val = tp_dist / max(sl_dist, 0.01)
-
-        ctx = self.profile_ctx.get(profile_key, {})
-        # Đồng thuận THẬT của lần phân tích gần nhất (ghi lúc phân tích xong); trước đây luôn hiện ngưỡng cài đặt
-        ai_consensus = ctx.get("cached_consensus")
-        ai_str = f" · AI {ai_consensus}%" if ai_consensus not in (None, "") else ""
-
-        sym_tag = "VÀNG" if "XAU" in symbol.upper() or "GOLD" in symbol.upper() else symbol
-
-        # Tin gọn 2 dòng (người dùng chọn 19/11/2026); nút bấm do hàm gửi gắn vào tin mới nhất
-        # Chấm màu theo chiều lệnh (người dùng yêu cầu 21/11/2026): BUY 🟢, SELL 🔴
-        dir_dot = "🟢" if str(action).upper() == "BUY" else "🔴"
-        msg = (
-            f"{dir_dot} {sym_tag} {action} {lot:.2f} @ {price:.2f} · {now_str}\n"
-            f"SL {sl:.2f} (-{sl_dist:.2f}) · TP {tp:.2f} (+{tp_dist:.2f} · {rr_val:.1f}R){ai_str} · #{ticket}"
-        )
-        if is_paper_ticket(ticket):
-            msg = "[LỆNH ẢO] " + msg
-        self._telegram_queue.put((msg, None))
-
-    def _telegram_notify_order_closed(self, cd: dict, day_pnl: float = None):
-        """Gửi thông báo đóng lệnh (chốt lời / cắt lỗ / hòa vốn) lên Telegram.
-        day_pnl: lãi/lỗ đã chốt hôm nay của profile tính từ CÙNG danh sách lệnh đã đóng (có lệnh vừa đóng);
-        trước đây lấy từ bộ đệm 10 giây nên có lúc chưa tính lệnh vừa đóng (vd 19/11 12:34 báo +21.82$ thay vì ~+3.6$)."""
-        if not bool(getattr(self, "telegram_enabled_var", None) and self.telegram_enabled_var.get()):
-            return
-        if not bool(getattr(self, "telegram_notify_close_var", None) and self.telegram_notify_close_var.get()):
-            return
-
-        category = cd.get("category", "")
-        # Chỉ giữ chấm xanh/đỏ (người dùng yêu cầu 19/11/2026): thắng 🟢, thua 🔴, hòa vốn không chấm
-        if category == "WIN":
-            icon = "🟢"
-        elif category in ("BE", "BE+"):
-            icon = ""
-        else:
-            icon = "🔴"
-
-        net_pnl = float(cd.get("net_pnl", 0.0))
-        r_str = cd.get("r_ratio_str", "")
-        r_suffix = f" ({r_str})" if r_str else ""
-        dur_str = cd.get("duration", "---")
-        status_str = str(cd.get("status", "Đã đóng"))
-        open_p = cd.get("open_price", 0.0)
-        close_p = cd.get("close_price", 0.0)
-        symbol = str(cd.get("symbol", "")).strip()
-
-        if day_pnl is None:
-            cfg = self._get_profile_cfg(self.active_profile_key)
-            sym = str(cfg.get("symbol", "")).strip()
-            day_pnl, _, _ = self._get_today_deals_stats(symbol=sym)
-
-        sym_tag = "VÀNG" if "XAU" in symbol.upper() or "GOLD" in symbol.upper() else symbol
-        # "ĐÃ CHỐT TP (13:10:11)" -> "CHỐT TP · 13:10:11"
-        m_st = re.match(r"^\s*(?:ĐÃ\s+)?(.*?)\s*\((\d{1,2}:\d{2}:\d{2})\)\s*$", status_str)
-        status_short = f"{m_st.group(1)} · {m_st.group(2)}" if m_st else status_str
-
-        # Tin gọn 2 dòng (người dùng chọn 19/11/2026); nút bấm do hàm gửi gắn vào tin mới nhất
-        msg = (
-            f"{icon + ' ' if icon else ''}{sym_tag} {cd.get('type')} {net_pnl:+.2f}${r_suffix} · {status_short}\n"
-            f"{open_p:.2f} → {close_p:.2f} · giữ {dur_str} · Ngày {float(day_pnl):+.2f}$ · #{cd.get('ticket')}"
-        )
-        if is_paper_ticket(cd.get("ticket")):
-            msg = "[LỆNH ẢO] " + msg
-        self._telegram_queue.put((msg, None))
-
-    def _telegram_fresh_closed_deals(self, pk: str, symbol: str, positions, closed_deals: list) -> list:
-        """Telegram báo đóng lệnh nhanh (~1-2 giây thay vì tới 15 giây): lệnh bot vừa biến mất khỏi danh sách đang mở mà
-        danh sách lệnh đã đóng (bộ đệm 15 giây) chưa có -> đọc lịch sử MỚI, tối đa 1 lần/giây, chờ tối đa 20 giây.
-        KHÔNG ghi vào bộ đệm dùng chung (store_cache=False): luật SL nhanh/chuỗi thua giữ nguyên thời điểm như cũ."""
-        try:
-            ctx = self.profile_ctx[pk]
-            now_m = time.monotonic()
-            cur_open = {int(p.ticket) for p in (positions or [])}
-            prev_open = ctx.get("_tg_open_tickets")
-            ctx["_tg_open_tickets"] = cur_open
-            waiting = ctx.setdefault("_tg_wait_close", {})
-            if prev_open:
-                for t in prev_open - cur_open:
-                    waiting[t] = now_m + 20.0
-            known = {int(c.get("ticket") or 0) for c in (closed_deals or [])}
-            sent = getattr(self, "_telegram_sent_deal_tickets", set())
-            for t in list(waiting):
-                if t in known or t in sent or t in cur_open or waiting[t] < now_m:
-                    waiting.pop(t, None)
-            if not waiting or now_m - float(ctx.get("_tg_fresh_ts", 0.0)) < 1.0:
-                return closed_deals
-            ctx["_tg_fresh_ts"] = now_m
-            today_s = datetime.now(tz=VN_TZ).strftime("%Y-%m-%d")
-            fresh = self._get_closed_deals_by_range(symbol=symbol, start_date_str=today_s, end_date_str=today_s,
-                                                    use_cache=False, profile_key=pk, store_cache=False)
-            return fresh if fresh else closed_deals
-        except Exception:
-            return closed_deals
 
     def test_telegram_connection(self):
         """Gửi tin nhắn thử nghiệm kiểm tra tính hợp lệ của Bot Token & Chat ID."""
@@ -9683,8 +4297,6 @@ class KronosDesktopApp:
     def _bind_auto_save_settings(self):
         for var in self._get_settings_vars_map().values():
             var.trace_add("write", self.save_user_settings)
-        self.tf_var.trace_add("write", self._on_scalp_timeframe_changed)
-        self.analysis_tf_var.trace_add("write", self._on_analysis_timeframe_changed)
         self.root.bind_all("<Button-1>", self._on_global_click_commit_entry, add="+")
         self.root.bind_all("<Button-1>", self._on_global_click_outside_menu, add="+")
         self.root.bind_all("<Button-3>", self._on_global_click_outside_menu, add="+")
@@ -9783,11 +4395,7 @@ class KronosDesktopApp:
                 btn.config(bg="#222c3c", fg=TEXT_MAIN)
 
     def switch_chart_timeframe_quick(self, tf_opt: str):
-        """
-        Đổi nhanh khung thời gian hiển thị nến trên biểu đồ (CHỈ ĐỂ XEM BIỂU ĐỒ - VIEW ONLY).
-        Hoàn toàn ĐỘC LẬP: KHÔNG làm thay đổi Khung phân tích AI hay Khung vào lệnh trong Menu Cài đặt,
-        và KHÔNG kích hoạt phân tích lại AI.
-        """
+        """Đổi nhanh khung thời gian hiển thị nến trên biểu đồ (chỉ để xem)."""
         pk = self.active_profile_key
         if not hasattr(self, "chart_view_tf_by_profile"):
             self.chart_view_tf_by_profile = {}
@@ -9799,72 +4407,15 @@ class KronosDesktopApp:
             self.profile_ctx[pk]["user_zoomed"] = False
             self.profile_ctx[pk]["saved_xlim"] = None
             self.profile_ctx[pk]["saved_ylim"] = None
-
         self._highlight_active_tf_btn(tf_opt)
-
-        cfg = self._get_profile_cfg(pk)
-        symbol = str(cfg.get("symbol", pk)).strip()
-        ana_tf = str(cfg.get("analysis_tf", "M15")).strip()
-        scalp_tf = str(cfg.get("tf", "M5")).strip()
-
+        symbol = str(self._get_profile_cfg(pk).get("symbol", pk)).strip()
         try:
-            chart_bars = min(max(int(self.lookback_var.get() or 450), 400), 500)
-        except ValueError:
-            chart_bars = 450
-
-        # Tải nến theo khung người dùng muốn xem và vẽ lên biểu đồ
-        try:
-            df_view = self.fetch_mt5_candles(symbol, tf_opt, chart_bars, include_forming=True)
+            df_view = self.fetch_mt5_candles(symbol, tf_opt, 450, include_forming=True)
             if df_view is not None:
-                show_fan = (getattr(self, "show_ai_chart_overlay", True) and tf_opt == ana_tf)
-                self._draw_candlestick_chart(
-                    df_hist=df_view,
-                    scenarios=self.cached_scenarios if show_fan else None,
-                    mean_df=self.cached_mean_df if show_fan else None,
-                    action=self.cached_action,
-                    sl_price=self.cached_sl,
-                    tp_price=self.cached_tp,
-                    symbol=symbol,
-                    tf=tf_opt,
-                    has_forming_candle=True
-                )
+                self._draw_candlestick_chart(df_hist=df_view, symbol=symbol, tf=tf_opt, has_forming_candle=True)
         except Exception as e:
             self.log(f"⚠️ [{pk}] Chưa tải được nến khung [{tf_opt}] do MT5 đang mất kết nối: {e}")
-
-        self.log(f"👁️ [{pk}] Đang xem biểu đồ khung [{tf_opt}]. (Cài đặt AI: Phân tích [{ana_tf}] -> Vào lệnh [{scalp_tf}]).")
-
-    def _on_scalp_timeframe_changed(self, *args):
-        """Khi người dùng đổi Khung vào lệnh (Scalp): Chỉ cập nhật khung canh lệnh và biểu đồ, KHÔNG kích hoạt quét lại AI."""
-        if self._loading_settings:
-            return
-        pk = self.active_profile_key
-        self._sync_self_to_active_ctx(include_ai_state=False)
-        scalp_tf = self.tf_var.get().strip() or "M5"
-        ana_tf = self.analysis_tf_var.get().strip() or scalp_tf
-        if not hasattr(self, "chart_view_tf_by_profile"):
-            self.chart_view_tf_by_profile = {}
-        self.chart_view_tf_by_profile[pk] = scalp_tf
-        self._highlight_active_tf_btn(scalp_tf)
-        self._update_forecast_tab_header()
-        self._update_bt_tf_display()
-        self._last_drawn_chart_key = None
-        self._refresh_realtime_chart(force_full_redraw=True)
-        self.log(f"🎯 [{pk}] Đã đổi Khung vào lệnh (Scalp) sang [{scalp_tf}] (Giữ nguyên chu kỳ phân tích AI trên khung [{ana_tf}]).")
-
-    def _on_analysis_timeframe_changed(self, *args):
-        """Khi người dùng đổi Khung phân tích AI: Đồng bộ sang khung thời gian phân tích mới và chỉ quét 1 lần cho khung mới."""
-        if self._loading_settings:
-            return
-        pk = self.active_profile_key
-        self.user_zoomed = False
-        self.saved_xlim = None
-        self.saved_ylim = None
-        if pk in self.profile_ctx:
-            self.profile_ctx[pk]["user_zoomed"] = False
-            self.profile_ctx[pk]["saved_xlim"] = None
-            self.profile_ctx[pk]["saved_ylim"] = None
-            self.profile_ctx[pk]["last_ana_candle_time"] = None
-        self.apply_live_settings_and_rescan(profile_key=pk, source_label="Đổi Khung Phân Tích AI")
+        self.log(f"[{pk}] Đang xem biểu đồ khung [{tf_opt}].")
 
     def toggle_left_menu(self):
         """Trượt mượt mà (Slide-Over Animation) cột Menu bên trái mà không làm giật hay vẽ lại biểu đồ."""
@@ -9931,10 +4482,6 @@ class KronosDesktopApp:
 
     def _on_close_window(self):
         self._app_closing = True
-        try:
-            self._bt_kill_child()
-        except Exception:
-            pass
         # Chốt an toàn: dù bước dọn dẹp nào bị treo (vd. MT5 không phản hồi), tiến trình vẫn tự thoát sau 8s, không chạy ngầm
         try:
             _wd = threading.Timer(8.0, os._exit, args=(0,))
@@ -9954,14 +4501,6 @@ class KronosDesktopApp:
             if self.__dict__.get("_pa_list") is not None:
                 with self._pa_lock():
                     self._pa_save()
-        except Exception:
-            pass
-        self.auto_loop_running = False
-        for pk in self.profile_ctx:
-            self.profile_ctx[pk]["auto_loop_running"] = False
-            self._auto_worker_token[pk] = self._auto_worker_token.get(pk, 0) + 1
-        try:
-            self._ai_queue.put_nowait(None)
         except Exception:
             pass
         try:
@@ -9987,15 +4526,14 @@ class KronosDesktopApp:
         os._exit(0)
 
     def _tab_logical_idx(self) -> int:
-        """Số LOGIC của tab đang mở (0 Vàng, 1 BTC, 2 Lịch sử, 3 Backtest, 4 Lệnh tay, 5 Copy kèo), không phụ thuộc
-        vị trí hiển thị (tab Lệnh tay / Copy kèo đã đưa lên đầu 01/12/2026). Không tìm thấy -> -1."""
+        """Số LOGIC của tab đang mở (2 Lịch sử, 4 Lệnh tay, 5 Copy kèo, 6 Nhật ký), không phụ thuộc vị trí hiển thị. Không thấy -> -1."""
         try:
             sel = str(self.bottom_notebook.select())
             order = getattr(self, "_tab_logical_order", None)
             if not order:
                 return self.bottom_notebook.index(sel)
             for i, w in enumerate(order):
-                if str(w) == sel:
+                if w is not None and str(w) == sel:
                     return i
         except Exception:
             pass
@@ -10003,69 +4541,23 @@ class KronosDesktopApp:
 
     def _on_tab_changed(self, event):
         selected_idx = self._tab_logical_idx()
-        try:
-            self._bt_set_workspace_visible(selected_idx == 3 and bool(getattr(self, "_backtest_unlocked", False)))
-        except Exception as e:
-            self._write_file_log(f"[BACKTEST] Lỗi đổi màn hình Backtest/biểu đồ live: {e}", is_error=True)
-        if selected_idx == 0:
-            self.chart_mode = "LIVE_POSITIONS"
-            self._switch_active_profile("XAUUSD")
-        elif selected_idx == 1:
-            self.chart_mode = "LIVE_POSITIONS"
-            self._switch_active_profile("BTCUSD")
-        elif selected_idx == 2:
-            # Tab 2: LỊCH SỬ GIAO DỊCH & XUẤT EXCEL
+        if selected_idx == 2:
+            # LỊCH SỬ GIAO DỊCH & XUẤT EXCEL
             self._refresh_history_tab()
-        elif selected_idx == 3:
-            # Tab 3: KIỂM THỬ CHIẾN LƯỢC (BACKTEST)
-            if not getattr(self, "_backtest_unlocked", False):
-                self._focus_backtest_password()
-            else:
-                self._update_bt_tf_display()
         elif selected_idx == 4:
-            # Tab 4: QUẢN LÝ LỆNH VÀO TAY -> vẽ bảng ngay nếu khóa MT5 đang rảnh (không chờ luồng nền), không thì chờ nhịp 1 giây
+            # LỆNH TAY -> vẽ bảng ngay nếu khóa MT5 đang rảnh, không thì chờ nhịp 1 giây
             if self._mt5_lock.acquire(blocking=False):
                 try:
                     self._manual_mgr_tick()
                 finally:
                     self._mt5_lock.release()
         elif selected_idx == 5:
-            # Tab 5: COPY KÈO -> vẽ bảng ngay nếu khóa MT5 đang rảnh
+            # COPY KÈO -> vẽ bảng ngay nếu khóa MT5 đang rảnh
             if self._mt5_lock.acquire(blocking=False):
                 try:
                     self._sigcopy_tick()
                 finally:
                     self._mt5_lock.release()
-
-        self.user_zoomed = False
-        self.saved_xlim = None
-        self.saved_ylim = None
-        pk = self.active_profile_key
-        ana_tf = self.analysis_tf_var.get().strip()
-        scalp_tf = self.tf_var.get().strip()
-        view_tf = getattr(self, "chart_view_tf_by_profile", {}).get(pk, scalp_tf)
-        active_tf = view_tf
-        self._highlight_active_tf_btn(active_tf)
-        if active_tf == scalp_tf and self.cached_df_hist is not None:
-            active_df = self.cached_df_hist
-        elif active_tf == ana_tf and self.cached_df_analysis is not None:
-            active_df = self.cached_df_analysis
-        else:
-            try:
-                chart_bars = min(max(int(self.lookback_var.get() or 450), 400), 500)
-            except ValueError:
-                chart_bars = 450
-            active_df = self.fetch_mt5_candles(self.symbol_var.get().strip(), active_tf, chart_bars, include_forming=True)
-
-        if active_df is not None:
-            show_fan = (getattr(self, "show_ai_chart_overlay", True) and active_tf == ana_tf)
-            self._draw_candlestick_chart(
-                active_df,
-                self.cached_scenarios if show_fan else None,
-                self.cached_mean_df if show_fan else None,
-                self.cached_action, self.cached_sl, self.cached_tp,
-                self.symbol_var.get().strip(), active_tf, has_forming_candle=True
-            )
 
     # =========================================================================
     # TƯƠNG TÁC BIỂU ĐỒ KIỂU TRADINGVIEW (ZOOM / PAN / X-SCALE / Y-SCALE / CROSSHAIR)
@@ -10077,31 +4569,8 @@ class KronosDesktopApp:
         self._selected_deal_ticket_focus = None
         self._active_viewing_closed_deal = None
         self._chart_visible_bars = 110
-        pk = self.active_profile_key
-        ana_tf = self.analysis_tf_var.get().strip()
-        scalp_tf = self.tf_var.get().strip()
-        view_tf = getattr(self, "chart_view_tf_by_profile", {}).get(pk, scalp_tf)
-        active_tf = view_tf
-        if active_tf == scalp_tf and self.cached_df_hist is not None:
-            active_df = self.cached_df_hist
-        elif active_tf == ana_tf and self.cached_df_analysis is not None:
-            active_df = self.cached_df_analysis
-        else:
-            try:
-                chart_bars = min(max(int(self.lookback_var.get() or 450), 400), 500)
-            except ValueError:
-                chart_bars = 450
-            active_df = self.fetch_mt5_candles(self.symbol_var.get().strip(), active_tf, chart_bars, include_forming=True)
-
-        if active_df is not None:
-            show_fan = (getattr(self, "show_ai_chart_overlay", True) and active_tf == ana_tf)
-            self._draw_candlestick_chart(
-                active_df,
-                self.cached_scenarios if show_fan else None,
-                self.cached_mean_df if show_fan else None,
-                self.cached_action, self.cached_sl, self.cached_tp,
-                self.symbol_var.get().strip(), active_tf, has_forming_candle=True
-            )
+        self._last_drawn_chart_key = None
+        self._refresh_realtime_chart(force_full_redraw=True)
 
     def _on_chart_view_bars_changed(self):
         """Ô 'Số nến hiển thị trên biểu đồ' (Mục 1) đổi: lưu bản chụp cho luồng vẽ, vẽ lại sau khi ngừng gõ (luồng giao diện)."""
@@ -10187,32 +4656,6 @@ class KronosDesktopApp:
                 if v_p > 0:
                     lows.append(v_p)
                     highs.append(v_p)
-
-        # Nếu có đường Chờ giá hồi (pending pullback), ôm cả mức giá chờ vào lệnh (khi đang ở vùng live)
-        if getattr(self, "pending_pullback_order", None) is not None and x1 >= n_hist - 5:
-            p = self.pending_pullback_order
-            try:
-                max_sl_p = float(p.get("effective_max_sl") or self.max_sl_price_var.get())
-            except (ValueError, TypeError):
-                max_sl_p = 5.0
-            lim_entry = (float(p.get("sl_ai_price") or p["sl_price"]) + max_sl_p) if p["action"] == "BUY" else (float(p.get("sl_ai_price") or p["sl_price"]) - max_sl_p)  # neo SL AI gốc như cổng canh vùng
-            _zl = self._zone_entry_limit(p, self.active_profile_key)
-            if _zl:
-                lim_entry = _zl["line"]
-            lows.append(float(lim_entry))
-            highs.append(float(lim_entry))
-
-        # Nếu bật lớp phủ Dự Báo AI, luôn ôm cả mức SL/TP đề xuất của AI và kịch bản dự báo (chỉ khi ở vùng live x1 >= n_hist - 5)
-        if getattr(self, "show_ai_chart_overlay", True) and x1 >= n_hist - 5:
-            if self._chart_mean_df is not None:
-                lows.append(float(self._chart_mean_df["low"].min()))
-                highs.append(float(self._chart_mean_df["high"].max()))
-            if getattr(self, "cached_sl", None) is not None:
-                lows.append(float(self.cached_sl))
-                highs.append(float(self.cached_sl))
-            if getattr(self, "cached_tp", None) is not None:
-                lows.append(float(self.cached_tp))
-                highs.append(float(self.cached_tp))
 
         y_min = min(lows)
         y_max = max(highs)
@@ -10492,20 +4935,6 @@ class KronosDesktopApp:
                 self.ohlc_hover_lbl.config(
                     text=f"🕒 {ts_full}  |  O: {o:.2f}   H: {h:.2f}   L: {l:.2f}   C: {c:.2f} ({chg:+.2f}$)",
                     fg=col
-                )
-        elif getattr(self, "show_ai_chart_overlay", True) and mean_df is not None and pred_start <= idx < pred_start + len(mean_df):
-            r = mean_df.iloc[idx - pred_start]
-            ts_full = r["timestamps"].strftime("%d/%m %H:%M")
-            o, h, l, c = float(r["open"]), float(r["high"]), float(r["low"]), float(r["close"])
-            chg = c - o
-            if self.cross_time_annot is not None:
-                self.cross_time_annot.xy = (snap_x, 0.0)
-                self.cross_time_annot.set_text(f" AI {ts_full} ")
-                self.cross_time_annot.set_visible(True)
-            if hasattr(self, "ohlc_hover_lbl"):
-                self.ohlc_hover_lbl.config(
-                    text=f"[Dự báo AI {ts_full}]  |  O: {o:.2f}   H: {h:.2f}   L: {l:.2f}   C: {c:.2f} ({chg:+.2f}$)",
-                    fg=GOLD_ACCENT
                 )
         else:
             if self.cross_time_annot is not None:
@@ -10859,95 +5288,6 @@ class KronosDesktopApp:
             self._show_param_issue_text(getattr(self, "param_issue_lbl", None), issues)
         return [it["msg"] for it in issues if it["level"] == "error"]
 
-    def _validate_bt_form(self, pk: str) -> list:
-        """Kiểm tra cấu hình Backtest đang sửa: tô màu ô trong bảng Thông số Backtest. Trả danh sách câu báo LỖI."""
-        shown = set(self.__dict__.get("_bt_form_vars", {}))
-        issues = [it for it in validate_param_values(self._get_bt_cfg(pk)) if shown & set(it.get("keys", ()))]
-        self._paint_param_issues(issues, dict(self.__dict__.get("_bt_form_widgets", {})))
-        self._show_param_issue_text(getattr(self, "_bt_issue_lbl", None), issues, max_lines=5)
-        return [it["msg"] for it in issues if it["level"] == "error"]
-
-    def _bind_param_children(self, parent_var, child_vars, numeric: bool = False, invert: bool = False, block_var=None,
-                             block_fn=None, block_vars=(), on_fn=None):
-        """Cây thông số (chỉ giao diện): thông số con thụt vào trong; khi thông số cha tắt
-        (bỏ tích, hoặc = 0 nếu numeric) thì các con bị làm mờ và khóa. Không đổi giá trị đã lưu.
-        invert=True (17/12/2026): ngược lại, ô parent_var BẬT thì các ô kia mờ (ô bị thay thế, không thụt lề).
-        block_var: ô tích này bật thì các con cũng mờ (cha của chúng đang bị ô đó thay thế).
-        block_fn / block_vars: block_fn() True thì các con mờ; block_vars là các ô cần theo dõi để tính lại.
-        on_fn: hàm tự tính 'các con dùng được' (thay cho đọc parent_var)."""
-        rows = self.__dict__.get("_param_rows", {})
-        kids = [rows[str(v)] for v in child_vars if str(v) in rows]
-        for row, _w in kids:
-            if invert:
-                break
-            try:
-                row.pack_configure(padx=(18, 0))
-            except Exception:
-                pass
-
-        def _labels(w):
-            out = []
-            for c in w.winfo_children():
-                if isinstance(c, tk.Label):
-                    out.append(c)
-                out.extend(_labels(c))
-            return out
-
-        def _is_on():
-            try:
-                if block_var is not None and bool(block_var.get()):
-                    return False
-                if block_fn is not None and block_fn():
-                    return False
-                if on_fn is not None:
-                    return bool(on_fn())
-                v = parent_var.get()
-                on_v = (float(str(v).strip().replace(",", ".") or 0) > 0) if numeric else bool(v)
-                return (not on_v) if invert else on_v
-            except Exception:
-                return True  # đang gõ dở giá trị: không khóa con
-
-        def _sync(*_a):
-            parent_on = _is_on()
-            on = parent_on and not getattr(self, "_params_locked", False)
-            for row, w in kids:
-                try:
-                    if isinstance(w, ttk.Combobox):
-                        w.config(state=("readonly" if on else "disabled"))
-                    elif isinstance(w, tk.Entry):
-                        w.config(state=(tk.NORMAL if on else tk.DISABLED),
-                                 disabledbackground="#1a1f2b", disabledforeground="#5b6475")
-                    else:
-                        w.config(state=(tk.NORMAL if on else tk.DISABLED))
-                        if isinstance(w, tk.Checkbutton):
-                            # Ô tích bị khóa do ô cha (17/12/2026): xám, bỏ nền xanh dù đang tích (ổ khóa thì vẫn giữ màu cũ)
-                            try:
-                                ticked = bool(int(w.getvar(str(w.cget("variable")))))
-                            except Exception:
-                                ticked = False
-                            bg_c = ("#123524" if ticked else PANEL_BG) if parent_on else PANEL_BG
-                            w.config(bg=bg_c, activebackground=bg_c,
-                                     disabledforeground=(w.cget("fg") if parent_on else "#5b6475"))
-                            row.config(bg=bg_c)
-                    for lbl in _labels(row):
-                        if getattr(lbl, "_kr_hint", False):
-                            lbl.config(fg=("#64748b" if parent_on else "#475569"))
-                        else:
-                            lbl.config(fg=(TEXT_MAIN if parent_on else "#5b6475"))
-                except Exception:
-                    pass
-
-        try:
-            parent_var.trace_add("write", _sync)
-            if block_var is not None:
-                block_var.trace_add("write", _sync)
-            for bv in block_vars:
-                bv.trace_add("write", _sync)
-        except Exception:
-            pass
-        self.__dict__.setdefault("_param_syncs", []).append(_sync)
-        _sync()
-
     def _add_checkbutton(self, parent, text, var, help_key=None, fg=TEXT_MAIN):
         row = tk.Frame(parent, bg=PANEL_BG)
         row.pack(fill=tk.X, pady=2)
@@ -11049,84 +5389,6 @@ class KronosDesktopApp:
         self.__dict__.setdefault("_param_meta", {})[str(var)] = {"type": "entry", "label": label_text, "help_key": help_key}
         return var
 
-    def _add_coded_combo(self, parent, label_text, code_labels: dict, default_code: str, help_key=None):
-        """Ô chọn hiển thị nhãn tiếng Việt, còn biến trả về giữ MÃ lưu cấu hình (code đọc mã như cũ).
-        code_labels: {mã: nhãn tiếng Việt}. Giá trị lạ (không có trong bảng) được giữ nguyên."""
-        code_var = tk.StringVar(value=default_code)
-        label_of = dict(code_labels)
-        code_of = {v: k for k, v in label_of.items()}
-        label_var = self._add_labeled_combo(parent, label_text, list(label_of.values()),
-                                            label_of.get(default_code, default_code), help_key=help_key)
-        self.__dict__.setdefault("_param_meta", {})[str(code_var)] = {"type": "coded", "label": label_text, "code_labels": dict(label_of), "help_key": help_key}
-        rows = self.__dict__.setdefault("_param_rows", {})
-        if str(label_var) in rows:
-            rows[str(code_var)] = rows[str(label_var)]  # cây cha/con tra theo biến mã
-        busy = {"on": False}
-
-        def _from_label(*_a):
-            if busy["on"]:
-                return
-            busy["on"] = True
-            try:
-                lbl = label_var.get()
-                code_var.set(code_of.get(lbl, lbl))
-            finally:
-                busy["on"] = False
-
-        def _from_code(*_a):
-            if busy["on"]:
-                return
-            busy["on"] = True
-            try:
-                c = str(code_var.get()).strip()
-                label_var.set(label_of.get(c, label_of.get(c.lower(), c)))
-            finally:
-                busy["on"] = False
-
-        label_var.trace_add("write", _from_label)
-        code_var.trace_add("write", _from_code)
-        return code_var
-
-    def _add_labeled_combo(self, parent, label_text, values, default_val, combo_width=None, help_key=None):
-        row = tk.Frame(parent, bg=PANEL_BG)
-        row.pack(fill=tk.X, pady=2)
-        lbl_frame = tk.Frame(row, bg=PANEL_BG)
-        lbl_frame.pack(side=tk.LEFT, fill=tk.X, expand=True)
-        tk.Label(lbl_frame, text=label_text, bg=PANEL_BG, fg=TEXT_MAIN, font=("Segoe UI", 8), anchor="w").pack(side=tk.LEFT)
-        if help_key and help_key in PARAM_HELP_GUIDE:
-            self._create_help_badge(lbl_frame, help_key)
-
-        var = tk.StringVar(value=default_val)
-
-        # Tự động tính toán bề rộng combobox nếu có chuỗi dài để không bị che khuất chữ
-        max_len = max((len(str(v)) for v in values), default=15) if values else 15
-        if combo_width is None:
-            calc_w = max(15, min(max_len + 1, 28))
-        else:
-            calc_w = combo_width
-
-        cb = ttk.Combobox(row, textvariable=var, values=values, state="readonly", font=("Segoe UI", 8), width=calc_w)
-        cb.pack(side=tk.RIGHT)
-        cb.bind("<<ComboboxSelected>>", lambda e: self.save_user_settings())
-        self.__dict__.setdefault("_param_rows", {})[str(var)] = (row, cb)
-        self.__dict__.setdefault("_param_meta", {})[str(var)] = {"type": "combo", "label": label_text, "values": list(values or []), "help_key": help_key}
-
-        # Mở rộng danh sách xổ xuống (Popdown) tương ứng với chuỗi dài nhất để đọc trọn vẹn 100% nội dung
-        if max_len > 18:
-            def _expand_popdown(event=None):
-                def _do_resize():
-                    try:
-                        popdown = cb.tk.eval(f"ttk::combobox::PopdownWindow {cb}")
-                        target_w = max(cb.winfo_width(), min(max_len * 8 + 35, 320))
-                        cb.tk.eval(f"wm geometry {popdown} {target_w}x[winfo height {popdown}]")
-                    except Exception:
-                        pass
-                cb.after(10, _do_resize)
-            cb.bind("<ButtonPress-1>", _expand_popdown, add="+")
-            cb.bind("<Down>", _expand_popdown, add="+")
-
-        return var
-
     def _style_axes(self):
         self.ax.set_facecolor("#131822")
         self.ax.yaxis.set_ticks_position("both")
@@ -11180,20 +5442,6 @@ class KronosDesktopApp:
         threading.excepthook = _thread_exception_handler
         self._write_file_log("================================================================================")
         self._write_file_log("🚀 KHỞI ĐỘNG HỆ THỐNG SCALPING ĐA LUỒNG XAUUSD & BTCUSD (MT5 EXNESS)")
-
-    def _write_trace(self, pk: str, record: dict):
-        """Ghi 1 dòng JSON vào trace_YYYY-MM-DD.jsonl (chỉ gọi khi bật debug_trace). Lỗi ghi không ảnh hưởng giao dịch."""
-        try:
-            base = getattr(self, "_trace_dir", None) or os.path.join(LOG_DIR, "trace")
-            now = datetime.now()
-            rec = {"ts": now.strftime("%Y-%m-%d %H:%M:%S"), "run": getattr(self, "_trace_run", "live"), "profile": pk, **record}
-            line = json.dumps(rec, ensure_ascii=False, default=str)
-            with self._log_file_lock:
-                os.makedirs(base, exist_ok=True)
-                with open(os.path.join(base, f"trace_{now.strftime('%Y-%m-%d')}.jsonl"), "a", encoding="utf-8") as f:
-                    f.write(line + "\n")
-        except Exception:
-            pass
 
     def _write_file_log(self, text: str, is_error: bool = False):
         """Ghi nhật ký hoạt động và lỗi xuống ổ cứng an toàn đa luồng (Thread-Safe)."""
@@ -11279,9 +5527,8 @@ class KronosDesktopApp:
     def _realtime_tick_loop(self):
         if getattr(self, "_app_closing", False):
             return
-        # Bảo vệ Luồng Giao Diện Chính (Non-Blocking Lock): Nếu luồng ngầm đang tải dữ liệu MT5 nặng, bỏ qua nhịp này để UI luôn mượt 60 FPS
+        # Bảo vệ Luồng Giao Diện Chính (Non-Blocking Lock): luồng nền đang giữ khóa MT5 thì bỏ qua nhịp này
         if not self._mt5_lock.acquire(blocking=False):
-            self.__dict__.setdefault("_pb_cnt", {"busy": 0, "exc": 0})["busy"] += 1
             if not getattr(self, "_app_closing", False):
                 self.root.after(1000, self._realtime_tick_loop)
             return
@@ -11292,42 +5539,23 @@ class KronosDesktopApp:
             if mt5_ok:
                 active_pk = self.active_profile_key
                 symbol = self.symbol_var.get().strip()
-                tf_str = self.tf_var.get().strip()
-                ana_tf_str = self.analysis_tf_var.get().strip() or tf_str
+                tf_str = getattr(self, "chart_view_tf_by_profile", {}).get(active_pk) or self.tf_var.get().strip() or "M5"
                 with self._mt5_lock:
                     mt5.symbol_select(symbol, True)
                     acc = mt5.account_info()
                     tick = mt5.symbol_info_tick(symbol)
 
                 self.heartbeat_toggle = not self.heartbeat_toggle
-                dot = "🟢" if self.heartbeat_toggle else "🔵"
+                dot = "●" if self.heartbeat_toggle else "○"
                 now_str = datetime.now().strftime("%H:%M:%S")
-
                 tf_sec_map = {"M1": 60, "M5": 300, "M15": 900, "H1": 3600}
-                ana_sec = tf_sec_map.get(ana_tf_str, 300)
-
+                tf_sec = tf_sec_map.get(tf_str, 300)
                 if tick is not None:
                     spread = tick.ask - tick.bid
-                    rem_sec = ana_sec - (int(tick.time) % ana_sec)
+                    rem_sec = tf_sec - (int(tick.time) % tf_sec)
                     mins, secs = divmod(rem_sec, 60)
-                    ss_ui = self._ss_mode_on(active_pk)  # Buy Sell 2 đầu không canh vùng AI (16/12/2026)
-                    scan_state = ("BUY SELL 2 ĐẦU" if ss_ui else f"CANH VÙNG {tf_str}") if self.auto_loop_running else "CHỜ"
-                    tf_clock_tag = f"AI {ana_tf_str}" if ana_tf_str != tf_str else f"Nến {tf_str}"
-                    # Tiêu đề hộp tín hiệu: chế độ 2 đầu không chạy AI nên tiêu đề cũ 'ĐANG TẢI DỮ LIỆU & PHÂN TÍCH AI' đứng mãi
-                    try:
-                        if ss_ui:
-                            t_ss = (f"BOT BUY SELL 2 ĐẦU {'ĐANG CHẠY' if self.auto_loop_running else 'ĐANG DỪNG'} ({symbol}) - không dùng AI")
-                            if self.signal_title_lbl.cget("text") != t_ss:
-                                self.signal_title_lbl.config(text=t_ss, fg=GOLD_ACCENT)
-                            self.__dict__["_ss_title_shown"] = True
-                        elif self.__dict__.pop("_ss_title_shown", False):
-                            self.signal_title_lbl.config(
-                                text=self._sig_title or f"ĐANG TẢI DỮ LIỆU & PHÂN TÍCH AI ({symbol})...",
-                                fg=self._sig_color or GOLD_ACCENT)
-                    except Exception:
-                        pass
                     self.live_clock_lbl.config(
-                        text=f"{dot} {now_str} | [{active_pk}] Bid:{tick.bid:.2f} Ask:{tick.ask:.2f} (Spr:{spread:.2f}$) | ⏳{tf_clock_tag}: {mins:02d}p:{secs:02d}s [{scan_state}]"
+                        text=f"{dot} {now_str} | [{active_pk}] Bid:{tick.bid:.2f} Ask:{tick.ask:.2f} (Spr:{spread:.2f}$) | Nến {tf_str}: {mins:02d}p:{secs:02d}s"
                     )
 
                 if acc is not None:
@@ -11338,159 +5566,36 @@ class KronosDesktopApp:
                         fg=GREEN_UP if algo_on else RED_DOWN
                     )
 
-                pos_count, total_profit = self._update_open_positions_and_manage(symbol, profile_key=active_pk)
-                self._check_daily_profit_loss_limits(total_profit, tick, profile_key=active_pk)
-                if tick is not None:
-                    self._check_pending_pullback_order(symbol, tick, profile_key=active_pk)
-                    self._pb_heartbeat(active_pk, symbol, tick)
-                self._update_left_quick_info(symbol, tf_str, tick, pos_count, total_profit)
-                self._update_bot_status_bar(active_pk)
+                # Bảng thông tin phiên: mọi lệnh đang mở của mã biểu đồ (tay + copy)
+                sym_pos = self._positions_get_checked(symbol=symbol) or []
+                self._update_left_quick_info(symbol, tf_str, tick, len(sym_pos),
+                                             sum(float(getattr(p, "profit", 0.0) or 0.0) for p in sym_pos))
                 self._sync_self_to_active_ctx()
 
-                # Quản lý song song Tab còn lại ở chế độ chạy ngầm (Auto-Hòa vốn, Trailing Stop, Thoát đảo chiều, Chờ giá hồi, Giới hạn Lãi/Lỗ ngày)
-                bg_pk = "BTCUSD" if active_pk == "XAUUSD" else "XAUUSD"
-                bg_sym = str(self.profile_settings.get(bg_pk, {}).get("symbol", "")).strip()
-                if bg_sym:
-                    with self._mt5_lock:
-                        mt5.symbol_select(bg_sym, True)
-                        bg_tick = mt5.symbol_info_tick(bg_sym)
-                    _, bg_profit = self._update_open_positions_and_manage(bg_sym, profile_key=bg_pk)
-                    self._check_daily_profit_loss_limits(bg_profit, bg_tick, profile_key=bg_pk)
-                    if bg_tick is not None:
-                        self._check_pending_pullback_order(bg_sym, bg_tick, profile_key=bg_pk)
-                        self._pb_heartbeat(bg_pk, bg_sym, bg_tick)
-
-                # Lệnh ẢO: khớp SL/TP theo tick thật (01/12/2026)
-                self._paper_tick()
-                # Quản lý lệnh vào tay (tab LỆNH TAY, bật/tắt riêng, chạy cả khi bot đang dừng)
+                # Quản lý lệnh vào tay (tab LỆNH TAY, bật/tắt riêng từng mã)
                 self._manual_mgr_tick()
-                # Copy kèo Telegram (tab COPY KÈO): dời SL về Entry cho lệnh copy, chạy cả khi bot đang dừng
+                # Copy kèo Telegram (tab COPY KÈO)
                 self._sigcopy_tick()
-                # Cảnh báo giá Telegram (lệnh 'cb', 06/12/2026): chạy cả khi bot đang dừng
+                # Cảnh báo giá Telegram (lệnh 'cb', 06/12/2026)
                 self._pa_tick()
-                # Hẹn chốt 50% theo mức giá (<ID> chot 50 <giá>, 15/12/2026): chạy cho mọi lệnh (tay & kèo), cả khi bot dừng
+                # Hẹn chốt 50% theo mức giá (<ID> chot 50 <giá>, 15/12/2026): mọi lệnh tay & kèo
                 self._p50_tick()
-                # Lệnh chờ 2 đầu (08/12/2026): 1 bên khớp thì hủy bên kia, chạy cả khi bot đang dừng
-                self._ss_tick()
 
-                # Đang xem màn hình Backtest (biểu đồ live bị ẩn): không vẽ biểu đồ live để luồng giao diện rảnh cho biểu đồ Backtest.
-                # Chỉ là vẽ; quản lý lệnh live ở trên vẫn chạy mỗi giây. Quay lại tab live -> _on_tab_changed vẽ lại ngay.
-                # Vẽ biểu đồ mỗi 1 giây (trước đây 2 giây do chỉ vẽ ở nhịp heartbeat chẵn)
-                if self.realtime_chart_var.get() and not self.is_analyzing and self._drag_start_px is None \
-                        and not self._bt_workspace_shown():
+                # Vẽ biểu đồ mỗi 1 giây (không vẽ khi đang kéo biểu đồ)
+                if self.realtime_chart_var.get() and self._drag_start_px is None:
                     self._refresh_realtime_chart(symbol, tf_str)
         except Exception as e:
             self.log_error("REALTIME_TICK_LOOP", e, show_in_ui=False)
-            self._pb_note_exception(e)
         finally:
             if not getattr(self, "_app_closing", False):
                 self.root.after(1000, self._realtime_tick_loop)
 
-    def _get_today_deals_stats(self, symbol: str = None, tick=None, profile_key: str = None) -> tuple:
-        """Tính tổng Lãi/Lỗ đã chốt (Realized PnL) và chuỗi lệnh thua liên tiếp trong ngày hôm nay theo Giờ Việt Nam (GMT+7) cho Bot."""
-        if not MT5_AVAILABLE:
-            return 0.0, 0, None
-        pk = profile_key or self._resolve_profile_by_symbol(symbol)
-        target_magic = self._get_profile_magic_number(pk)
-        sym_key = f"{symbol or '__ALL__'}_{target_magic}"
-        now_mono = time.monotonic()
-        cached_entry = self._cached_deals_by_sym.get(sym_key)
-        if cached_entry is not None and (now_mono - cached_entry[0]) < 10.0:
-            return cached_entry[1]
-        try:
-            # Lấy ngày hôm nay theo Giờ Việt Nam (GMT+7, Asia/Ho_Chi_Minh)
-            vn_now = datetime.now(tz=VN_TZ)
-            vn_today_str = vn_now.strftime("%Y-%m-%d")
-            # Điểm bắt đầu ngày hôm nay 00:00:00 (giờ VN) quy đổi sang timestamp UTC
-            vn_today_start = vn_now.replace(hour=0, minute=0, second=0, microsecond=0)
-            vn_today_start_ts = int(vn_today_start.timestamp())
-
-            # Quét deals từ trước 00:00:00 VN (trừ 2 giờ dự phòng) đến hiện tại + 2 giờ
-            query_from = datetime.fromtimestamp(vn_today_start_ts - 7200)
-            query_to = datetime.fromtimestamp(int(time.time()) + 7200)
-            with self._mt5_lock:
-                deals = mt5.history_deals_get(query_from, query_to)
-                if deals is None:
-                    try:
-                        _hd_err = mt5.last_error()
-                    except Exception:
-                        _hd_err = None
-                    if _hd_err and _hd_err[0] == 1:  # None kèm mã 1 = không có deal nào (không phải lỗi đọc)
-                        deals = ()
-            if deals is None:
-                if cached_entry is None:
-                    # A10: chưa từng đọc được lịch sử -> số 0 là "không xác định": chặn mở lệnh mới cho đến khi đọc được
-                    self.profile_ctx[pk]["deals_unknown"] = True
-                return cached_entry[1] if cached_entry is not None else (0.0, 0, None)
-
-            entry_by_pos = {}
-            for d in deals:
-                if d.entry == mt5.DEAL_ENTRY_IN:
-                    entry_by_pos[d.position_id] = d
-
-            realized = 0.0
-            consec_losses = 0
-            last_loss_deal = None
-            # Lệnh bot 2 đầu cùng loại thật/ảo (16/12/2026, người dùng duyệt): cộng vào lãi/lỗ ngày để Lãi ngày / Cắt lỗ ngày
-            # dừng được cả Siêu Scalp; KHÔNG tính vào chuỗi thua của AI
-            ss_like = self._ss_magic_like(target_magic)
-            for d in deals:
-                if symbol and d.symbol and d.symbol != symbol:
-                    continue
-                # Quy đổi thời gian thực hiện deal d.time sang Giờ Việt Nam (GMT+7)
-                d_vn_dt = datetime.fromtimestamp(int(d.time), tz=VN_TZ)
-                if d_vn_dt.strftime("%Y-%m-%d") != vn_today_str:
-                    continue
-                if d.type in (mt5.DEAL_TYPE_BUY, mt5.DEAL_TYPE_SELL) and d.entry in (
-                    mt5.DEAL_ENTRY_OUT,
-                    mt5.DEAL_ENTRY_INOUT,
-                    getattr(mt5, "DEAL_ENTRY_OUT_BY", 3),
-                ):
-                    pos_magic = self._resolve_position_magic(d.position_id, entry_by_pos)
-                    if pos_magic is None:
-                        continue
-                    is_ss_deal = (pos_magic == ss_like)
-                    if pos_magic != target_magic and not is_ss_deal:
-                        continue
-                    net_pnl = float(d.profit + d.swap + d.commission + getattr(d, "fee", 0.0))
-                    realized += net_pnl
-                    if is_ss_deal:
-                        continue
-                    if net_pnl < -0.05:
-                        consec_losses += 1
-                        last_loss_deal = d
-                    elif net_pnl > 0.05:
-                        consec_losses = 0
-                        last_loss_deal = None
-            res_stats = (realized, consec_losses, last_loss_deal)
-            self.profile_ctx[pk]["deals_unknown"] = False
-            self._cached_deals_by_sym[sym_key] = (now_mono, res_stats)
-            self._cached_deals_stats = res_stats
-            self._last_deals_check_ts = now_mono
-            return res_stats
-        except Exception as e:
-            self.log_error("GET_TODAY_DEALS_STATS", e, show_in_ui=False)
-            if cached_entry is None:
-                try:
-                    self.profile_ctx[pk]["deals_unknown"] = True  # A10: fail-closed khi chưa có số liệu
-                except Exception:
-                    pass
-            return cached_entry[1] if cached_entry is not None else (0.0, 0, None)
-
-    def _get_closed_deals_by_range(self, symbol: str = None, start_date_str: str = None, end_date_str: str = None, use_cache: bool = True, profile_key: str = None, magic_scope: str = "PROFILE", store_cache: bool = True) -> list:
+    def _get_closed_deals_by_range(self, symbol: str = None, start_date_str: str = None, end_date_str: str = None, use_cache: bool = True, profile_key: str = None, magic_scope: str = "ALL", store_cache: bool = True) -> list:
         """Lấy danh sách các lệnh đã đóng theo khoảng ngày (theo giờ VN GMT+7) kèm phân loại WIN / LOSS / BE+ cho Bot."""
         if not MT5_AVAILABLE:
             return []
-        # D2: Lấy magic number cần lọc theo magic_scope
-        magic_xau = self._get_profile_magic_number("XAUUSD")
-        magic_btc = self._get_profile_magic_number("BTCUSD")
-        if magic_scope == "PROFILE":
-            pk_d = profile_key or self._resolve_profile_by_symbol(symbol)
-            target_magic = self._get_profile_magic_number(pk_d)
-        elif magic_scope == "BOT_ALL":
-            target_magic = None  # dùng riêng bên dưới
-        else:  # "ALL"
-            target_magic = None
+        # 18/12/2026 (bỏ bot tự động): không lọc Magic, lấy mọi lệnh (tay, copy kèo) của mã
+        target_magic = None
         sym_key = f"{symbol or '__ALL__'}_{target_magic}"
         now_mono = time.monotonic()
         vn_now = datetime.now(tz=VN_TZ)
@@ -11559,20 +5664,6 @@ class KronosDesktopApp:
             for d in closed_deals:
                 if symbol and symbol != "Tất cả" and d.symbol and d.symbol != symbol:
                     continue
-                if magic_scope == "PROFILE":
-                    pos_magic = self._resolve_position_magic(d.position_id, entry_by_pos)
-                    if pos_magic is None:
-                        continue
-                    if pos_magic != target_magic and pos_magic != self._ss_magic_like(target_magic):
-                        continue
-                elif magic_scope == "BOT_ALL":
-                    pos_magic = self._resolve_position_magic(d.position_id, entry_by_pos)
-                    if pos_magic is None:
-                        continue
-                    # Gồm cả lệnh bot 2 đầu cùng loại thật/ảo (lịch sử mã 'Tất cả' bị sót, 08/12/2026)
-                    if pos_magic not in (magic_xau, magic_btc, self._ss_magic_like(magic_xau), self._ss_magic_like(magic_btc)):
-                        continue
-                # else "ALL": không lọc magic, bao gồm cả lệnh tay
                 d_vn_dt = datetime.fromtimestamp(int(d.time), tz=VN_TZ)
                 deal_date = d_vn_dt.date()
                 if not (start_d <= deal_date <= end_d):
@@ -11758,503 +5849,15 @@ class KronosDesktopApp:
                 pass
         return None
 
-    def _get_today_closed_deals(self, symbol: str = None, profile_key: str = None, magic_scope: str = "PROFILE") -> list:
+    def _get_today_closed_deals(self, symbol: str = None, profile_key: str = None, magic_scope: str = "ALL") -> list:
         """Lấy danh sách các lệnh đã đóng hôm nay (theo giờ VN GMT+7) cho Bot."""
         today_s = datetime.now(tz=VN_TZ).strftime("%Y-%m-%d")
         return self._get_closed_deals_by_range(symbol=symbol, start_date_str=today_s, end_date_str=today_s, use_cache=True, profile_key=profile_key, magic_scope=magic_scope)
-
-    def _check_daily_profit_loss_limits(self, floating_profit: float, tick=None, profile_key: str = None):
-        """Kiểm tra mục tiêu Lãi ngày / Cắt lỗ ngày (USD) & Tạm ngừng sau chuỗi thua liên tiếp cho từng Tab (XAUUSD / BTCUSD) theo Giờ Việt Nam (GMT+7)."""
-        pk = profile_key or self.active_profile_key
-        cfg = self._get_profile_cfg(pk)
-        ctx = self.profile_ctx[pk]
-        today_str = datetime.now(tz=VN_TZ).strftime("%Y-%m-%d")
-        symbol = str(cfg.get("symbol", "")).strip()
-        realized_pnl, consec_losses, last_loss_deal = self._get_today_deals_stats(symbol=symbol, tick=tick, profile_key=pk)
-        total_daily_pnl = realized_pnl + floating_profit
-        ctx["cached_daily_pnl"] = total_daily_pnl
-        ctx["consec_loss_count"] = consec_losses
-
-        if not symbol:
-            self._write_file_log(f"[{pk}] Symbol rỗng trong _check_daily_profit_loss_limits -> Bỏ qua kiểm tra giới hạn.", is_error=True)
-            return
-
-        try:
-            daily_tp = max(float(cfg.get("daily_tp_usd", 0.0)), 0.0)
-        except ValueError:
-            daily_tp = 0.0
-        try:
-            daily_sl = max(abs(float(cfg.get("daily_sl_usd", 0.0))), 0.0)
-        except ValueError:
-            daily_sl = 0.0
-        try:
-            max_consec_loss = max(int(float(cfg.get("max_consec_loss", 0))), 0)
-        except ValueError:
-            max_consec_loss = 0
-        try:
-            cooldown_mins = max(float(cfg.get("cooldown_mins", 30.0)), 0.0)
-        except ValueError:
-            cooldown_mins = 0.0
-        ana_tf_str = str(cfg.get("analysis_tf", "M15")).strip()
-        ana_tf_mins = self._get_tf_minutes(ana_tf_str)
-        fast_sl_threshold_sec = ana_tf_mins * 60
-        try:
-            fast_sl_cd_candles = max(float(cfg.get("fast_sl_cooldown_candles", cfg.get("fast_sl_cooldown_mins", 1.0))), 0.0)
-        except ValueError:
-            fast_sl_cd_candles = 0.0
-
-        is_auto_active = self.auto_loop_running if pk == self.active_profile_key else bool(ctx.get("auto_loop_running", False))
-
-        # 1. Xử lý Tạm ngừng sau chuỗi lệnh thua liên tiếp (= 0 là tắt)
-        if max_consec_loss == 0 or cooldown_mins == 0.0:
-            if ctx["cooldown_until"] is not None:
-                ctx["cooldown_until"] = None
-                if pk == self.active_profile_key:
-                    self.cooldown_until = None
-                self.log(f"[{pk}] Đã tắt bộ đếm tạm ngừng sau chuỗi thua (thông số = 0).")
-        else:
-            if ctx["cooldown_until"] is not None and datetime.now() >= ctx["cooldown_until"]:
-                ctx["cooldown_until"] = None
-                if pk == self.active_profile_key:
-                    self.cooldown_until = None
-                self.log(f"[{pk}] Hết thời gian tạm nghỉ chuỗi thua -> Tiếp tục giao dịch tự động.")
-                self.show_toast(f"[{pk}] Hết tạm nghỉ chuỗi thua -> Tự động tiếp tục!", is_error=False, duration_ms=2500)
-                if is_auto_active and not ctx.get("is_analyzing", False):
-                    self.enqueue_ai_scan(profile_key=pk, reason="COOLDOWN_EXPIRED")
-
-            if consec_losses >= max_consec_loss and last_loss_deal is not None:
-                if ctx["last_cooldown_deal_ticket"] != last_loss_deal.ticket:
-                    now_ts = int(time.time())
-                    # A45: last_loss_deal.time là giờ SERVER; đổi về UTC trước khi so với now_ts
-                    srv_off_cd = int(self._server_offset_sec(symbol))
-                    elapsed_sec = max(0, now_ts - (int(last_loss_deal.time) - srv_off_cd))
-                    total_cd_sec = cooldown_mins * 60.0
-                    ctx["last_cooldown_deal_ticket"] = last_loss_deal.ticket
-                    if elapsed_sec < total_cd_sec:
-                        rem_sec = total_cd_sec - elapsed_sec
-                        ctx["cooldown_until"] = datetime.now() + timedelta(seconds=rem_sec)
-                        ctx["pending_pullback_order"] = None
-                        self.log(
-                            f"[{pk} - Tạm nghỉ chuỗi thua] Thua liên tiếp {consec_losses} lệnh -> "
-                            f"Tạm nghỉ {cooldown_mins:.0f}p (đến {ctx['cooldown_until'].strftime('%H:%M:%S')})."
-                        )
-
-        # 1.5. Xử lý Tạm ngừng khi có lệnh dính SL nhanh (< 1 nến AI, = 0 là tắt)
-        if fast_sl_cd_candles == 0.0:
-            if ctx.get("fast_sl_cooldown_until") is not None:
-                ctx["fast_sl_cooldown_until"] = None
-                if pk == self.active_profile_key:
-                    self.fast_sl_cooldown_until = None
-                self.log(f"[{pk}] Đã tắt tạm nghỉ do SL nhanh (thông số = 0).")
-        else:
-            if ctx.get("fast_sl_cooldown_until") is not None and datetime.now() >= ctx["fast_sl_cooldown_until"]:
-                ctx["fast_sl_cooldown_until"] = None
-                if pk == self.active_profile_key:
-                    self.fast_sl_cooldown_until = None
-                self.log(f"[{pk}] Hết thời gian tạm nghỉ SL nhanh ({fast_sl_cd_candles:.0f} nến {ana_tf_str}) -> Tiếp tục giao dịch tự động.")
-                self.show_toast(f"[{pk}] Hết tạm nghỉ SL nhanh -> Tự động tiếp tục!", is_error=False, duration_ms=2500)
-                if is_auto_active and not ctx.get("is_analyzing", False):
-                    self.enqueue_ai_scan(profile_key=pk, reason="COOLDOWN_EXPIRED")
-
-            closed_deals = self._get_today_closed_deals(symbol=symbol)
-            for cd in closed_deals:
-                if cd.get("is_sl_loss") and (0 <= cd.get("duration_sec", -1) < fast_sl_threshold_sec):
-                    last_ticket = cd.get("ticket")
-                    if ctx.get("last_fast_sl_deal_ticket") != last_ticket:
-                        now_ts = int(time.time())
-                        # A45: close_ts là giờ SERVER; đổi về UTC (mặc định = bây giờ theo giờ server)
-                        srv_off_fs = int(self._server_offset_sec(symbol))
-                        close_ts = cd.get("close_ts", now_ts + srv_off_fs)
-                        elapsed_sec = max(0, now_ts - (int(close_ts) - srv_off_fs))
-                        total_cd_sec = fast_sl_cd_candles * ana_tf_mins * 60.0
-                        ctx["last_fast_sl_deal_ticket"] = last_ticket
-                        if elapsed_sec < total_cd_sec:
-                            rem_sec = total_cd_sec - elapsed_sec
-                            ctx["fast_sl_cooldown_until"] = datetime.now() + timedelta(seconds=rem_sec)
-                            # fast_sl_same_dir (mặc định TẮT): chỉ nghỉ chiều của lệnh vừa SL nhanh, chiều ngược vẫn vào
-                            fs_dir = cd.get("type") if (self._fast_sl_same_dir_on(cfg) and cd.get("type") in ("BUY", "SELL")) else None
-                            ctx["fast_sl_cooldown_dir"] = fs_dir
-                            _pp = ctx.get("pending_pullback_order")
-                            if fs_dir is None or (_pp is not None and _pp.get("action") == fs_dir):
-                                ctx["pending_pullback_order"] = None
-                                if pk == self.active_profile_key:
-                                    self.pending_pullback_order = None
-                            dur_display = cd.get("duration", f"{cd.get('duration_sec', 0)}s")
-                            cd_mins_total = fast_sl_cd_candles * ana_tf_mins
-                            dir_note = f", chỉ chiều {fs_dir}" if fs_dir else ""
-                            self.log(
-                                f"[{pk} - Tạm nghỉ SL nhanh] Lệnh #{last_ticket} dính SL sau {dur_display} (< 1 nến {ana_tf_str}) -> "
-                                f"Tạm nghỉ {fast_sl_cd_candles:.0f} nến {ana_tf_str} ({cd_mins_total:.0f}p, đến {ctx['fast_sl_cooldown_until'].strftime('%H:%M:%S')}{dir_note})."
-                            )
-                            self.show_toast(
-                                f"[{pk}] Lệnh #{last_ticket} SL nhanh -> Tạm nghỉ {fast_sl_cd_candles:.0f} nến {ana_tf_str} ({cd_mins_total:.0f}p)",
-                                is_error=True,
-                                duration_ms=3000
-                            )
-                    break
-
-        # 1.6. Nghỉ 1 chiều sau 2 lệnh SL liên tiếp cùng chiều (sl_dir_pause_mins, 0 = tắt)
-        try:
-            self._sl_dir_pause_step(pk, cfg, ctx, symbol, is_auto_active)
-        except Exception as e:
-            self.log_error(f"SL_DIR_PAUSE_{pk}", e, show_in_ui=False)
-
-        # 1.7. Xử lý Tạm nghỉ sau khi chốt lời chùm lệnh (Basket Cooldown)
-        if ctx.get("basket_cooldown_until") is not None and datetime.now() >= ctx["basket_cooldown_until"]:
-            ctx["basket_cooldown_until"] = None
-            if pk == self.active_profile_key:
-                self.basket_cooldown_until = None
-            self.log(f"[{pk}] Hết thời gian nghỉ sau chốt chùm -> Tiếp tục giao dịch tự động.")
-            self.show_toast(f"[{pk}] Hết tạm nghỉ chốt chùm -> Tự động tiếp tục!", is_error=False, duration_ms=2500)
-            if is_auto_active and not ctx.get("is_analyzing", False):
-                self.enqueue_ai_scan(profile_key=pk, reason="COOLDOWN_EXPIRED")
-
-        # 2. Sang ngày mới theo giờ Việt Nam -> Tự động mở khóa giao dịch
-        if ctx["daily_limit_locked_date"] is not None and ctx["daily_limit_locked_date"] != today_str:
-            ctx["daily_limit_locked_date"] = None
-            ctx["daily_limit_reason"] = ""
-            ctx["daily_limit_locked_kind"] = None
-            ctx["daily_limit_locked_threshold"] = 0.0
-            if pk == self.active_profile_key:
-                self.daily_limit_locked_date = None
-                self.daily_limit_reason = ""
-                self.daily_limit_locked_kind = None
-                self.daily_limit_locked_threshold = 0.0
-            self.log(f"[{pk}] Sang ngày giao dịch mới (00:00 GMT+7) -> Mở lại giao dịch tự động.")
-            if is_auto_active and not ctx.get("is_analyzing", False):
-                self.enqueue_ai_scan(profile_key=pk, reason="NEW_DAY_UNLOCKED")
-
-        # Chỉ mở khóa trong ngày khi người dùng THAY ĐỔI ngưỡng tương ứng (về 0 hoặc khác giá trị đã lưu)
-        # và PnL hiện tại không còn chạm ngưỡng mới. Tuyệt đối không mở khóa chỉ vì PnL dao động tạm thời.
-        if ctx["daily_limit_locked_date"] == today_str:
-            locked_kind = ctx.get("daily_limit_locked_kind")
-            locked_thresh = float(ctx.get("daily_limit_locked_threshold") or 0.0)
-            threshold_changed = False
-            still_breached = False
-
-            if locked_kind == "TP":
-                if abs(daily_tp - locked_thresh) > 1e-4:
-                    threshold_changed = True
-                still_breached = (daily_tp > 0.0 and total_daily_pnl >= daily_tp)
-            elif locked_kind == "SL":
-                if abs(daily_sl - locked_thresh) > 1e-4:
-                    threshold_changed = True
-                still_breached = (daily_sl > 0.0 and total_daily_pnl <= -daily_sl)
-            else:
-                tp_still_hit = (daily_tp > 0.0 and total_daily_pnl >= daily_tp)
-                sl_still_hit = (daily_sl > 0.0 and total_daily_pnl <= -daily_sl)
-                still_breached = tp_still_hit or sl_still_hit
-                threshold_changed = not still_breached
-
-            if threshold_changed and not still_breached:
-                ctx["daily_limit_locked_date"] = None
-                ctx["daily_limit_reason"] = ""
-                ctx["daily_limit_locked_kind"] = None
-                ctx["daily_limit_locked_threshold"] = 0.0
-                if pk == self.active_profile_key:
-                    self.daily_limit_locked_date = None
-                    self.daily_limit_reason = ""
-                    self.daily_limit_locked_kind = None
-                    self.daily_limit_locked_threshold = 0.0
-                self.log(f"🔓 [{pk}] Đã mở khóa giao dịch trong ngày (người dùng thay đổi ngưỡng Lãi/Lỗ ngày: {locked_thresh:.1f}$ -> {(daily_tp if locked_kind == 'TP' else daily_sl):.1f}$).")
-                if is_auto_active and not ctx.get("is_analyzing", False):
-                    self.enqueue_ai_scan(profile_key=pk, reason="DAILY_LIMIT_UNLOCKED")
-
-        # Kiểm tra chạm mức Chốt lời ngày (nếu > 0)
-        if daily_tp > 0.0 and total_daily_pnl >= daily_tp and ctx["daily_limit_locked_date"] != today_str:
-            ctx["daily_limit_locked_date"] = today_str
-            ctx["daily_limit_reason"] = f"Đạt Lãi ngày ({total_daily_pnl:+.2f}$ >= +{daily_tp:.1f}$)"
-            ctx["daily_limit_locked_kind"] = "TP"
-            ctx["daily_limit_locked_threshold"] = daily_tp
-            ctx["pending_pullback_order"] = None
-            failed_close = self._daily_limit_close_bot_positions(pk, symbol, ctx)
-            self._cached_deals_by_sym.clear()
-            self._cached_closed_deals_map.clear()
-            if failed_close == 0:
-                self.log(f"🏆 [{pk} - QUẢN LÝ VỐN NGÀY] {ctx['daily_limit_reason']} -> Đã chốt toàn bộ lệnh {symbol} & DỪNG GIAO DỊCH hết hôm nay!")
-            else:
-                self.log(f"🏆 [{pk} - QUẢN LÝ VỐN NGÀY] {ctx['daily_limit_reason']} -> DỪNG GIAO DỊCH hết hôm nay nhưng còn {failed_close} lệnh bot chưa đóng được, sẽ thử lại (>= 5 giây/lần).")
-
-        # Kiểm tra chạm mức Cắt lỗ ngày (nếu > 0)
-        elif daily_sl > 0.0 and total_daily_pnl <= -daily_sl and ctx["daily_limit_locked_date"] != today_str:
-            ctx["daily_limit_locked_date"] = today_str
-            ctx["daily_limit_reason"] = f"Chạm Cắt lỗ ngày ({total_daily_pnl:+.2f}$ <= -{daily_sl:.1f}$)"
-            ctx["daily_limit_locked_kind"] = "SL"
-            ctx["daily_limit_locked_threshold"] = daily_sl
-            ctx["pending_pullback_order"] = None
-            failed_close = self._daily_limit_close_bot_positions(pk, symbol, ctx)
-            self._cached_deals_by_sym.clear()
-            self._cached_closed_deals_map.clear()
-            if failed_close == 0:
-                self.log(f"[{pk} - Quản lý vốn ngày] {ctx['daily_limit_reason']} -> Đã đóng toàn bộ lệnh {symbol} & dừng giao dịch hôm nay.")
-            else:
-                self.log(f"[{pk} - Quản lý vốn ngày] {ctx['daily_limit_reason']} -> Dừng giao dịch hôm nay nhưng còn {failed_close} lệnh bot chưa đóng được, sẽ thử lại (>= 5 giây/lần).")
-
-        # A02: thử lại đóng lệnh BOT nếu lần đóng khi chạm ngưỡng chưa hết lệnh (<= 1 lần / 5 giây, log <= 1 lần / 15 giây)
-        if ctx.get("daily_limit_pending_close"):
-            if ctx["daily_limit_locked_date"] != today_str:
-                ctx["daily_limit_pending_close"] = False  # đã mở khóa (sang ngày mới / đổi ngưỡng): không đóng lệnh nữa
-            elif time.monotonic() - ctx.get("daily_close_last_try", -1e9) >= 5.0:
-                failed_close = self._daily_limit_close_bot_positions(pk, symbol, ctx)
-                now_m = time.monotonic()
-                if failed_close == 0:
-                    self.log(f"✅ [{pk} - Quản lý vốn ngày] Đã đóng hết lệnh bot {symbol} sau khi thử lại.")
-                elif now_m - ctx.get("daily_close_last_log", -1e9) >= 15.0:
-                    ctx["daily_close_last_log"] = now_m
-                    self.log(f"⚠️ [{pk} - Quản lý vốn ngày] Còn {failed_close} lệnh bot {symbol} chưa đóng được -> thử lại sau 5 giây.")
-
-        if pk == self.active_profile_key:
-            self.cached_daily_pnl = ctx["cached_daily_pnl"]
-            self.consec_loss_count = ctx["consec_loss_count"]
-            self.cooldown_until = ctx["cooldown_until"]
-            self.last_cooldown_deal_ticket = ctx["last_cooldown_deal_ticket"]
-            self.fast_sl_cooldown_until = ctx.get("fast_sl_cooldown_until")
-            self.last_fast_sl_deal_ticket = ctx.get("last_fast_sl_deal_ticket")
-            self.daily_limit_locked_date = ctx["daily_limit_locked_date"]
-            self.daily_limit_reason = ctx["daily_limit_reason"]
-            self.daily_limit_locked_kind = ctx.get("daily_limit_locked_kind")
-            self.daily_limit_locked_threshold = float(ctx.get("daily_limit_locked_threshold") or 0.0)
-            self.pending_pullback_order = ctx["pending_pullback_order"]
-
-    def _daily_limit_close_bot_positions(self, pk: str, symbol: str, ctx: dict) -> int:
-        """A02: đóng các lệnh BOT của profile (lọc Magic qua _get_bot_positions, không đụng lệnh tay) và KIỂM TRA kết quả.
-        Trả số lệnh bot chưa đóng được; đặt/xóa cờ ctx["daily_limit_pending_close"] để các vòng sau thử lại."""
-        ctx["daily_close_last_try"] = time.monotonic()
-        failed = 0
-        for pos in (self._get_bot_positions(symbol, profile_key=pk) or []):
-            try:
-                ok_c, _msg = self._close_single_pos(pos, "DAILY")
-            except Exception:
-                ok_c = False
-            if not ok_c:
-                failed += 1
-        ctx["daily_limit_pending_close"] = failed > 0
-        return failed
-
-    def _is_daily_limit_locked(self, profile_key: str = None) -> bool:
-        pk = profile_key or self.active_profile_key
-        locked_d = self.daily_limit_locked_date if pk == self.active_profile_key else self.profile_ctx[pk].get("daily_limit_locked_date")
-        return locked_d == datetime.now(tz=VN_TZ).strftime("%Y-%m-%d")
-
-    def _fast_sl_same_dir_on(self, cfg: dict) -> bool:
-        return self._cfg_flag(cfg, "fast_sl_same_dir")
 
     @staticmethod
     def _cfg_flag(cfg: dict, key: str) -> bool:
         """Đọc ô tích cấu hình (bool hoặc chuỗi 'True'/'1' từ file/--set); thiếu khóa = TẮT."""
         return str(cfg.get(key, False)).strip().lower() in ("1", "true", "yes", "on")
-
-    # ── Tự chấm điểm AI (khóa ai_selfcheck_n, mặc định TẮT; người dùng duyệt 24/11/2026) ──
-    _SELFCHECK_TF_MINUTES = {"M1": 1, "M5": 5, "M15": 15, "M30": 30, "H1": 60, "H4": 240}
-
-    def _ai_selfcheck_path(self) -> str:
-        return os.path.join(SETTINGS_DIR, "ai_selfcheck_state.json")
-
-    def _ai_selfcheck_state(self, pk: str) -> dict:
-        """Trạng thái chấm điểm của profile (ctx). App thật: lần đầu nạp từ file để tắt/mở app không mất điểm."""
-        ctx = self.profile_ctx[pk]
-        st = ctx.get("_ai_selfcheck")
-        if st is None:
-            st = selfcheck_new_state()
-            if self.__dict__.get("_ai_selfcheck_persist"):
-                try:
-                    with open(self._ai_selfcheck_path(), "r", encoding="utf-8") as f:
-                        st = selfcheck_clean_state(json.load(f).get(pk))
-                except Exception:
-                    st = selfcheck_new_state()
-            ctx["_ai_selfcheck"] = st
-        return st
-
-    def _ai_selfcheck_save(self):
-        if not self.__dict__.get("_ai_selfcheck_persist"):
-            return
-        try:
-            data = {pk: c.get("_ai_selfcheck") for pk, c in self.profile_ctx.items() if c.get("_ai_selfcheck") is not None}
-            path = self._ai_selfcheck_path()
-            os.makedirs(os.path.dirname(path), exist_ok=True)
-            tmp = path + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(data, f)
-            os.replace(tmp, path)
-        except Exception as ex:
-            self._write_file_log(f"[AI_SELFCHECK] Không ghi được ai_selfcheck_state.json: {type(ex).__name__}", is_error=True)
-
-    def _ai_selfcheck_update(self, pk: str, cfg: dict, candle_time, close: float, action, analysis_tf: str):
-        """Gọi mỗi lần AI phân tích xong 1 nến: chấm các tín hiệu cũ, ghi tín hiệu lần này (luôn chấm kể cả khi tắt,
-        để bật lên là có sẵn điểm). Trả kết quả selfcheck_step; "paused" chỉ True khi ai_selfcheck_n > 0."""
-        try:
-            try:
-                n = max(int(float(cfg.get("ai_selfcheck_n", 0) or 0)), 0)
-            except (TypeError, ValueError):
-                n = 0
-            try:
-                wait_c = max(int(float(cfg.get("ai_selfcheck_candles", 3) or 3)), 1)
-            except (TypeError, ValueError):
-                wait_c = 3
-            try:
-                min_pct = min(max(float(cfg.get("ai_selfcheck_min_pct", 50) or 50), 1.0), 100.0)
-            except (TypeError, ValueError):
-                min_pct = 50.0
-            tf_min = self._SELFCHECK_TF_MINUTES.get(str(analysis_tf).strip().upper(), 5)
-            ctx = self.profile_ctx[pk]
-            res = selfcheck_step(self._ai_selfcheck_state(pk), candle_time, close, action, tf_min, n,
-                                 wait_candles=wait_c, min_pct=min_pct)
-            if res["changed"]:
-                self._ai_selfcheck_save()
-            was_paused = bool(ctx.get("_ai_selfcheck_paused", False))
-            if res["paused"]:
-                ctx["_ai_selfcheck_msg"] = (f"Tạm nghỉ: AI gần đây đúng {res['correct']}/{res['total']} tín hiệu "
-                                            f"(cần >= {min_pct:.0f}%) - tự chạy lại khi AI đúng trở lại")
-                if not was_paused:
-                    self.log(f"[{pk} - Tự chấm điểm AI] {res['total']} tín hiệu gần nhất AI chỉ đúng {res['correct']} "
-                             f"(< {min_pct:.0f}%) -> Tạm nghỉ vào lệnh mới; lệnh đang mở vẫn quản lý, AI vẫn được chấm điểm tiếp.")
-            else:
-                ctx["_ai_selfcheck_msg"] = ""
-                if was_paused:
-                    self.log(f"[{pk} - Tự chấm điểm AI] AI đúng trở lại ({res['correct']}/{res['total']} tín hiệu gần nhất) "
-                             f"-> Vào lệnh bình thường." if n > 0 else f"[{pk} - Tự chấm điểm AI] Đã tắt -> Vào lệnh bình thường.")
-            ctx["_ai_selfcheck_paused"] = bool(res["paused"])
-            return res
-        except Exception as e:
-            self.log_error(f"AI_SELFCHECK_{pk}", e, show_in_ui=False)
-            return None
-
-    def _sl_dir_pause_step(self, pk: str, cfg: dict, ctx: dict, symbol: str, is_auto_active: bool):
-        """Nghỉ 1 chiều (người dùng yêu cầu 10/12/2026): 2 lần liên tiếp lệnh bot cùng chiều chạm đúng SL trong ngày
-        -> ngưng vào chiều đó sl_dir_pause_mins phút (0 = tắt), chiều ngược vẫn vào. Chỉ lệnh sàn đóng tại SL và lỗ thật
-        (is_sl_loss + LOSS) mới tính; lệnh cùng chiều đóng trong cùng 60 giây (lệnh nhồi) = 1 lần; lệnh đóng khác xen giữa
-        (chiều ngược, chốt lời, BE, bot tự đóng) cắt chuỗi; đủ 2 lần thì nghỉ và đếm lại từ 0. Trạng thái chỉ ở ctx."""
-        try:
-            mins = max(float(cfg.get("sl_dir_pause_mins", 0) or 0), 0.0)
-        except (TypeError, ValueError):
-            mins = 0.0
-        if mins <= 0:
-            if ctx.get("sl_dir_pause_until") is not None:
-                ctx["sl_dir_pause_until"] = None
-                ctx["sl_dir_pause_dir"] = None
-                self.log(f"[{pk}] Đã tắt nghỉ 1 chiều sau 2 lệnh SL liên tiếp (thông số = 0).")
-            return
-        until = ctx.get("sl_dir_pause_until")
-        if until is not None and datetime.now() >= until:
-            d0 = ctx.get("sl_dir_pause_dir")
-            ctx["sl_dir_pause_until"] = None
-            ctx["sl_dir_pause_dir"] = None
-            self.log(f"[{pk}] Hết nghỉ chiều {d0} (2 lệnh SL liên tiếp) -> Vào lệnh chiều {d0} trở lại.")
-            if is_auto_active and not ctx.get("is_analyzing", False):
-                self.enqueue_ai_scan(profile_key=pk, reason="COOLDOWN_EXPIRED")
-        deals = self._get_today_closed_deals(symbol=symbol, profile_key=pk) or []
-        items = sorted((d for d in deals if d.get("type") in ("BUY", "SELL")),
-                       key=lambda d: (int(d.get("close_ts", 0) or 0), int(d.get("ticket", 0) or 0)))
-        # Gộp lệnh cùng chiều đóng trong 60 giây thành 1 lần: [chiều, toàn SL?, giờ đóng đầu, deal cuối]
-        events = []
-        for d in items:
-            ts = int(d.get("close_ts", 0) or 0)
-            is_sl = bool(d.get("is_sl_loss")) and d.get("category") == "LOSS"
-            if events and events[-1][0] == d["type"] and ts - events[-1][2] <= 60:
-                events[-1][1] = events[-1][1] and is_sl
-                events[-1][3] = d
-            else:
-                events.append([d["type"], is_sl, ts, d])
-        trig, run_dir, run_n = None, None, 0
-        for ev_dir, ev_sl, _ts, last_d in events:
-            if not ev_sl:
-                run_dir, run_n = None, 0
-                continue
-            run_n = run_n + 1 if ev_dir == run_dir else 1
-            run_dir = ev_dir
-            if run_n >= 2:
-                trig, run_dir, run_n = (ev_dir, last_d), None, 0
-        if trig is None:
-            return
-        t_dir, t_deal = trig
-        key = (t_deal.get("ticket"), int(t_deal.get("close_ts", 0) or 0))
-        if ctx.get("last_sl_dir_pause_key") == key:
-            return
-        ctx["last_sl_dir_pause_key"] = key
-        srv_off = int(self._server_offset_sec(symbol))  # close_ts là giờ SERVER
-        elapsed = max(0, int(time.time()) - (int(t_deal.get("close_ts", 0) or 0) - srv_off))
-        if elapsed >= mins * 60.0:
-            return
-        ctx["sl_dir_pause_until"] = datetime.now() + timedelta(seconds=mins * 60.0 - elapsed)
-        ctx["sl_dir_pause_dir"] = t_dir
-        _pp = ctx.get("pending_pullback_order")
-        if isinstance(_pp, dict) and _pp.get("action") == t_dir:
-            ctx["pending_pullback_order"] = None
-            if pk == self.active_profile_key:
-                self.pending_pullback_order = None
-        self.log(f"[{pk} - Nghỉ 1 chiều] 2 lệnh {t_dir} chạm SL liên tiếp (lệnh cuối #{t_deal.get('ticket')}) -> "
-                 f"Ngưng vào {t_dir} {mins:g}p (đến {ctx['sl_dir_pause_until'].strftime('%H:%M:%S')}), chiều ngược vẫn vào.")
-        self.show_toast(f"[{pk}] 2 lệnh {t_dir} SL liên tiếp -> Ngưng {t_dir} {mins:g} phút", is_error=True, duration_ms=3000)
-
-    def _is_cooldown_active(self, profile_key: str = None, action: str = None) -> bool:
-        """action ('BUY'/'SELL'): khi bật fast_sl_same_dir, tạm nghỉ SL nhanh chỉ chặn chiều vừa SL. action=None: mọi chiều (hiển thị)."""
-        pk = profile_key or self.active_profile_key
-        ctx = self.profile_ctx[pk]
-        cd = self.cooldown_until if pk == self.active_profile_key else ctx.get("cooldown_until")
-        bcd = ctx.get("basket_cooldown_until")
-        fscd = self.fast_sl_cooldown_until if pk == self.active_profile_key else ctx.get("fast_sl_cooldown_until")
-        now = datetime.now()
-        is_loss_cd = (cd is not None and now < cd)
-        is_basket_cd = (bcd is not None and now < bcd)
-        is_fast_sl_cd = (fscd is not None and now < fscd)
-        if is_fast_sl_cd and action in ("BUY", "SELL"):
-            fs_dir = ctx.get("fast_sl_cooldown_dir")
-            if fs_dir in ("BUY", "SELL") and fs_dir != action:
-                is_fast_sl_cd = False
-        # Nghỉ 1 chiều sau 2 SL liên tiếp: chặn đúng chiều đó; action=None (hiển thị) thì tính là đang nghỉ
-        sdu = ctx.get("sl_dir_pause_until")
-        is_dir_cd = (sdu is not None and now < sdu and (action not in ("BUY", "SELL") or ctx.get("sl_dir_pause_dir") == action))
-        return is_loss_cd or is_basket_cd or is_fast_sl_cd or is_dir_cd
-
-    def _get_cooldown_remaining_str(self, profile_key: str = None) -> str:
-        pk = profile_key or self.active_profile_key
-        ctx = self.profile_ctx[pk]
-        now = datetime.now()
-        cd = self.cooldown_until if pk == self.active_profile_key else ctx.get("cooldown_until")
-        bcd = ctx.get("basket_cooldown_until")
-        fscd = self.fast_sl_cooldown_until if pk == self.active_profile_key else ctx.get("fast_sl_cooldown_until")
-        parts = []
-        if cd is not None and now < cd:
-            losses = self.consec_loss_count if pk == self.active_profile_key else ctx.get("consec_loss_count", 0)
-            rem = max(0, int((cd - now).total_seconds()))
-            m, s = divmod(rem, 60)
-            parts.append(f"Tạm ngưng giao dịch do chuỗi thua {losses} lệnh [{m:02d}p:{s:02d}s]")
-        if bcd is not None and now < bcd:
-            rem = max(0, int((bcd - now).total_seconds()))
-            m, s = divmod(rem, 60)
-            parts.append(f"Tạm ngưng giao dịch do sau chốt chùm [{m:02d}p:{s:02d}s]")
-        if fscd is not None and now < fscd:
-            rem = max(0, int((fscd - now).total_seconds()))
-            m, s = divmod(rem, 60)
-            cfg = self._get_profile_cfg(pk)
-            ana_tf_str = str(cfg.get("analysis_tf", "M15")).strip()
-            fs_dir = ctx.get("fast_sl_cooldown_dir")
-            dir_note = f" chiều {fs_dir}" if fs_dir in ("BUY", "SELL") else ""
-            parts.append(f"Tạm ngưng{dir_note} do SL nhanh (< 1 nến {ana_tf_str}) [{m:02d}p:{s:02d}s]")
-        sdu = ctx.get("sl_dir_pause_until")
-        if sdu is not None and now < sdu:
-            m, s = divmod(max(0, int((sdu - now).total_seconds())), 60)
-            parts.append(f"Tạm ngưng chiều {ctx.get('sl_dir_pause_dir')} do 2 lệnh SL liên tiếp [{m:02d}p:{s:02d}s]")
-        return " | ".join(parts)
-
-    def _get_tf_minutes(self, tf_str: str) -> int:
-        """Chuyển đổi chuỗi Timeframe (M1, M5, M15, M30, H1, H4, D1) sang số phút tương ứng."""
-        tf_upper = str(tf_str).upper().strip()
-        tf_min_map = {"M1": 1, "M5": 5, "M15": 15, "M30": 30, "H1": 60, "H4": 240, "D1": 1440}
-        return tf_min_map.get(tf_upper, 5)
-
-    def _resolve_profile_by_symbol(self, symbol: str) -> str:
-        """Xác định profile key ('XAUUSD' hoặc 'BTCUSD') dựa theo symbol cấu hình của từng profile."""
-        if not symbol:
-            return self.active_profile_key
-        sym_clean = str(symbol).strip().upper()
-        for pk in ("XAUUSD", "BTCUSD"):
-            cfg_s = str(self.profile_settings.get(pk, {}).get("symbol", "")).strip().upper()
-            if cfg_s and (cfg_s == sym_clean or cfg_s in sym_clean or sym_clean in cfg_s):
-                return pk
-        if "BTC" in sym_clean:
-            return "BTCUSD"
-        return "XAUUSD"
 
     def _positions_get_checked(self, **kwargs):
         """
@@ -12285,106 +5888,8 @@ class KronosDesktopApp:
             self._write_file_log(f"[POSITIONS_GET_EX] mt5.positions_get({kwargs}) ngoại lệ: {e}", is_error=True)
             return None
 
-    def _install_paper_broker(self):
-        """Gắn PaperBroker thay biến mt5 của module (chỉ app thật; replay không chạy __init__ nên không gắn).
-        Khi không có lệnh nào dùng magic ảo / ticket ảo, PaperBroker chuyển thẳng mọi lời gọi sang MT5 thật."""
-        global mt5
-        self._paper = None
-        if not MT5_AVAILABLE or mt5 is None:
-            return
-        try:
-            if not isinstance(mt5, PaperBroker):
-                mt5 = PaperBroker(mt5, os.path.join(SETTINGS_DIR, "paper_trades.json"))
-            self._paper = mt5
-        except Exception as e:
-            self._write_file_log(f"[LỆNH ẢO] Không bật được bộ lệnh ảo: {e}", is_error=True)
-
-    def _paper_tick(self):
-        """Mỗi giây (luồng giao diện): lệnh ảo chạm SL/TP theo tick thật thì đóng. Không có lệnh ảo -> không làm gì."""
-        pb = self.__dict__.get("_paper")
-        if pb is None or not pb.has_open():
-            return
-        try:
-            with self._mt5_lock:
-                closed = pb.process()
-            for t, how, px, pnl in closed:
-                if how == "fill":
-                    self.log(f"[LỆNH ẢO] Lệnh chờ ảo #{t} đã khớp ở {px:.2f}")
-                    continue
-                self.log(f"[LỆNH ẢO] Lệnh ảo #{t} chạm {'SL' if how == 'sl' else 'TP'} ở {px:.2f}, lãi/lỗ {pnl:+.2f}$")
-        except Exception as e:
-            now_m = time.monotonic()
-            if now_m - self.__dict__.get("_paper_err_ts", -1e9) >= 60.0:
-                self.__dict__["_paper_err_ts"] = now_m
-                self._write_file_log(f"[LỆNH ẢO] Lỗi khớp SL/TP lệnh ảo: {e}", is_error=True)
-
-    def _get_bot_positions(self, symbol: str, profile_key: str = None) -> list:
-        """
-        Lấy danh sách lệnh đang mở trên MT5 thuộc quyền quản lý của Bot cho một profile và symbol cụ thể.
-        Luôn thực thi trong self._mt5_lock qua _positions_get_checked và lọc chính xác theo Magic Number.
-        Nếu symbol rỗng: log cảnh báo và trả về list rỗng, tuyệt đối không truy vấn tất cả lệnh.
-        """
-        if not MT5_AVAILABLE:
-            return []
-        sym_str = str(symbol or "").strip()
-        if not sym_str:
-            self._write_file_log("[GET_BOT_POSITIONS] Cảnh báo: symbol rỗng -> Bỏ qua truy vấn MT5 positions.", is_error=True)
-            return []
-        pk = profile_key or self._resolve_profile_by_symbol(sym_str)
-        target_magic = self._get_profile_magic_number(pk)
-        # Gồm cả lệnh của magic thật và magic ẢO (01/12/2026): đổi chế độ lệnh ảo khi còn lệnh mở thì bot vẫn quản lý lệnh cũ
-        base_magic = self._get_profile_base_magic(pk)
-        magics = {target_magic, base_magic, self._paper_magic_of(base_magic)}
-        try:
-            raw_pos = self._positions_get_checked(symbol=sym_str)
-            if not raw_pos:
-                return []
-            return [p for p in raw_pos if getattr(p, "magic", 0) in magics]
-        except Exception as e:
-            self.log_error("GET_BOT_POSITIONS", e, show_in_ui=False)
-            return []
-
     # Chế độ LỆNH ẢO (01/12/2026): magic ảo = 900000000 + (magic thật % 100000000), chỉ dùng cho lệnh ảo
     PAPER_MAGIC_BASE = 900_000_000
-
-    def _paper_magic_of(self, base_magic: int) -> int:
-        return self.PAPER_MAGIC_BASE + (int(base_magic) % 100_000_000)
-
-    def _get_profile_base_magic(self, profile_key: str = None) -> int:
-        """Magic Number THẬT người dùng đặt cho Tab (XAUUSD mặc định 20260501, BTCUSD mặc định 20260502)."""
-        pk = profile_key or self.active_profile_key
-        cfg = self._get_profile_cfg(pk)
-        default_magic = 20260502 if pk == "BTCUSD" else 20260501
-        raw_val = str(cfg.get("magic_number", default_magic)).strip()
-        try:
-            m_val = int(float(raw_val))
-            return m_val if m_val > 0 else default_magic
-        except Exception:
-            return default_magic
-
-    def _paper_on(self, profile_key: str = None) -> bool:
-        pk = profile_key or self.active_profile_key
-        try:
-            return self._cfg_flag(self._get_profile_cfg(pk), "paper_trade")
-        except Exception:
-            return False
-
-    def _get_profile_magic_number(self, profile_key: str = None) -> int:
-        """Magic Number của bot cho Tab: Magic thật; chế độ LỆNH ẢO bật thì là magic ảo (lệnh mở với magic ảo được
-        PaperBroker xử lý trong phần mềm, không gửi lên MT5). Đồng thời cập nhật danh sách magic ảo của PaperBroker."""
-        pk = profile_key or self.active_profile_key
-        base = self._get_profile_base_magic(pk)
-        on = self._paper_on(pk)
-        pb = self.__dict__.get("_paper")
-        if pb is not None:
-            try:
-                if on:
-                    pb.paper_magics.add(self._paper_magic_of(base))
-                else:
-                    pb.paper_magics.discard(self._paper_magic_of(base))
-            except Exception:
-                pass
-        return self._paper_magic_of(base) if on else base
 
     def _resolve_position_magic(self, pid: int, entry_by_pos: dict = None):
         """
@@ -12686,462 +6191,11 @@ class KronosDesktopApp:
             )
             return False, last_res, f"Mã lỗi: {code_str} - {comment_str}"
 
-    def _check_price_action_entry_confirmation(
-        self, symbol: str, action: str, scalp_tf: str = "M1", atr: float = 0.0, profile_key: str = None
-    ) -> tuple:
-        """
-        Kiểm tra lực nến và phản ứng giá (Price Action) trên khung vào lệnh (M1/M5) trước khi khớp lệnh.
-        Chặn 100% việc 'bắt dao rơi' khi nến đang cắm đầu rơi tự do (Marubozu) hoặc tăng dựng đứng.
-        Yêu cầu có tín hiệu hấp thụ: Rút râu nến (Wick Rejection), hoặc Nến đảo chiều, hoặc Bật nảy từ đáy/đỉnh ngắn hạn.
-        """
-        pk = profile_key or ("BTCUSD" if "BTC" in str(symbol or "").upper() else "XAUUSD")
-        cfg = self._get_profile_cfg(pk)
-        pa_fail_open = bool(cfg.get("pa_fail_open", False))
-        try:
-            req_conf = max(1, min(3, int(cfg.get("pa_min_confirmations", 1))))
-        except (ValueError, TypeError):
-            req_conf = 1
-
-        try:
-            df_recent = self.fetch_mt5_candles(symbol, scalp_tf, 5, include_forming=True)
-            if df_recent is None or len(df_recent) < 2:
-                if pa_fail_open:
-                    return True, "Dữ liệu nến không đủ -> Cho phép theo pa_fail_open"
-                return False, "Thiếu dữ liệu nến PA trên khung vào lệnh"
-
-            with self._mt5_lock:
-                tick = mt5.symbol_info_tick(symbol) if MT5_AVAILABLE else None
-            if not tick:
-                if pa_fail_open:
-                    return True, "Không lấy được tick -> Cho phép theo pa_fail_open"
-                return False, "Không lấy được tick giá hiện tại từ MT5"
-
-            return evaluate_price_action(action, df_recent, tick.ask, tick.bid, atr, scalp_tf, req_conf)
-
-        except Exception as e:
-            if pa_fail_open:
-                return True, f"Lỗi PA check ({e}) -> Cho phép theo pa_fail_open"
-            return False, f"Lỗi kiểm tra Price Action ({e})"
-
-    def _scalp_closed_beyond_sl_ai(self, symbol: str, action: str, sl_ai: float, scalp_tf: str, ctx: dict) -> bool:
-        """True nếu nến ĐÃ ĐÓNG gần nhất của khung scalp có giá đóng cửa vượt mức SL truyền vào (BUY: close < SL; SELL: close > SL).
-        Từ 25/11 canh vùng truyền SL THẬT (SL AI gốc + Giá an toàn).
-        Giới hạn 1 lần đọc nến / 3 giây (kết quả cache trong ctx). Lỗi đọc nến -> False (không hủy vì thiếu dữ liệu)."""
-        try:
-            now_m = time.monotonic()
-            cache = ctx.get("pb_ai_break_cache")
-            if cache is not None and (now_m - cache[0]) < 3.0 and cache[1] == (action, round(sl_ai, 2)):
-                return cache[2]
-            df_c = self.fetch_mt5_candles(symbol, scalp_tf, 3, include_forming=False)
-            res = False
-            if df_c is not None and len(df_c) >= 1:
-                last_close_c = float(df_c["close"].iloc[-1])
-                res = (last_close_c < sl_ai) if action == "BUY" else (last_close_c > sl_ai)
-            ctx["pb_ai_break_cache"] = (now_m, (action, round(sl_ai, 2)), res)
-            return res
-        except Exception:
-            return False
-
-    def _pb_structure_blocks(self, pk: str, symbol: str, action: str, cfg: dict, ctx: dict):
-        """Bộ lọc cấu trúc (trend_filter) xét LẠI ngay trước khi khớp lệnh canh vùng (cấu trúc có thể đổi trong lúc chờ giá hồi).
-        Trả (True, lý do) nếu cấu trúc hiện tại ngược chiều lệnh. Cache 5 giây. Lỗi đọc nến -> (False, "") (giữ hành vi cũ), có log."""
-        if not bool(cfg.get("trend_filter", True)):
-            return False, ""
-        try:
-            now_m = time.monotonic()
-            cache = ctx.get("pb_struct_cache")
-            if cache is not None and (now_m - cache[0]) < 5.0:
-                macro_ctx = cache[1]
-            else:
-                scalp_tf = str(cfg.get("tf", "M5")).strip() or "M5"
-                analysis_tf = str(cfg.get("analysis_tf", scalp_tf)).strip() or scalp_tf
-                chart_bars = max(int(cfg.get("lookback", 450)), 450)
-                df_ana = self.fetch_mt5_candles(symbol, analysis_tf, chart_bars, include_forming=False)
-                df_sc = self.fetch_mt5_candles(symbol, scalp_tf, 60, include_forming=False)
-                atr_sc = self.calculate_atr(df_sc, 14)
-                atr_an = self.calculate_atr(df_ana, 14) if analysis_tf != scalp_tf else atr_sc
-                macro_ctx = self._analyze_scalping_micro_macro_context(df_ana, df_sc, max(atr_sc, atr_an * 0.65), profile_key=pk)
-                ctx["pb_struct_cache"] = (now_m, macro_ctx)
-            m_dir = macro_ctx.get("macro_dir", 0)
-            if (action == "BUY" and m_dir == -1) or (action == "SELL" and m_dir == 1):
-                return True, str(macro_ctx.get("structure_reason", ""))
-            return False, ""
-        except Exception as e:
-            now_ts = time.time()
-            if (now_ts - getattr(self, f"_last_pb_struct_err_ts_{pk}", 0)) >= 60.0:
-                setattr(self, f"_last_pb_struct_err_ts_{pk}", now_ts)
-                try:
-                    self.log(f"⚠️ [{pk} - Canh vùng] Không xét lại được cấu trúc trước khi khớp lệnh ({e}) -> bỏ qua bước này.")
-                except Exception:
-                    pass
-            return False, ""
-
     PB_DIAG_INTERVAL_SEC = 10.0   # log chẩn đoán canh vùng: tối đa 1 lần / 10 giây / (profile, cổng)
     PB_HEARTBEAT_SEC = 60.0       # nhịp "đang canh" khi có pending
 
-    def _pb_gate_log(self, pk: str, gate: str, symbol: str, tick, n_open=None, note: str = "", p=None):
-        """Log CHẨN ĐOÁN (không ảnh hưởng logic vào lệnh): khi _check_pending_pullback_order thoát ở một cổng
-        mà giá đã gần vùng kích hoạt (cách SL <= Max SL hiệu dụng + dung sai + 1.0). Giới hạn 1 lần/10s cho mỗi (profile, cổng)."""
-        try:
-            ctx = self.profile_ctx[pk]
-            if p is None:
-                p = self.pending_pullback_order if pk == self.active_profile_key else ctx.get("pending_pullback_order")
-            if p is None or tick is None:
-                return
-            now_m = time.monotonic()
-            ts_map = self.__dict__.setdefault("_pb_diag_ts", {})
-            if now_m - ts_map.get((pk, gate), -1e9) < self.PB_DIAG_INTERVAL_SEC:
-                return
-            cfg = self._get_profile_cfg(pk)
-            action = p["action"]
-            cur_price = tick.ask if action == "BUY" else tick.bid
-            sl_price = float(p.get("sl_ai_price", p["sl_price"]))
-            dist = (cur_price - sl_price) if action == "BUY" else (sl_price - cur_price)
-            cap = float(p.get("effective_max_sl", cfg.get("max_sl_price", 0.0)) or 0.0)
-            if cap > 0.0:
-                if dist > cap + 2.0:  # còn xa (dung sai tối đa 1.0): khỏi tra ngưỡng
-                    return
-                tol = float(self._get_symbol_tolerances(symbol, tick).get("max_sl_tol", 0.05))
-                if dist > cap + tol + 1.0:
-                    return
-            ts_map[(pk, gate)] = now_m
-            if bool(cfg.get("debug_trace", False)):
-                self._write_trace(pk, {"event": "pb_gate", "gate": gate, "symbol": symbol, "action": action,
-                                       "bid": tick.bid, "ask": tick.ask, "cur_price": cur_price, "sl_ai": sl_price,
-                                       "dist_sl": round(dist, 3), "cap": cap, "n_open": n_open, "note": note,
-                                       "tick_time": int(getattr(tick, "time", 0) or 0)})
-            try:
-                max_spread = float(cfg.get("max_spread", 0.35))
-            except (ValueError, TypeError):
-                max_spread = float("nan")
-            try:
-                max_pos = int(cfg.get("max_pos", 3))
-            except (ValueError, TypeError):
-                max_pos = "?"
-            self.log(
-                f"🔎 [{pk} - Canh vùng] cổng={gate} | bid={tick.bid:.2f} | cách SL={dist:.2f} | Max SL hiệu dụng={cap:.2f} | "
-                f"spread={tick.ask - tick.bid:.2f} | max_spread={max_spread:.2f} | lệnh mở={'?' if n_open is None else n_open} | max_pos={max_pos}"
-                + (f" | {note}" if note else "")
-            )
-        except Exception:
-            pass
-
-    def _pb_note_check(self, pk: str, tick):
-        """Ghi nhận lần kiểm tra canh vùng; trả (bid lần trước, ms từ lần trước) hoặc (None, None). Chỉ phục vụ log."""
-        try:
-            now_m = time.monotonic()
-            last = self.__dict__.setdefault("_pb_last_chk", {})
-            prev = last.get(pk)
-            last[pk] = (now_m, float(tick.bid))
-            if prev is None:
-                return None, None
-            return prev[1], (now_m - prev[0]) * 1000.0
-        except Exception:
-            return None, None
-
-    def _pb_heartbeat(self, pk: str, symbol: str, tick):
-        """Gọi sau mỗi lần _check_pending_pullback_order: đếm lần kiểm tra; mỗi 60s, nếu có pending thì ghi 1 dòng 'đang canh'."""
-        try:
-            now_m = time.monotonic()
-            cnt = self.__dict__.setdefault("_pb_cnt", {"busy": 0, "exc": 0})
-            hb = self.__dict__.setdefault("_pb_hb", {})
-            h = hb.setdefault(pk, {"t0": now_m, "n": 0, "busy0": cnt["busy"], "exc0": cnt["exc"]})
-            h["n"] += 1
-            if now_m - h["t0"] < self.PB_HEARTBEAT_SEC:
-                return
-            n, m, k = h["n"], cnt["busy"] - h["busy0"], cnt["exc"] - h["exc0"]
-            h.update(t0=now_m, n=0, busy0=cnt["busy"], exc0=cnt["exc"])
-            ctx = self.profile_ctx[pk]
-            p = self.pending_pullback_order if pk == self.active_profile_key else ctx.get("pending_pullback_order")
-            if p is None or tick is None:
-                return
-            cfg = self._get_profile_cfg(pk)
-            tols = self._get_symbol_tolerances(symbol, tick)
-            action = p["action"]
-            sl_price = float(p.get("sl_ai_price", p["sl_price"]))
-            cur_price = tick.ask if action == "BUY" else tick.bid
-            dist = (cur_price - sl_price) if action == "BUY" else (sl_price - cur_price)
-            cap = float(p.get("effective_max_sl", cfg.get("max_sl_price", 0.0)) or 0.0)
-            brk = tols.get("sl_break_tol", 0.25)
-            if cap > 0.0:
-                far = cap + tols.get("max_sl_tol", 0.05)
-                lo, hi = ((sl_price - far, sl_price - brk) if action == "SELL" else (sl_price + brk, sl_price + far))
-                zone = f"[{lo:.2f}, {hi:.2f}]"
-            else:
-                zone = "không giới hạn (theo AI)"
-            self.log(
-                f"🔎 [{pk} - Canh vùng] đang canh {action} | bid={tick.bid:.2f} | vùng kích hoạt={zone} | cách SL={dist:.2f} | "
-                f"lần kiểm tra trong 60s={n} | lần bị bỏ qua do khóa MT5 bận={m} | ngoại lệ vòng tick={k}"
-            )
-        except Exception:
-            pass
-
-    def _pb_note_exception(self, ex):
-        """Đếm ngoại lệ của vòng tick (K) và ghi tối đa 1 dòng/30s. Chỉ phục vụ log."""
-        try:
-            cnt = self.__dict__.setdefault("_pb_cnt", {"busy": 0, "exc": 0})
-            cnt["exc"] += 1
-            now_m = time.monotonic()
-            if now_m - self.__dict__.get("_pb_exc_log_ts", -1e9) >= 30.0:
-                self._pb_exc_log_ts = now_m
-                self.log(f"🔎 [Canh vùng] vòng tick ném ngoại lệ (K={cnt['exc']}): {type(ex).__name__}: {str(ex)[:100]}")
-        except Exception:
-            pass
-
-    def _zone_entry_limit(self, p, pk: str = None, tick=None):
-        """CHỈ HIỂN THỊ (không đổi cổng vào lệnh): mức giá vào THẬT của vùng canh = mức xa nhất giá còn qua các cổng GIÁ của
-        _check_pending_pullback_order + execute_mt5_order: SL tối đa (neo SL AI gốc + dung sai), RR >= max(rr, 2) tới TP của vùng,
-        RR thật tối thiểu (min_real_rr, SL thật gồm Giá an toàn) nếu bật. Cổng đo BUY bằng Ask, SELL bằng Bid; biểu đồ vẽ theo Bid
-        nên mức BUY trừ spread hiện tại. Không gọi MT5. Trả dict {gate, line, why, ok} hoặc None nếu thiếu dữ liệu."""
-        try:
-            pk = pk or self.active_profile_key
-            action = p["action"]
-            sgn = 1.0 if action == "BUY" else -1.0
-            sl_ai = float(p.get("sl_ai_price") or p["sl_price"])
-            sl_real = float(p.get("sl_price") or sl_ai)
-            cfg = self._get_profile_cfg(pk)
-            try:
-                rr = max(float(cfg.get("rr", 2.0)), 0.0)
-            except (ValueError, TypeError):
-                rr = 2.0
-            try:
-                min_real_rr = max(float(cfg.get("min_real_rr", 0.0) or 0.0), 0.0)
-            except (ValueError, TypeError):
-                min_real_rr = 0.0
-            try:
-                cap = float(p.get("effective_max_sl", cfg.get("max_sl_price", 5.0)) or 0.0)
-            except (ValueError, TypeError):
-                cap = 0.0
-            if tick is not None:
-                spread = max(float(tick.ask - tick.bid), 0.0)
-            else:
-                spread = max(float(self.__dict__.get("_zone_spread", {}).get(pk, 0.0) or 0.0), 0.0)
-            limits = []
-            if cap > 0.0:
-                tol = float(symbol_tolerances(p.get("symbol") or "", spread, 0.0).get("max_sl_tol", 0.05))
-                limits.append((cap + tol, f"SL≤{cap:.2f}$"))
-            tp = p.get("target_tp_price")
-            if tp:
-                d_tp = sgn * (float(tp) - sl_ai)  # khoảng từ SL AI gốc tới TP
-                req_rr = max(rr, 2.0)
-                limits.append((d_tp / (1.0 + req_rr), f"RR≥{req_rr:g}R"))
-                if min_real_rr > 0.0:
-                    buf = max(sgn * (sl_ai - sl_real), 0.0)  # Giá an toàn
-                    limits.append(((d_tp - min_real_rr * buf) / (1.0 + min_real_rr), f"RR thật≥{min_real_rr:g}R"))
-            if not limits:
-                return None
-            d_lim, why = min(limits, key=lambda x: x[0])
-            gate = round(sl_ai + sgn * d_lim, 2)
-            line = round(gate - spread, 2) if action == "BUY" else gate
-            return {"gate": gate, "line": line, "why": why, "ok": d_lim > 0.0, "spread": spread}
-        except Exception:
-            return None
-
-    def _check_pending_pullback_order(self, symbol: str, tick, profile_key: str = None):
-        """Kiểm tra mỗi 1 giây: Nếu đang có tín hiệu chờ giá hồi về <= SL tối đa thì khớp lệnh ngay khi đạt (Có khóa chống đúp lệnh)."""
-        pk = profile_key or self.active_profile_key
-        if self._order_in_flight.get(pk, False):
-            self._pb_gate_log(pk, "order_in_flight", symbol, tick)
-            return
-        ctx = self.profile_ctx[pk]
-        p = self.pending_pullback_order if pk == self.active_profile_key else ctx.get("pending_pullback_order")
-        if p is None:
-            return
-        if self._is_daily_limit_locked(pk) or self._is_cooldown_active(pk, action=p.get("action")):
-            self._pb_gate_log(pk, "daily_limit_cooldown", symbol, tick)
-            ctx["pending_pullback_order"] = None
-            if pk == self.active_profile_key:
-                self.pending_pullback_order = None
-            return
-
-        if p.get("symbol") != symbol:
-            return
-
-        cfg = self._get_profile_cfg(pk)
-        is_win_blocked, win_block_reason = is_trading_window_blocked(cfg=cfg)
-        if is_win_blocked:
-            self._pb_gate_log(pk, "trading_window", symbol, tick)
-            ctx["pending_pullback_order"] = None
-            if pk == self.active_profile_key:
-                self.pending_pullback_order = None
-            now_ts = time.time()
-            if (now_ts - getattr(self, f"_last_win_block_log_ts_{pk}", 0)) >= 30.0:
-                setattr(self, f"_last_win_block_log_ts_{pk}", now_ts)
-                self.log(f"⏸️ [{pk} - Hủy Vùng Canh Giá] {win_block_reason} -> Hủy canh lệnh, không vào lệnh mới.")
-            return
-
-        try:
-            max_sl_price = max(float(cfg.get("max_sl_price", 5.0)), 0.0)
-            max_spread = float(cfg.get("max_spread", 0.35))
-            lot = float(cfg.get("lot", 0.01))
-            max_pos = int(cfg.get("max_pos", 3))
-            rr = max(float(cfg.get("rr", 2.0)), 0.0)
-        except ValueError:
-            max_sl_price, max_spread, lot, max_pos, rr = 5.0, 0.35, 0.01, 3, 2.0
-
-        action = p["action"]
-        sl_price = float(p["sl_price"])
-        # SL AI gốc (chưa cộng Giá an toàn). Lệnh chờ cũ không có trường này -> dùng SL thật và luật hủy theo tick như trước
-        _sl_ai_raw = p.get("sl_ai_price")
-        use_sl_ai = _sl_ai_raw is not None
-        sl_ref = float(_sl_ai_raw) if use_sl_ai else sl_price
-        cur_price = tick.ask if action == "BUY" else tick.bid
-        spread_usd = tick.ask - tick.bid
-        self.__dict__.setdefault("_zone_spread", {})[pk] = spread_usd  # chỉ để vẽ đường Vùng canh (_zone_entry_limit)
-        tols = self._get_symbol_tolerances(symbol, tick)
-
-        cur_sl_dist = (cur_price - sl_ref) if action == "BUY" else (sl_ref - cur_price)
-
-        prev_bid_chk, prev_dt_ms = self._pb_note_check(pk, tick)
-        # 1. Kịch bản gãy -> hủy lệnh chờ hồi. Luật mới: nến khung scalp ĐÓNG CỬA vượt SL THẬT (= SL AI gốc + Giá an toàn; người dùng yêu cầu 25/11);
-        #    đóng qua SL AI gốc nhưng chưa qua SL thật thì vẫn giữ vùng (chỉ chưa vào lệnh). Luật cũ (lệnh chờ không có sl_ai_price): giá chạm/phá SL theo tick
-        if use_sl_ai:
-            if self._scalp_closed_beyond_sl_ai(symbol, action, sl_price, str(cfg.get("tf", "M5")).strip() or "M5", ctx):
-                self.log(f"❌ [{pk} - Hủy Lệnh Chờ Hồi {action}] Nến {str(cfg.get('tf', 'M5')).strip() or 'M5'} đã ĐÓNG CỬA vượt SL thật ({sl_price:.2f}, gồm Giá an toàn) -> kịch bản gãy, hủy canh vùng.")
-                ctx["pending_pullback_order"] = None
-                if pk == self.active_profile_key:
-                    self.pending_pullback_order = None
-                return
-            if cur_sl_dist <= 0.0:
-                # Giá đang vượt SL AI gốc (râu, hoặc nến đóng qua SL AI nhưng chưa qua SL thật): chưa hủy, chỉ chưa vào lệnh
-                self._pb_gate_log(pk, "gia_duoi_sl_ai", symbol, tick)
-                return
-        elif cur_sl_dist <= tols["sl_break_tol"]:
-            _gap_tag = f" | bid lần kiểm tra trước={prev_bid_chk:.2f}, cách {prev_dt_ms:.0f}ms" if prev_bid_chk is not None else " | (chưa có lần kiểm tra trước)"
-            self.log(f"❌ [{pk} - Hủy Lệnh Chờ Hồi {action}] Giá ({cur_price:.2f}) đã chạm/phá qua mức SL AI ({sl_price:.2f}).{_gap_tag}")
-            ctx["pending_pullback_order"] = None
-            if pk == self.active_profile_key:
-                self.pending_pullback_order = None
-            return
-
-        # 2. Nếu giá đã hồi về vùng cho phép: Khoảng cách SL hiện tại <= SL tối đa (hoặc max_sl_cap == 0 là theo AI)
-        max_sl_cap = p.get("effective_max_sl", max_sl_price)
-        if max_sl_cap <= 0.0 or cur_sl_dist <= max_sl_cap + tols["max_sl_tol"]:
-            is_auto_on = self.auto_loop_running if pk == self.active_profile_key else bool(ctx.get("auto_loop_running", False))
-            should_execute = is_auto_on or p.get("manual_queued", False)
-            if not should_execute:
-                self._pb_gate_log(pk, "auto_off", symbol, tick)
-                return
-
-            # Kiểm tra xem có lệnh ngược chiều đang âm chờ thoát hòa vốn không
-            open_positions = self._get_bot_positions(symbol, profile_key=pk)
-            if open_positions:
-                tols = self._get_symbol_tolerances(symbol)
-                eps_eq = tols.get("eps_equal", 0.05)
-                # Loại bỏ các lệnh ĐÃ DỜI BE (Risk-Free) khỏi bộ đếm số lệnh tối đa
-                at_risk_positions = [pos for pos in open_positions if not self._is_pos_at_be(pos, eps_eq)]
-                if len(at_risk_positions) >= max_pos:
-                    self._pb_gate_log(pk, "max_pos_hoac_lenh_nguoc", symbol, tick, n_open=len(open_positions), note="lý do=đủ max_pos")
-                    return
-                for pos in ([] if self._cfg_flag(cfg, "allow_opposite_entry") else open_positions):
-                    is_buy_pos = (pos.type == mt5.POSITION_TYPE_BUY)
-                    if ((action == "BUY" and not is_buy_pos) or (action == "SELL" and is_buy_pos)) and pos.profit <= 0:
-                        self._pb_gate_log(pk, "max_pos_hoac_lenh_nguoc", symbol, tick, n_open=len(open_positions), note="lý do=lệnh ngược chiều đang âm")
-                        return
-
-            if spread_usd > max_spread:
-                self._pb_gate_log(pk, "spread", symbol, tick, n_open=len(open_positions) if open_positions else 0)
-                return
-
-            cached_tp_val = p.get("target_tp_price") or (self.cached_tp if pk == self.active_profile_key else ctx.get("cached_tp"))
-            min_rr = 2.0 if p.get("sl_tightened_for_2r") else (rr if rr > 0.0 else 2.0)
-            target_tp_dist = round(cur_sl_dist * max(rr, min_rr), 2)
-            if cached_tp_val is not None:
-                tp_price = float(cached_tp_val)
-            else:
-                tp_price = round(cur_price + target_tp_dist, 2) if action == "BUY" else round(cur_price - target_tp_dist, 2)
-
-            # Nếu giá đã chạm hoặc vượt luôn mục tiêu TP của chu kỳ AI hiện tại -> Hủy canh vùng vì sóng đã chạy xong
-            if (action == "BUY" and cur_price >= tp_price) or (action == "SELL" and cur_price <= tp_price):
-                self.log(f"ℹ️ [{pk} - Đạt Mục Tiêu TP AI] Giá ({cur_price:.2f}) đã chạm vùng TP ({tp_price:.2f}) trước khi vào lệnh -> Kết thúc canh vùng chu kỳ này.")
-                ctx["pending_pullback_order"] = None
-                if pk == self.active_profile_key:
-                    self.pending_pullback_order = None
-                return
-
-            # 3. KIỂM TRA XÁC NHẬN LỰC NẾN PRICE ACTION (CHỐNG BẮT DAO RƠI):
-            confirm_pa_on = bool(cfg.get("confirm_entry_pa", True))
-            scalp_tf = str(cfg.get("tf", "M5")).strip() or "M5"
-            if confirm_pa_on:
-                p_atr = float(p.get("atr", 1.5))
-                is_confirmed, pa_msg = self._check_price_action_entry_confirmation(symbol, action, scalp_tf, atr=p_atr, profile_key=pk)
-                # Chờ nến đóng sau khi PA chặn vì nến lực (rơi tự do / dựng cột): không vào lại trong cùng cây nến
-                if bool(cfg.get("pa_wait_bar_close", True)):
-                    try:
-                        _tf_sec = {"M1": 60, "M5": 300, "M15": 900, "M30": 1800, "H1": 3600}.get(scalp_tf.upper(), 60)
-                        _bar_id = int(getattr(tick, "time", 0) or 0) // _tf_sec
-                        _pa_txt = str(pa_msg or "")
-                        if not is_confirmed and ("rơi tự do" in _pa_txt or "dựng cột tăng mạnh" in _pa_txt):
-                            ctx["pa_momo_block"] = (action, _bar_id)
-                        elif is_confirmed and _bar_id > 0 and ctx.get("pa_momo_block") == (action, _bar_id):
-                            is_confirmed = False
-                            pa_msg = f"Chờ nến {scalp_tf} đóng (vừa bị chặn vì nến lực, không vào lại trong cùng nến)"
-                    except Exception:
-                        pass
-                if not is_confirmed:
-                    now_ts_pa = time.time()
-                    if (now_ts_pa - getattr(self, f"_last_pa_log_ts_{pk}", 0)) >= 10.0:
-                        setattr(self, f"_last_pa_log_ts_{pk}", now_ts_pa)
-                        self.log(f"⏳ [{pk} - Canh Vùng {action}] Giá ({cur_price:.2f}) đã vào vùng khớp nhưng đang chờ xác nhận Price Action: {pa_msg}")
-                    self._pb_gate_log(pk, "price_action", symbol, tick, n_open=len(open_positions) if open_positions else 0, note=f"PA: {str(pa_msg)[:80]}")
-                    return
-
-            # Kiểm tra lại RR thực tế (TP AI cache có thể làm RR thấp hơn yêu cầu) -> giữ nguyên pending, chờ giá tốt hơn
-            req_rr = max(rr, 2.0)
-            real_rr = abs(tp_price - cur_price) / cur_sl_dist if cur_sl_dist > 0 else 0.0
-            # Dung sai làm tròn: tp_price được round 2 chữ số thập phân nên RR có thể lệch tối đa 0.005/cur_sl_dist
-            if real_rr < req_rr - (0.005 / cur_sl_dist if cur_sl_dist > 0 else 0.0):
-                now_ts_rr = time.time()
-                if (now_ts_rr - getattr(self, f"_last_rr_log_ts_{pk}", 0)) >= 10.0:
-                    setattr(self, f"_last_rr_log_ts_{pk}", now_ts_rr)
-                    self.log(f"⏳ [{pk} - Canh Vùng {action}] RR thực tế {real_rr:.2f}R < {req_rr:.2f}R yêu cầu (TP {tp_price:.2f}, SL cách {cur_sl_dist:.2f}$) -> giữ canh vùng, chưa vào lệnh.")
-                self._pb_gate_log(pk, "rr_thuc", symbol, tick, n_open=len(open_positions) if open_positions else 0, note=f"RR thực={real_rr:.2f} < {req_rr:.2f}")
-                return
-
-            # 4. Bộ lọc cấu trúc xét LẠI trước khi khớp (tín hiệu tạo từ nến phân tích trước, cấu trúc có thể đã đổi): chặn, giữ canh vùng
-            struct_block, struct_reason = self._pb_structure_blocks(pk, symbol, action, cfg, ctx)
-            if struct_block:
-                now_ts_st = time.time()
-                if (now_ts_st - getattr(self, f"_last_struct_log_ts_{pk}", 0)) >= 10.0:
-                    setattr(self, f"_last_struct_log_ts_{pk}", now_ts_st)
-                    self.log(f"🛡️ [{pk} - Canh Vùng {action}] Giá ({cur_price:.2f}) đã vào vùng nhưng Cấu Trúc hiện tại ngược chiều ({struct_reason}) -> chưa vào lệnh.")
-                self._pb_gate_log(pk, "cau_truc", symbol, tick, n_open=len(open_positions) if open_positions else 0, note=f"Cấu trúc: {struct_reason[:80]}")
-                return
-
-            # Thu hồi nguyên tử (Atomic Pop) pending_pullback_order TRƯỚC khi gửi lệnh để tuyệt đối không vào đúp 2 lệnh
-            ctx["pending_pullback_order"] = None
-            if pk == self.active_profile_key:
-                self.pending_pullback_order = None
-
-            ok_ord, ord_msg = self.execute_mt5_order(symbol, action, lot, sl_price, tp_price, max_pos, profile_key=pk,
-                                                     sl_halved=bool(p.get("sl_tightened_for_2r")), **({"sl_ai_price": sl_ref} if use_sl_ai else {}))
-            if ok_ord:
-                if ctx.get("last_candle_time") is not None:
-                    self._last_order_candle_ts[pk] = ctx.get("last_candle_time")
-                self.log(f"[{pk} - Khớp Lệnh Tại Vùng AI (SL <= {max_sl_cap:.2f}$, RR {real_rr:.2f}R >= {req_rr:.2f}R)] Giá về vùng {cur_price:.2f} (Cách SL {cur_sl_dist:.2f}$) -> {ord_msg}")
-                # Nếu là chế độ canh vùng liên tục trong chu kỳ AI (zone_watch) và chưa đạt max_pos, duy trì canh vùng cho nhịp hồi tiếp theo (vẫn tuân thủ khóa 1 lệnh/nến M1 và khoảng cách nhồi lệnh)
-                if p.get("zone_watch", False) and not p.get("manual_queued", False):
-                    p_next = dict(p)
-                    # A03: chỉ khôi phục nếu trong lúc gửi lệnh chưa có pending mới (luồng quét AI có thể đã đặt vùng mới)
-                    if ctx.get("pending_pullback_order") is None:
-                        ctx["pending_pullback_order"] = p_next
-                        if pk == self.active_profile_key:
-                            self.pending_pullback_order = p_next
-            else:
-                # Nếu chưa khớp được do đang vướng khóa 1 lệnh/nến M1, chưa đủ khoảng cách nhồi lệnh, chưa BE lệnh trước, hoặc giá giật nhẹ -> tiếp tục giữ trạng thái canh vùng
-                self._pb_gate_log(pk, "execute", symbol, tick, n_open=len(open_positions) if open_positions else 0, note=f"kết quả: {str(ord_msg)[:100]}", p=p)
-                if p.get("zone_watch", False) or "SL hiện tại cách" in ord_msg:
-                    # A03: không ghi đè pending mới do luồng quét AI đặt trong lúc gửi lệnh
-                    if ctx.get("pending_pullback_order") is None:
-                        ctx["pending_pullback_order"] = p
-                        if pk == self.active_profile_key:
-                            self.pending_pullback_order = p
-                return
-        else:
-            # Chưa vào vùng kích hoạt: chỉ log chẩn đoán khi giá còn cách vùng <= 1.0 (còn xa thì im lặng)
-            self._pb_gate_log(pk, "chua_vao_vung", symbol, tick)
-
     def _update_left_quick_info(self, symbol, tf_str, tick, pos_count, total_profit):
+        """Bảng THÔNG TIN PHIÊN ở menu trái (18/12/2026: bỏ phần AI / bot tự động). pos_count / total_profit = mọi lệnh của mã."""
         bid_str = f"{tick.bid:.2f}" if tick else "---"
         ask_str = f"{tick.ask:.2f}" if tick else "---"
         spr_str = f"{(tick.ask - tick.bid):.2f}$" if tick else "---"
@@ -13160,205 +6214,20 @@ class KronosDesktopApp:
                     self._refresh_all_price_hints()
             except Exception:
                 pass
-
-        if self.cached_mean_df is not None:
-            end_pred = float(self.cached_mean_df["close"].iloc[-1])
-            hi_pred = float(self.cached_mean_df["high"].max())
-            lo_pred = float(self.cached_mean_df["low"].min())
-            if self.pending_pullback_order is not None:
-                p = self.pending_pullback_order
-                try:
-                    max_sl_p = float(p.get("effective_max_sl") or self.max_sl_price_var.get())
-                except (ValueError, TypeError):
-                    max_sl_p = 5.0
-                lim_entry = (float(p.get("sl_ai_price") or p["sl_price"]) + max_sl_p) if p["action"] == "BUY" else (float(p.get("sl_ai_price") or p["sl_price"]) - max_sl_p)  # neo SL AI gốc như cổng canh vùng
-                _zl = self._zone_entry_limit(p, self.active_profile_key, tick)
-                if _zl:
-                    lim_entry = _zl["line"]
-                rr_tag = " (RR>=2R)" if p.get("sl_tightened_for_2r") else ""
-                op_sign = "<=" if p["action"] == "BUY" else ">="
-                ai_state = f"Canh vùng {p['action']}{rr_tag} {op_sign} {lim_entry:.2f}"
-            else:
-                ai_state = "Đã có dự báo AI"
-            trend_str = self.cached_action if self.cached_action else "ĐỨNG NGOÀI (WAIT)"
-            target_str = f"{end_pred:.2f} (Đỉnh:{hi_pred:.2f} / Đáy:{lo_pred:.2f})"
-            sltp_str = f"SL: {self.cached_sl:.2f} | TP: {self.cached_tp:.2f}" if self.cached_sl else "---"
-        else:
-            ai_state = "Đang phân tích AI..." if self.is_analyzing else "Chưa quét"
-            trend_str = "---"
-            target_str = "---"
-            sltp_str = "---"
-
-        ana_tf = self.analysis_tf_var.get().strip() or tf_str
-        tf_display = f"{tf_str}" if ana_tf == tf_str else f"AI:{ana_tf} -> Scalp:{tf_str}"
-        bot_run_state = f"● ĐANG CHẠY (Canh {tf_str})" if self.auto_loop_running else "● ĐANG DỪNG (Tắt Auto)"
-        if self._is_daily_limit_locked():
-            cap_state = f"{self.daily_limit_reason}"
-        elif self._is_cooldown_active():
-            cap_state = self._get_cooldown_remaining_str()
-        else:
-            cap_state = f"Bình thường (Thua liên tiếp: {self.consec_loss_count})"
-
-        pred_n = self.pred_len_var.get().strip() or "6"
-        magic_num = self._get_profile_magic_number(self.active_profile_key)
-        be_cnt = getattr(self, "cached_be_count", 0)
-        be_display_tag = f" - {be_cnt}BE+" if be_cnt > 0 else ""
-        wr_display = f"{self.cached_win_rate:.1f}% ({self.cached_win_count}W - {self.cached_loss_count}L{be_display_tag})" if self.cached_closed_count > 0 else "---"
         lic_txt = "---"
         if hasattr(self, "lic_mgr") and self.lic_mgr is not None:
             st = self.lic_mgr.check_status()
             lic_txt = st.get("badge_text", "").replace("[", "").replace("]", "").strip()
             self._update_license_badge_ui()
-
         info_txt = (
-            f"• Tab đang chọn: {self.active_profile_key} ({symbol} - {tf_display})\n"
-            f"• Magic Number : {magic_num}\n"
+            f"• Biểu đồ      : {self.active_profile_key} ({symbol} - {tf_str})\n"
             f"• Bid / Ask    : {bid_str} / {ask_str} ({spr_str})\n"
             f"• Lệnh đang mở : {pos_count} lệnh ({total_profit:+.2f}$)\n"
-            f"• Lãi/Lỗ Ngày (VN): {self.cached_daily_pnl:+.2f} USD\n"
-            f"• Win Rate Ngày: {wr_display}\n"
-            f"• Bản quyền     : {lic_txt}\n"
-            f"• Trạng thái Bot: {bot_run_state}\n"
-            f"• Quản lý Vốn  : {cap_state}\n"
-            f"────────────────────────────\n"
-            f"• Trạng thái AI: {ai_state}\n"
-            f"• Tín hiệu AI  : {trend_str}\n"
-            f"• Dự báo {pred_n} nến : {target_str}\n"
-            f"• Gợi ý AI     : {sltp_str}"
+            f"• Bản quyền    : {lic_txt}"
         )
         self.quick_info_lbl.config(text=info_txt)
 
-    def _calc_target_pnl(self, pos, target_price: float) -> float:
-        """Tính số tiền Lãi/Lỗ (USD) khi giá chạm SL hoặc TP."""
-        if target_price <= 0:
-            return 0.0
-        try:
-            with self._mt5_lock:
-                pnl = mt5.order_calc_profit(pos.type, pos.symbol, pos.volume, pos.price_open, target_price)
-            if pnl is not None:
-                return float(pnl)
-        except Exception:
-            pass
-        # Dự phòng tính theo contract size của mã giao dịch
-        with self._mt5_lock:
-            sym_info = mt5.symbol_info(pos.symbol) if MT5_AVAILABLE else None
-        contract_sz = float(sym_info.trade_contract_size) if (sym_info and sym_info.trade_contract_size > 0) else (1.0 if "BTC" in str(pos.symbol).upper() else 100.0)
-        diff = (target_price - pos.price_open) if pos.type == mt5.POSITION_TYPE_BUY else (pos.price_open - target_price)
-        return float(diff * pos.volume * contract_sz)
-
     INITIAL_R_STALE_SEC = 30.0  # ticket vắng mặt liên tục từng này giây trong danh sách lệnh mở thì mới bị dọn khỏi cache
-
-    def _initial_r_path(self) -> str:
-        return os.path.join(SETTINGS_DIR, "initial_r_cache.json")
-
-    def _load_initial_r_cache(self):
-        """A11: nạp initial_r_cache từ file JSON. File thiếu/hỏng/sai dạng thì bỏ qua (dùng cách suy ra 1R hiện có)."""
-        try:
-            path = self._initial_r_path()
-            if not os.path.exists(path):
-                return
-            with open(path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-            raw = data.get("r") if isinstance(data, dict) else None
-            if not isinstance(raw, dict):
-                return
-            loaded = {}
-            for k, v in raw.items():
-                try:
-                    ticket, r_val = int(k), float(v)
-                except (ValueError, TypeError):
-                    continue
-                if math.isfinite(r_val) and 0.0 < r_val < 1e7:
-                    loaded[ticket] = r_val
-            self.initial_r_cache.update(loaded)
-            self._initial_r_saved = dict(self.initial_r_cache)
-        except Exception:
-            pass
-
-    def _save_initial_r_cache_if_changed(self):
-        """A11: ghi initial_r_cache ra file khi (và chỉ khi) nó thay đổi so với lần ghi trước; ghi atomic (.tmp rồi os.replace)."""
-        try:
-            snap = dict(self.initial_r_cache)
-            if snap == self.__dict__.get("_initial_r_saved"):
-                return
-            now_m = time.monotonic()
-            if now_m < self.__dict__.get("_initial_r_fail_until", 0.0):
-                return
-            path = self._initial_r_path()
-            try:
-                os.makedirs(os.path.dirname(path), exist_ok=True)
-                tmp = path + ".tmp"
-                with open(tmp, "w", encoding="utf-8") as f:
-                    json.dump({"version": 1, "r": {str(k): v for k, v in snap.items()}}, f)
-                    f.flush()
-                    os.fsync(f.fileno())
-                os.replace(tmp, path)
-                self._initial_r_saved = snap
-            except Exception as ex:
-                self._initial_r_fail_until = now_m + 30.0  # lỗi ghi: thử lại sau 30s, không spam log
-                self._write_file_log(f"[INITIAL_R] Không ghi được initial_r_cache.json: {type(ex).__name__}", is_error=True)
-        except Exception:
-            pass
-
-    def _sync_initial_r_cache(self, pk: str, positions: list):
-        """A11: ghi nhận danh sách lệnh mở của profile pk; dọn ticket không còn lệnh mở thật (chỉ khi MỌI profile có symbol đã báo cáo,
-        và ticket vắng mặt liên tục >= INITIAL_R_STALE_SEC để không xóa nhầm khi MT5 đọc lỗi tạm thời); rồi ghi file nếu có thay đổi."""
-        try:
-            now_m = time.monotonic()
-            open_map = self.__dict__.setdefault("_r_open_by_pk", {})
-            open_map[pk] = {p.ticket for p in (positions or [])}
-            need = [k for k in self.profile_ctx if str(self.profile_settings.get(k, {}).get("symbol", "")).strip()]
-            if need and all(k in open_map for k in need):
-                open_all = set().union(*(open_map[k] for k in need))
-                missing = self.__dict__.setdefault("_r_missing_since", {})
-                for t in list(self.initial_r_cache):
-                    if t in open_all:
-                        missing.pop(t, None)
-                    elif now_m - missing.setdefault(t, now_m) >= self.INITIAL_R_STALE_SEC:
-                        self.initial_r_cache.pop(t, None)
-                        missing.pop(t, None)
-                for t in list(missing):
-                    if t not in self.initial_r_cache:
-                        missing.pop(t, None)
-            self._save_initial_r_cache_if_changed()
-        except Exception:
-            pass
-
-    def _get_pos_one_r_dist(self, pos, profile_key: str = None) -> float:
-        """Tính khoảng cách 1R (|Entry - SL ban đầu|) của lệnh."""
-        pk = profile_key or self.active_profile_key
-        cfg = self._get_profile_cfg(pk)
-        ctx = self.profile_ctx[pk]
-        is_buy = (pos.type == mt5.POSITION_TYPE_BUY)
-        # Nếu SL đang nằm ở vùng cắt lỗ ban đầu thì ghi nhận chính xác 1R = |Entry - SL|
-        if is_buy and 0 < pos.sl < pos.price_open - 0.1:
-            self.initial_r_cache[pos.ticket] = abs(pos.price_open - pos.sl)
-        elif (not is_buy) and pos.sl > pos.price_open + 0.1:
-            self.initial_r_cache[pos.ticket] = abs(pos.sl - pos.price_open)
-
-        if pos.ticket in self.initial_r_cache:
-            return self.initial_r_cache[pos.ticket]
-
-        # Nếu cài R:R = 0 (TP Theo AI), ưu tiên lấy khoảng cách SL gần nhất do AI tính toán
-        try:
-            raw_rr = float(cfg.get("rr", 2.0))
-        except ValueError:
-            raw_rr = 2.0
-
-        last_rec = self.last_recommendation if pk == self.active_profile_key else ctx.get("last_recommendation")
-        if raw_rr <= 0.0 and last_rec and last_rec.get("sl_dist", 0) > 0.5:
-            one_r = float(last_rec["sl_dist"])
-            self.initial_r_cache[pos.ticket] = one_r
-            return one_r
-
-        # Nếu lệnh đã dời SL về Entry trước khi mở App, suy ra 1R từ khoảng cách TP / RR
-        if pos.tp > 0:
-            rr_val = raw_rr if raw_rr > 0.0 else 1.8
-            one_r = abs(pos.tp - pos.price_open) / rr_val
-            if one_r > 0.2:
-                self.initial_r_cache[pos.ticket] = one_r
-                return one_r
-        return 150.0 if "BTC" in str(pos.symbol).upper() else 5.0
 
     def _is_pos_at_be(self, pos, eps_eq: float = None) -> bool:
         """
@@ -13376,119 +6245,6 @@ class KronosDesktopApp:
         else:
             return pos.sl <= (pos.price_open + eps_eq)
 
-    def _recovery_close_step(self, pk: str, symbol: str, positions: list, cfg: dict):
-        """Gỡ vốn (khóa recovery_close, mặc định TẮT): nếu lỗ ròng đã chốt trong ngày > 0 thì dùng 1 lệnh đang lãi
-        có lãi >= phần lỗ cần gỡ và CHƯA dời BE. recovery_mode: 'Đóng lệnh ngay' = đóng lệnh; còn lại (mặc định) = dời SL
-        khóa đúng phần lỗ cần gỡ + đệm be_plus_price rồi gồng tiếp (lệnh thành đã-BE). Lỗi trong hàm không ảnh hưởng luồng chính."""
-        try:
-            ctx = self.profile_ctx[pk]
-            now_m = time.monotonic()
-            # Vừa đóng/dời SL 1 lệnh gỡ vốn: chờ cache lãi/lỗ đã chốt (10s) cập nhật, tránh xử lý đúp
-            if now_m - ctx.get("_recovery_last_ts", -1e9) < 20.0:
-                return
-            lock_mode = not str(cfg.get("recovery_mode", "Dời SL khóa lãi rồi gồng tiếp")).strip().startswith("Đóng")
-            tols = self._get_symbol_tolerances(symbol)
-            eps_eq = tols.get("eps_equal", 0.05)
-            locked = ctx.setdefault("_recovery_locked_tickets", set())
-            if lock_mode:
-                # Đã có lệnh khóa lãi gỡ vốn đang chạy (SL đã dời qua Entry) -> phần lỗ đã được bảo vệ, không khóa thêm lệnh khác
-                if any(p.ticket in locked and self._is_pos_at_be(p, eps_eq) for p in positions):
-                    return
-                locked.clear()  # lệnh khóa cũ đã đóng, hoặc dời SL thất bại -> cho thử lại
-            with self._mt5_lock:
-                realized, _, _ = self._get_today_deals_stats(symbol=symbol, profile_key=pk)
-            debt = -float(realized)
-            if debt <= 0.05:
-                return
-            cands = [pos for pos in positions if float(pos.profit) >= debt and not self._is_pos_at_be(pos, eps_eq)]
-            if not cands:
-                return
-            pos = max(cands, key=lambda x: float(x.profit))
-            if lock_mode:
-                is_buy = (pos.type == getattr(mt5, "POSITION_TYPE_BUY", 0))
-                move = (float(pos.price_current) - float(pos.price_open)) if is_buy else (float(pos.price_open) - float(pos.price_current))
-                if move <= 0.0:
-                    return
-                usd_per_price = float(pos.profit) / move
-                try:
-                    be_plus = max(float(cfg.get("be_plus_price", 0.0) or 0.0), 0.0)
-                except (TypeError, ValueError):
-                    be_plus = 0.0
-                min_stop_d = float(tols.get("min_stop_dist", 0.0) or 0.0)
-                lock_dist = debt / usd_per_price + be_plus
-                lock_sl = (float(pos.price_open) + lock_dist) if is_buy else (float(pos.price_open) - lock_dist)
-                # SL phải cách giá hiện tại >= khoảng cách dừng tối thiểu; chưa đủ thì chờ lãi dư thêm
-                if (lock_sl > float(pos.price_current) - min_stop_d) if is_buy else (lock_sl < float(pos.price_current) + min_stop_d):
-                    return
-                ctx["_recovery_last_ts"] = now_m
-                locked.add(pos.ticket)
-                log_m = (f"🧩 [{pk} - Gỡ vốn] Lỗ ròng đã chốt hôm nay {realized:+.2f}$ -> lệnh #{pos.ticket} đang lãi {pos.profit:+.2f}$: "
-                         f"dời SL về {lock_sl:.2f} khóa ~{lock_dist * usd_per_price:+.2f}$ (gỡ vốn + đệm {be_plus:g}), gồng tiếp tới TP")
-                if bool(cfg.get("debug_trace", False)):
-                    self._write_trace(pk, {"event": "recovery_lock", "ticket": pos.ticket, "realized": round(realized, 2),
-                                           "debt": round(debt, 2), "pos_profit": round(float(pos.profit), 2),
-                                           "lock_sl": round(lock_sl, 5), "sl": pos.sl, "tp": pos.tp})
-                if threading.current_thread() is threading.main_thread():
-                    self._dispatch_pos_action_async(("RECOVERY_LOCK", pos.ticket), self._modify_position_sltp, pos, lock_sl, pos.tp, log_msg=log_m)
-                elif self._modify_position_sltp(pos, lock_sl, pos.tp):
-                    self.log(log_m)
-                return
-            ctx["_recovery_last_ts"] = now_m
-            self.log(f"🧩 [{pk} - Gỡ vốn] Lỗ ròng đã chốt hôm nay {realized:+.2f}$ -> đóng lệnh #{pos.ticket} đang lãi {pos.profit:+.2f}$ (chưa BE) để gỡ vốn")
-            if bool(cfg.get("debug_trace", False)):
-                self._write_trace(pk, {"event": "recovery_close", "ticket": pos.ticket, "realized": round(realized, 2),
-                                       "debt": round(debt, 2), "pos_profit": round(float(pos.profit), 2),
-                                       "sl": pos.sl, "tp": pos.tp})
-            if threading.current_thread() is threading.main_thread():
-                self._dispatch_pos_action_async(("RECOVERY_CLOSE", pos.ticket), self._close_single_pos, pos, "GOV",
-                                                log_prefix=f"[{pk} - Gỡ vốn] Lệnh #{pos.ticket} -> ")
-            else:
-                ok_r, msg_r = self._close_single_pos(pos, "GOV")
-                self.log(f"[{pk} - Gỡ vốn] Lệnh #{pos.ticket} -> {msg_r}")
-        except Exception as e:
-            self._write_file_log(f"[{pk}] Lỗi gỡ vốn (recovery_close): {e}", is_error=True)
-
-    def _stack_half_be_step(self, pk: str, symbol: str, positions: list, cfg: dict):
-        """Nhồi lệnh: thoát nửa số lệnh giá xấu ở BE+ (khóa stack_half_be, mặc định TẮT, người dùng chọn 19/11/2026).
-        Mỗi chiều: khi số lệnh cùng chiều CHƯA dời BE tăng lên n >= 2 -> chọn n//2 lệnh giá vào XẤU NHẤT (BUY: cao nhất,
-        SELL: thấp nhất) đưa vào cơ chế 'chờ về Entry+ thoát' sẵn có (pending_be_exit_tickets: vòng quản lý dời TP về
-        Entry+be_plus và đóng khi giá hồi về). Lệnh còn lại giữ nguyên. Chỉ chọn lại khi số lệnh TĂNG (lệnh xấu đóng xong
-        không kéo theo lệnh khác). Lỗi trong hàm không ảnh hưởng luồng chính."""
-        try:
-            ctx = self.profile_ctx[pk]
-            prev = ctx.setdefault("_stack_half_prev_n", {})
-            eps_eq = self._get_symbol_tolerances(symbol).get("eps_equal", 0.05)
-            try:
-                be_plus = max(float(cfg.get("be_plus_price", 5.0 if pk == "BTCUSD" else 0.2)), 0.0)
-            except (TypeError, ValueError):
-                be_plus = 5.0 if pk == "BTCUSD" else 0.2
-            pend = self.pending_be_exit_tickets
-            for is_buy in (True, False):
-                key = "BUY" if is_buy else "SELL"
-                side = [p for p in (positions or []) if (p.type == mt5.POSITION_TYPE_BUY) == is_buy
-                        and not self._is_pos_at_be(p, eps_eq)]
-                n = len(side)
-                prev_n = int(prev.get(key, 0) or 0)
-                prev[key] = n
-                if n < 2 or n <= prev_n:
-                    continue
-
-                def _marked(p):
-                    be_t = (p.price_open + be_plus) if is_buy else (p.price_open - be_plus)
-                    return p.ticket in pend or (p.tp > 0 and (abs(p.tp - be_t) < eps_eq or abs(p.tp - p.price_open) < eps_eq))
-
-                need = n // 2 - sum(1 for p in side if _marked(p))
-                if need <= 0:
-                    continue
-                cands = sorted((p for p in side if not _marked(p)), key=lambda p: p.price_open, reverse=is_buy)
-                keep_txt = ", ".join(f"{p.price_open:.2f}" for p in cands[need:])
-                for p in cands[:need]:
-                    pend.add(p.ticket)
-                    self.log(f"✂️ [{pk} - Nhồi lệnh {n} lệnh {key}] Lệnh #{p.ticket} giá xấu ({p.price_open:.2f}) -> chờ về "
-                             f"Entry+{be_plus:g} thoát; giữ các lệnh giá đẹp hơn{(': ' + keep_txt) if keep_txt else ''}")
-        except Exception as e:
-            self._write_file_log(f"[{pk}] Lỗi nhồi lệnh thoát nửa ở BE+ (stack_half_be): {e}", is_error=True)
-
     # ── Tab LỆNH TAY: quản lý lệnh vào tay, bật/tắt RIÊNG từng mã Vàng / BTC (người dùng yêu cầu 29/11/2026) ──
     # Cài đặt không thuộc hồ sơ tab XAUUSD/BTCUSD: lưu khóa "manual_mgr" = {"XAUUSD": {...}, "BTCUSD": {...}} trong
     # user_settings.json, không xuất/nhập theo tab, không có trong Backtest (phát lại không có lệnh tay).
@@ -13497,14 +6253,11 @@ class KronosDesktopApp:
         # Vàng (người dùng yêu cầu 04/12/2026; BTC + Dầu 06/12): mức kích hoạt dời BE tính theo GIÁ (lãi 3 giá thì dời), lưu khóa "be_price";
         # ô "trigger_r" cũ (đơn vị R) không chuyển sang (khác đơn vị)
         "XAUUSD": {"enabled": False, "trigger_r": "3", "be_plus": "0.2", "sl_usd": "0", "tp_usd": "0", "trig_unit": "price",
-                   "trail_usd": "0", "cover": False, "own_only": True, "ss_dist": "1", "ss_lot": "0.01", "ss_mode": "Giá hiện tại",
-                   "pip": "0.1"},
+                   "trail_usd": "0", "cover": False, "own_only": True, "pip": "0.1"},
         "BTCUSD": {"enabled": False, "trigger_r": "100", "be_plus": "5.0", "sl_usd": "0", "tp_usd": "0", "trig_unit": "price",
-                   "trail_usd": "0", "cover": False, "own_only": True, "ss_dist": "50", "ss_lot": "0.01", "ss_mode": "Giá hiện tại",
-                   "pip": "1"},
-        # Dầu (người dùng yêu cầu 02/12/2026): chỉ quản lý lệnh tay, không có bot AI; mã gõ ở ô "symbol" (không có tab hồ sơ)
+                   "trail_usd": "0", "cover": False, "own_only": True, "pip": "1"},
+        # Dầu (người dùng yêu cầu 02/12/2026): chỉ quản lý lệnh tay; mã gõ ở ô "symbol" (không có tab hồ sơ)
         "USOIL": {"enabled": False, "trigger_r": "0.1", "be_plus": "0.02", "sl_usd": "0", "tp_usd": "0", "symbol": "USOILm", "trail_usd": "0", "cover": False, "own_only": True,
-                  "ss_dist": "0.1", "ss_lot": "0.01", "ss_mode": "Giá hiện tại",
                   "trig_unit": "price", "pip": "0.01"},
     }
     # 30/11: SL tự đặt đổi từ số giá ("auto_sl", v1.3.56) sang số USD ("sl_usd"); khóa cũ không chuyển (khác đơn vị).
@@ -13573,18 +6326,6 @@ class KronosDesktopApp:
         except Exception:
             return None
 
-    def _live_var_str(self, var) -> str:
-        """Đọc giá trị đang gõ trên ô (buf) nếu có, ngược lại đọc var."""
-        try:
-            pair = self.__dict__.get("_param_rows", {}).get(str(var))
-            if pair is not None:
-                buf = getattr(pair[1], "_kr_buf", None)
-                if buf is not None:
-                    return str(buf.get())
-            return str(var.get())
-        except Exception:
-            return ""
-
     def _bind_hint_dep(self, var, clear_upl: bool = False):
         """Khi ô phụ thuộc (lot, symbol, max_sl_price...) đổi (kể cả đang gõ) -> cập nhật lại toàn bộ chữ mờ quy đổi."""
         def _cb(*_a):
@@ -13642,15 +6383,8 @@ class KronosDesktopApp:
         return self._HINT_UPL_FALLBACK.get(pk_u, 100.0)
 
     def _hint_profile_lot(self, pk: str) -> float:
-        """Lot tham khảo cho hồ sơ pk (XAUUSD/BTCUSD lấy theo ô Lot của tab; mã không có tab như USOIL mặc định 0.01)."""
-        pk_u = str(pk or "").upper()
-        raw = None
-        if pk_u == getattr(self, "active_profile_key", None) and hasattr(self, "lot_var"):
-            raw = self._live_var_str(self.lot_var)
-        elif pk_u in getattr(self, "profile_settings", {}):
-            raw = self.profile_settings[pk_u].get("lot")
-        val = self._parse_hint_float(raw)
-        return val if (val is not None and val > 0) else 0.01
+        """Lot tham khảo để quy đổi USD ra giá trong chữ gợi ý (18/12/2026: không còn ô Lot của bot -> 0.01)."""
+        return 0.01
 
     def _format_price_hint_text(self, mode: str, raw_val, pk: str = "XAUUSD", **kw) -> str:
         """Tạo dòng chữ mờ quy đổi ra GIÁ cho mọi loại đơn vị (pip, USD/$, R, x ATR, k*Spread, Giá)."""
@@ -13924,9 +6658,6 @@ class KronosDesktopApp:
                            "sl_usd": str(v["sl_usd"].get()).strip(),
                            "tp_usd": str(v["tp_usd"].get()).strip(),
                            "trail_usd": str(v["trail_usd"].get()).strip(),
-                           "ss_dist": str(v["ss_dist"].get()).strip(),
-                           "ss_lot": str(v["ss_lot"].get()).strip(),
-                           "ss_mode": str(v["ss_mode"].get()).strip(),
                            "pip": str(v["pip"].get()).strip(),
                            "cover": bool(v["cover"].get()),
                            "own_only": bool(v["own_only"].get())}
@@ -13965,7 +6696,7 @@ class KronosDesktopApp:
                     v["cover"].set(self._cfg_flag(saved, "cover"))
                 if "own_only" in v and "own_only" in saved:
                     v["own_only"].set(self._cfg_flag(saved, "own_only"))
-                for k in ("sl_usd", "tp_usd", "trail_usd", "symbol", "ss_dist", "ss_lot", "ss_mode", "pip"):
+                for k in ("sl_usd", "tp_usd", "trail_usd", "symbol", "pip"):
                     if k in dflt and k in v:
                         v[k].set(str(saved.get(k, dflt[k])).strip() or dflt[k])
             mn = data.get("manual_notify")
@@ -14383,1189 +7114,6 @@ class KronosDesktopApp:
                 self.__dict__["_pa_err_ts"] = now_m
                 self._write_file_log(f"[CẢNH BÁO GIÁ] Lỗi kiểm tra cảnh báo: {e}", is_error=True)
 
-    # ===== Lệnh chờ 2 đầu BUY STOP + SELL STOP (người dùng yêu cầu 08/12/2026, không dùng AI) =====
-    # Bấm nút Mục 6 hoặc gõ Telegram 'ss' -> đặt BUY STOP trên giá + SELL STOP dưới giá (cách giá ô ss_dist, lot ô ss_lot,
-    # SL theo ô 'SL tự đặt' USD, không TP), Magic = 0 để bộ quản lý lệnh tay quản lý sau khi khớp (dời BE, trượt SL, chốt lời).
-    # Một bên khớp -> hủy bên còn lại (_ss_tick). Lệnh chờ không tự hết hạn (người dùng chọn).
-    SS_COMMENT = "KR_SS"
-    # Ô 'Tách 2 lệnh' (17/12/2026): mỗi bên thêm lệnh chờ B ('buy2' / 'sell2'); lệnh cùng bên chưa khớp sau SS_LEG_WAIT_SEC giây thì hủy
-    SS_LEG_KEYS = ("buy", "sell", "buy2", "sell2")
-    SS_LEG_WAIT_SEC = 3.0
-    SS_MODE_SCALP = "Bám giá liên tục (Siêu Scalp)"
-    # Đặt bám giá liên tục (Siêu Scalp), theo giá hiện tại hoặc theo đỉnh/đáy cây nến VỪA ĐÓNG của khung người dùng chọn
-    SS_MODES = (SS_MODE_SCALP, "Giá hiện tại", "Nến M1", "Nến M5", "Nến M15", "Nến M30", "Nến H1", "Nến H4")
-    SS_TF = {"Nến M1": ("TIMEFRAME_M1", 1), "Nến M5": ("TIMEFRAME_M5", 5), "Nến M15": ("TIMEFRAME_M15", 15),
-             "Nến M30": ("TIMEFRAME_M30", 30), "Nến H1": ("TIMEFRAME_H1", 16385), "Nến H4": ("TIMEFRAME_H4", 16388)}
-
-    def _ss_lock(self):
-        lk = self.__dict__.get("_ss_lock_obj")
-        if lk is None:
-            lk = self.__dict__.setdefault("_ss_lock_obj", threading.Lock())
-        return lk
-
-    def _ss_pairs(self) -> list:
-        """Cặp lệnh chờ đang theo dõi: dict {sym, buy, sell, filled}; buy/sell = 0 khi bên đó đã không còn theo dõi.
-        Nạp từ file lần đầu (app thật, _ss_path)."""
-        lst = self.__dict__.get("_ss_list")
-        if lst is None:
-            lst = []
-            path = self.__dict__.get("_ss_path")
-            if path and os.path.exists(path):
-                try:
-                    with open(path, "r", encoding="utf-8") as f:
-                        for r in (json.load(f) or []):
-                            item = {"sym": str(r["sym"]), "buy": int(r.get("buy", 0) or 0),
-                                    "sell": int(r.get("sell", 0) or 0), "filled": bool(r.get("filled", False)),
-                                    "auto": bool(r.get("auto", False)), "pk": str(r.get("pk", ""))}
-                            if r.get("scalp"):
-                                item["scalp"] = True
-                            # Ô 'Tách 2 lệnh' (17/12/2026): lệnh chờ B của mỗi bên + bên đã khớp
-                            for k2 in ("buy2", "sell2"):
-                                if r.get(k2):
-                                    item[k2] = int(r.get(k2) or 0)
-                            if r.get("split"):
-                                item["split"] = True
-                            if r.get("fside") in ("buy", "sell"):
-                                item["fside"] = r.get("fside")
-                            lst.append(item)
-                except Exception:
-                    lst = []
-            self.__dict__["_ss_list"] = lst
-        return lst
-
-    def _ss_save(self):
-        path = self.__dict__.get("_ss_path")
-        if not path:
-            return
-        try:
-            os.makedirs(os.path.dirname(path), exist_ok=True)
-            with open(path, "w", encoding="utf-8") as f:
-                json.dump(self._ss_pairs(), f)
-        except Exception as e:
-            self._write_file_log(f"[LỆNH CHỜ 2 ĐẦU] Không lưu được danh sách cặp lệnh: {e}", is_error=True)
-
-    def _ss_wait_set(self) -> set:
-        """Ticket lệnh chờ 2 đầu chưa khớp (để bộ quản lý lệnh tay không xóa bản ghi đăng ký trước)."""
-        out = set()
-        for pr in list(self.__dict__.get("_ss_list") or []):
-            out.update(t for t in (pr.get(k) for k in self.SS_LEG_KEYS) if t)
-        return out
-
-    def _ss_cfg_ui(self, pk: str) -> dict:
-        """Luồng giao diện: đọc ô Mục 6 của mã, ghi bản chụp cho luồng nghe Telegram."""
-        enabled, _trig, _bp, sl_usd, _tp, _err = self._manual_mgr_cfg(pk)
-        v = self.manual_mgr_vars[pk]
-
-        def _f(k):
-            try:
-                return float(str(v[k].get()).strip().replace(",", ".") or "0")
-            except Exception:
-                return 0.0
-        try:
-            mode = str(v["ss_mode"].get()).strip()
-        except Exception:
-            mode = ""
-        cfg = {"on": bool(enabled), "sl_usd": float(sl_usd or 0.0), "dist": _f("ss_dist"), "lot": _f("ss_lot"),
-               "symbol": self._manual_mgr_symbol(pk), "mode": mode if mode in self.SS_MODES else "Giá hiện tại"}
-        self.__dict__.setdefault("_ss_cfg_snap", {})[pk] = cfg
-        return cfg
-
-    # Bot chế độ 'Buy Sell 2 đầu' (Mục 1 'Cách vào lệnh', người dùng yêu cầu 08/12/2026): Magic riêng, lệnh ảo dùng magic ảo
-    SS_MAGIC = 20261208
-
-    def _ss_magic_set(self) -> set:
-        return {self.SS_MAGIC, self._paper_magic_of(self.SS_MAGIC)}
-
-    def _ss_magic_like(self, target_magic) -> int:
-        """Magic 2 đầu cùng loại (thật / ảo) với magic hồ sơ: Lịch sử + thống kê hồ sơ gồm cả lệnh bot 2 đầu."""
-        try:
-            return self._paper_magic_of(self.SS_MAGIC) if int(target_magic) >= self.PAPER_MAGIC_BASE else self.SS_MAGIC
-        except (TypeError, ValueError):
-            return self.SS_MAGIC
-
-    def _ss_magic(self, pk: str) -> int:
-        """Magic lệnh bot 2 đầu: ô Lệnh ẢO bật thì magic ảo (PaperBroker giữ lệnh chờ / lệnh trong phần mềm)."""
-        on = self._paper_on(pk)
-        vm = self._paper_magic_of(self.SS_MAGIC)
-        pb = self.__dict__.get("_paper")
-        if pb is not None:
-            try:
-                if on:
-                    pb.paper_magics.add(vm)
-                else:
-                    pb.paper_magics.discard(vm)
-            except Exception:
-                pass
-        return vm if on else self.SS_MAGIC
-
-    def _ss_mode_on(self, pk: str) -> bool:
-        try:
-            return str(self._get_profile_cfg(pk).get("trade_method", "")).strip() == TRADE_METHODS[1]
-        except Exception:
-            return False
-
-    def _ss_auto_waiting(self, pk: str, symbol: str = None) -> list:
-        with self._ss_lock():
-            return [pr for pr in self._ss_pairs() if pr.get("auto") and any(pr.get(k) for k in self.SS_LEG_KEYS)
-                    and (pr.get("pk") == pk if symbol is None else pr["sym"] == symbol)]
-
-    def _ss_auto_cleanup(self, pk: str, symbol: str = None):
-        """Tắt AUTO hoặc đổi về Phân tích AI: hủy cặp lệnh chờ bot 2 đầu chưa khớp (luồng nền)."""
-        try:
-            waiting = self._ss_auto_waiting(pk, symbol)
-            if not waiting:
-                return
-            cfg = dict(self._ss_bot_cfg(pk), symbol=symbol or waiting[0]["sym"])
-            self._ss_cancel(pk, cfg, auto_only=True)
-        except Exception as e:
-            self._write_file_log(f"[LỆNH CHỜ 2 ĐẦU] Lỗi hủy cặp lệnh bot: {e}", is_error=True)
-
-    def _ss_auto_step(self, pk: str, symbol: str, scalp_tf: str):
-        """Mỗi vòng _auto_loop_worker (luồng nền) khi Cách vào lệnh = Buy Sell 2 đầu:
-        - Chế độ 'Bám giá liên tục (Siêu Scalp)': kẹp BUY STOP + SELL STOP quanh giá hiện tại, kéo 1 chiều bám giá khi chưa khớp,
-          đóng lệnh xong nghỉ ssb_cooldown_sec giây (tránh giây giao nến & spread cao) rồi đặt lại ngay.
-        - Chế độ Nến / Giá hiện tại: nến mới đóng -> đang có lệnh 2 đầu thì chờ (B1); còn cặp cũ chưa khớp thì hủy (A1) rồi đặt lại."""
-        ctx = self.profile_ctx[pk]
-        if ctx.get("pending_pullback_order") is not None:  # vùng canh AI cũ (đổi chế độ khi đang canh) không vào lệnh nữa
-            ctx["pending_pullback_order"] = None
-            if pk == self.active_profile_key:
-                self.pending_pullback_order = None
-        # Chạm Lãi ngày / Cắt lỗ ngày (16/12/2026, người dùng duyệt): hủy cặp chờ chưa khớp, không đặt cặp mới tới hết ngày;
-        # lệnh 2 đầu đang chạy vẫn được quản lý SL tới khi đóng
-        if self._is_daily_limit_locked(pk):
-            if self._ss_auto_waiting(pk, symbol):
-                self._ss_auto_cleanup(pk, symbol)
-            now_d = time.monotonic()
-            if now_d - ctx.get("_ss_daily_log_ts", -1e9) >= 600.0:
-                ctx["_ss_daily_log_ts"] = now_d
-                self.log(f"[Bot 2 đầu] {symbol}: {ctx.get('daily_limit_reason') or 'chạm giới hạn Lãi/Lỗ ngày'} -> "
-                         "ngừng đặt cặp lệnh chờ mới tới hết ngày (lệnh đang chạy vẫn giữ SL tới khi đóng).")
-            return
-        cfg = dict(self._ss_bot_cfg(pk), symbol=symbol)
-        is_scalp = (cfg.get("mode") == self.SS_MODE_SCALP)
-        bad = None
-        if cfg["lot"] <= 0:
-            bad = "ô Lot ở Mục 8 đang = 0"
-        elif is_scalp:
-            if cfg["dist"] <= 0:
-                bad = "ô Khoảng cách Entry ở Mục 8 đang = 0 (chế độ Bám giá liên tục phải > 0)"
-            elif float(cfg.get("sl_price", 0) or 0) <= 0 and float(cfg.get("sl_usd", 0) or 0) <= 0:
-                bad = ("ô SL đặt sẵn - đảo chiều" if cfg.get("reverse") else "ô SL ban đầu khi khớp") + " ở Mục 8 đang = 0"
-        elif float(cfg.get("sl_usd", 0) or 0) <= 0:
-            bad = "ô SL (USD) ở Mục 8 đang = 0"
-        if bad:
-            now_m = time.monotonic()
-            if now_m - ctx.get("_ss_warn_ts", -1e9) >= 300.0:
-                ctx["_ss_warn_ts"] = now_m
-                self.log(f"⚠️ [{pk} - {symbol}] Chế độ Buy Sell 2 đầu chưa đặt lệnh: {bad}.")
-            return
-        # Lưu thông số đặt lệnh Mục 8 hoặc bật/tắt Lệnh ảo -> chờ đứng yên 3 giây rồi hủy cặp chờ cũ đặt lại theo thông số mới.
-        if is_scalp:
-            sig = (cfg["mode"], cfg["dist"], cfg.get("pend_step", 0.0), cfg["lot"],
-                   cfg.get("sl_price", 0.0), cfg.get("trail_price", 0.0), cfg.get("tp_price", 0.0), self._ss_magic(pk),
-                   bool(cfg.get("reverse")), self._ss_tp_mark_on(cfg), bool(cfg.get("split2")))
-        else:
-            sig = (cfg["mode"], cfg["dist"], cfg["lot"], cfg["sl_usd"], self._ss_magic(pk))
-        old_sig = ctx.get("_ss_cfg_sig")
-        now_m = time.monotonic()
-        if old_sig != sig:
-            ctx["_ss_cfg_sig"] = sig
-            if old_sig is not None:
-                ctx["_ss_sig_since"] = now_m
-                ctx["_ss_force_rearm"] = True
-                if ctx.get("_ss_last_ts") is not None or is_scalp:
-                    ctx["_ss_last_ts"] = None
-                    ctx["_ss_sig_log"] = True
-        if now_m - ctx.get("_ss_sig_since", -1e9) < 3.0:
-            return
-        if ctx.pop("_ss_sig_log", False):
-            self.log(f"[Bot 2 đầu] {symbol}: thông số đặt lệnh Mục 8 vừa đổi -> cặp chờ chưa khớp được đặt lại theo thông số mới; "
-                     "nếu đang có lệnh 2 đầu chạy thì lệnh đó giữ thông số cũ, đóng xong mới áp dụng thông số mới.")
-
-        if is_scalp:
-            pos = self._positions_get_checked(symbol=symbol)
-            if pos is None:
-                return
-            mg = self._ss_magic_set()
-            busy = [p for p in pos if getattr(p, "magic", None) in mg]
-            # Có lệnh vừa đóng (kể cả khi còn lệnh khác đang mở) -> mốc tính thời gian nghỉ sau khi đóng lệnh
-            busy_ids = {int(p.ticket) for p in busy}
-            if ctx.get("_ss_busy_ids", set()) - busy_ids:
-                ctx["_ss_last_close_ts"] = now_m
-            ctx["_ss_busy_ids"] = busy_ids
-            if busy:
-                ctx["_ss_had_open"] = True
-                # Có lệnh đang mở -> nếu còn chân chờ đối diện chưa kịp hủy thì dọn OCO ngay
-                if self._ss_auto_waiting(pk, symbol):
-                    self._ss_tick()
-                # Ô 'Lệnh giữ quá N phút' (17/12/2026, người dùng chọn không giới hạn số lệnh): mọi lệnh 2 đầu đang mở đều đã có
-                # SL khóa từ Entry trở lên -> được đặt cặp mới; còn lệnh chưa an toàn thì chờ như cũ
-                # Ô 'Chốt 50% tại 1R' (17/12/2026, người dùng yêu cầu): lệnh đã chốt nửa (cả lệnh chạm SL cũ cũng hòa) không chặn
-                # cặp mới -> mọi lệnh đang mở đều đã chốt nửa thì đặt cặp mới; còn lệnh chưa chốt nửa thì chờ
-                half_ok = is_scalp and bool(cfg.get("half_1r")) and all(self._ss_pos_half_done(p) for p in busy)
-                # Ô 'Tách 2 lệnh' (17/12/2026): lệnh A đã khóa SL từ Entry (hoặc đã đóng), chỉ còn lệnh B giữ SL -> đặt cặp mới
-                if is_scalp and bool(cfg.get("split2")) and all(self._ss_pos_locked(p) or self._ss_leg(p) == "B" for p in busy):
-                    half_ok = True
-                if not half_ok and not (is_scalp and float(cfg.get("hold_be_mins", 0.0) or 0.0) > 0
-                                        and all(self._ss_pos_locked(p) for p in busy)):
-                    return
-            elif ctx.pop("_ss_had_open", False):
-                ctx["_ss_last_close_ts"] = now_m
-            # Ô "Đặt lại cặp lệnh chờ mỗi khi đóng nến M1" (16/12/2026, người dùng yêu cầu): nhớ nến M1 đã đóng lúc thấy cặp chờ;
-            # có nến M1 mới đóng mà cặp vẫn chưa khớp -> hủy cặp, vòng sau đặt cặp mới quanh giá hiện tại
-            if cfg.get("bar_reset") and self._ss_auto_waiting(pk, symbol):
-                with self._mt5_lock:
-                    m1 = mt5.copy_rates_from_pos(symbol, mt5.TIMEFRAME_M1, 1, 1)
-                if m1 is not None and len(m1) > 0:
-                    bt = int(m1[0]["time"])
-                    prev_bt = ctx.get("_ss_bar_t")
-                    ctx["_ss_bar_t"] = bt
-                    if prev_bt is not None and prev_bt != bt:
-                        ctx["_ss_force_rearm"] = True
-                        try:
-                            if now_m - ctx.get("_ss_bar_log_ts", -1e9) >= 600.0:
-                                ctx["_ss_bar_log_ts"] = now_m
-                                self.log(f"[Bot 2 đầu] {symbol}: nến M1 đóng, cặp chờ chưa khớp -> hủy và đặt lại cặp mới "
-                                         "(ô Đặt lại cặp lệnh chờ mỗi khi đóng nến M1; nhật ký này 10 phút ghi 1 lần).")
-                        except Exception:
-                            pass
-            else:
-                ctx.pop("_ss_bar_t", None)
-            if ctx.get("_ss_force_rearm"):
-                if self._ss_auto_waiting(pk, symbol):
-                    self._ss_cancel(pk, cfg, auto_only=True)
-                    if self._ss_auto_waiting(pk, symbol):
-                        return
-                ctx.pop("_ss_force_rearm", None)
-            waiting = self._ss_auto_waiting(pk, symbol)
-            if waiting:
-                # Đồng bộ trạng thái khớp/hủy và kéo lệnh chờ bám giá 1 chiều ngay trên luồng nền
-                self._ss_tick_sync()
-                return
-            cd = max(float(cfg.get("cooldown_sec", 0.0) or 0.0), 0.0)
-            if cd > 0 and (now_m - ctx.get("_ss_last_close_ts", -1e9)) < cd:
-                return
-            if cd > 0 and self._ss_in_candle_rollover(symbol):
-                return
-            if cfg.get("wait_bar") and self._ss_wait_bar_block(pk, symbol):
-                return
-            if float(cfg.get("sl_pause_mins", 0.0) or 0.0) > 0 and self._ss_sl_pause_block(pk, symbol, cfg):
-                return
-            if now_m - ctx.get("_ss_place_retry_ts", -1e9) < 1.5:
-                return
-            cfg = self._ss_recover_cfg(pk, symbol, cfg)
-            msg = self._ss_place(pk, cfg, magic=self._ss_magic(pk), auto=True)
-            if msg and "đã đặt" not in msg:
-                ctx["_ss_place_retry_ts"] = now_m
-                if "LỖI đặt" not in msg and (now_m - ctx.get("_ss_defer_log_ts", -1e9) >= 60.0):
-                    ctx["_ss_defer_log_ts"] = now_m
-                    self.log(f"⚠️ [Bot 2 đầu] {msg}")
-            return
-
-        ctx.pop("_ss_force_rearm", None)
-        tf_key = self.SS_TF.get(cfg.get("mode", "")) or self.SS_TF.get("Nến " + str(scalp_tf)) or self.SS_TF["Nến M5"]
-        with self._mt5_lock:
-            rates = mt5.copy_rates_from_pos(symbol, getattr(mt5, tf_key[0], tf_key[1]), 1, 1)
-        if rates is None or len(rates) < 1:
-            return
-        last_ts = int(rates[0]["time"])
-        if ctx.get("_ss_last_ts") == last_ts:
-            return
-        pos = self._positions_get_checked(symbol=symbol)
-        if pos is None:
-            return
-        ctx["_ss_last_ts"] = last_ts
-        mg = self._ss_magic_set()
-        busy = [p for p in pos if getattr(p, "magic", None) in mg]
-        if busy:
-            # Nhật ký chẩn đoán (08/12/2026): mỗi nến 1 dòng, để biết vì sao bot chưa đặt cặp mới
-            try:
-                self.log(f"[Bot 2 đầu] Nến mới đóng nhưng chưa đặt cặp mới: còn lệnh 2 đầu đang mở "
-                         + ", ".join(f"#{p.ticket}" + (" (ẢO)" if int(p.magic) >= self.PAPER_MAGIC_BASE else "") for p in busy)
-                         + " -> chờ lệnh này đóng.")
-            except Exception:
-                pass
-            return  # đang có lệnh 2 đầu chưa đóng: không đặt cặp mới
-        if self._ss_auto_waiting(pk, symbol):
-            self._ss_cancel(pk, cfg, auto_only=True)
-            if self._ss_auto_waiting(pk, symbol):
-                ctx["_ss_last_ts"] = None  # chưa hủy hết (vd vừa khớp): không đặt thêm, xét lại vòng sau
-                return
-        msg = self._ss_place(pk, cfg, magic=self._ss_magic(pk), auto=True)
-        # Không đặt được (vd 'Giá hiện tại' mà khoảng cách = 0): trước đây im lặng -> ghi nhật ký, mỗi nến 1 lần (08/12/2026)
-        try:
-            if msg and not any(x in msg for x in ("đã đặt", "LỖI đặt")):
-                self.log(f"⚠️ [Bot 2 đầu] {msg}")
-        except Exception:
-            pass
-
-    def _ss_last_close_srv(self, symbol: str):
-        """Giờ máy chủ (giây) của lần đóng lệnh bot 2 đầu (Magic SS thật/ảo) gần nhất trên mã này; 0 = chưa có; None = lỗi đọc."""
-        q_from = datetime.fromtimestamp(int(time.time()) - 86400)
-        q_to = datetime.fromtimestamp(int(time.time()) + 86400)
-        with self._mt5_lock:
-            deals = mt5.history_deals_get(q_from, q_to)
-        if deals is None:
-            return None
-        e_in = getattr(mt5, "DEAL_ENTRY_IN", 0)
-        outs_e = (getattr(mt5, "DEAL_ENTRY_OUT", 1), getattr(mt5, "DEAL_ENTRY_INOUT", 2), getattr(mt5, "DEAL_ENTRY_OUT_BY", 3))
-        entry_by_pos = {d.position_id: d for d in deals if d.entry == e_in}
-        mg = self._ss_magic_set()
-        for d in sorted((d for d in deals if d.entry in outs_e and d.symbol == symbol), key=lambda x: -int(x.time)):
-            if self._resolve_position_magic(d.position_id, entry_by_pos) in mg:
-                return int(d.time)
-        return 0
-
-    def _ss_prev_entry(self, symbol: str, p):
-        """Lệnh 2 đầu (Magic SS thật/ảo) đóng gần nhất trên mã này TRƯỚC lúc lệnh p mở, trong SS_NEAR_BE_WINDOW_SEC: (giá vào, là BUY?);
-        0 = không có / đóng quá lâu; None = lỗi đọc."""
-        q_from = datetime.fromtimestamp(int(time.time()) - 86400)
-        q_to = datetime.fromtimestamp(int(time.time()) + 86400)
-        with self._mt5_lock:
-            deals = mt5.history_deals_get(q_from, q_to)
-        if deals is None:
-            return None
-        e_in = getattr(mt5, "DEAL_ENTRY_IN", 0)
-        outs_e = (getattr(mt5, "DEAL_ENTRY_OUT", 1), getattr(mt5, "DEAL_ENTRY_INOUT", 2), getattr(mt5, "DEAL_ENTRY_OUT_BY", 3))
-        entry_by_pos = {d.position_id: d for d in deals if d.entry == e_in}
-        mg = self._ss_magic_set()
-        p_t = int(getattr(p, "time", 0) or 0)
-        cur_pid = int(getattr(p, "identifier", 0) or 0) or int(p.ticket)
-        for d in sorted((d for d in deals if d.entry in outs_e and d.symbol == symbol), key=lambda x: -int(x.time)):
-            if int(d.position_id) == cur_pid or (p_t > 0 and int(d.time) > p_t):
-                continue
-            if self._resolve_position_magic(d.position_id, entry_by_pos) not in mg:
-                continue
-            # 17/12/2026 (người dùng yêu cầu): lệnh trước đóng quá 15 phút trước lúc lệnh này mở thì không tính (giờ máy chủ cả hai)
-            if p_t > 0 and p_t - int(d.time) > self.SS_NEAR_BE_WINDOW_SEC:
-                return 0
-            ed = entry_by_pos.get(d.position_id)
-            if ed is None:
-                return 0
-            return float(ed.price), int(ed.type) == int(getattr(mt5, "DEAL_TYPE_BUY", 0))
-        return 0
-
-    def _ss_near_prev_entry(self, st: dict, p, symbol: str, near_d: float, open_t: set, is_buy: bool,
-                            digits: int, side: str, lbl: str) -> bool:
-        """Ô 'Vào lại gần Entry lệnh trước' (17/12/2026): lệnh p cùng chiều lệnh 2 đầu vừa đóng và Entry cách nhau <= near_d?
-        Tính 1 lần mỗi lệnh (nhớ trong st); đọc lịch sử lỗi thì 1 giây sau thử lại."""
-        cache = st.setdefault("near_prev", {})
-        tries = st.setdefault("near_prev_try", {})
-        for dct in (cache, tries):
-            for k in [k for k in dct if k not in open_t]:
-                dct.pop(k, None)
-        if p.ticket in cache:
-            return cache[p.ticket]
-        now_m = time.monotonic()
-        if now_m - tries.get(p.ticket, -1e9) < 1.0:
-            return False
-        tries[p.ticket] = now_m
-        prev = self._ss_prev_entry(symbol, p)
-        if prev is None:
-            return False
-        ok = False
-        if prev:
-            pe, p_buy = prev
-            ok = (p_buy == is_buy) and abs(float(p.price_open) - pe) <= near_d + 1e-9
-            if ok:
-                self.log(f"[{lbl} {symbol}] {side} #{p.ticket} vào lại gần Entry lệnh trước cùng chiều ({pe:.{digits}f} -> "
-                         f"{float(p.price_open):.{digits}f}, trong {near_d:g}) -> có lãi là SL về Entry + BE+ ngay.")
-        cache[p.ticket] = ok
-        tries.pop(p.ticket, None)
-        return ok
-
-    def _ss_half_close(self, p, half_vol: float, symbol: str, digits: int, lbl: str) -> tuple:
-        """Ô 'Chốt 50% tại 1R' (17/12/2026): đóng half_vol lot của lệnh p (KR_SSH), thành công thì ghi 'half' vào bản ghi
-        _mm_managed_map để không chốt lần 2. Đọc lại lệnh trước khi đóng: khối lượng đã nhỏ hơn ảnh chụp -> coi như đã chốt."""
-        vol_snap = float(getattr(p, "volume", 0.0) or 0.0)
-        cur = self._positions_get_checked(symbol=symbol)
-        if cur is None:
-            return False, "không đọc được lệnh"
-        live = next((q for q in cur if int(q.ticket) == int(p.ticket)), None)
-        mg = self._mm_managed_map()
-        rec = mg.get(str(p.ticket))
-        if live is None:
-            return False, "lệnh đã đóng"
-        if float(getattr(live, "volume", 0.0) or 0.0) < vol_snap - 1e-9:
-            if rec is not None and not rec.get("half"):
-                rec["half"] = True
-                self._mm_managed_save()
-            return False, "đã chốt trước đó"
-        part = types.SimpleNamespace(ticket=p.ticket, symbol=symbol, type=p.type, volume=half_vol, magic=p.magic,
-                                     profit=float(getattr(live, "profit", 0.0) or 0.0) * (half_vol / vol_snap if vol_snap > 0 else 1.0))
-        ok, msg = self._close_single_pos(part, reason="SSH")
-        side = "BUY" if p.type == mt5.POSITION_TYPE_BUY else "SELL"
-        if ok:
-            if rec is not None:
-                rec["half"] = True
-                self._mm_managed_save()
-            self.log(f"[{lbl} {symbol}] {side} #{p.ticket} lãi đủ 1R -> chốt 50%: đóng {half_vol:g} lot (khoảng {part.profit:+.2f}$), "
-                     f"còn {max(round(vol_snap - half_vol, 8), 0.0):g} lot giữ SL cũ {float(getattr(live, 'sl', 0.0) or 0.0):.{digits}f}, "
-                     "chạm mốc TP mới trượt SL.")
-        else:
-            self.log(f"[{lbl} {symbol}] {side} #{p.ticket} chốt 50% tại 1R chưa được: {msg} (3 giây sau thử lại)")
-        return ok, msg
-
-    def _ss_pos_half_done(self, p) -> bool:
-        """Lệnh 2 đầu đã chốt 50% tại 1R (bản ghi _mm_managed_map có 'half', hoặc khối lượng nhỏ hơn 'v0' lúc mới khớp)."""
-        rec = self._mm_managed_map().get(str(getattr(p, "ticket", "")))
-        if not rec:
-            return False
-        if rec.get("half"):
-            return True
-        v0 = float(rec.get("v0", 0.0) or 0.0)
-        return v0 > 0 and float(getattr(p, "volume", 0.0) or 0.0) < v0 - 1e-9
-
-    def _ss_leg(self, p):
-        """Vai lệnh của ô 'Tách 2 lệnh' (17/12/2026): 'A' (trượt SL từ 1R), 'B' (giữ SL tới TP) hoặc None (lệnh thường).
-        Đọc bản ghi _mm_managed_map, không có thì đọc comment 'KR_SS A' / 'KR_SS B'."""
-        try:
-            leg = (self._mm_managed_map().get(str(getattr(p, "ticket", ""))) or {}).get("leg")
-            if leg in ("A", "B"):
-                return leg
-            m_l = re.search(r"KR_SS ([AB])\b", str(getattr(p, "comment", "") or ""))
-            return m_l.group(1) if m_l else None
-        except Exception:
-            return None
-
-    @staticmethod
-    def _ss_pos_locked(p) -> bool:
-        """Lệnh đã có SL khóa từ Entry trở lên (BUY SL >= Entry, SELL SL <= Entry): chạm SL không lỗ."""
-        sl = float(getattr(p, "sl", 0.0) or 0.0)
-        if sl <= 0:
-            return False
-        op = float(getattr(p, "price_open", 0.0) or 0.0)
-        return (sl >= op - 1e-9) if int(getattr(p, "type", 0)) == int(getattr(mt5, "POSITION_TYPE_BUY", 0)) else (sl <= op + 1e-9)
-
-    def _ss_sl_pause_block(self, pk: str, symbol: str, cfg: dict) -> bool:
-        """Ô 'Chạm hết SL thì nghỉ (phút)' (17/12/2026, người dùng yêu cầu): lệnh 2 đầu đóng gần nhất lỗ >= 90% SL ban đầu
-        -> True (chưa đặt cặp mới) tới lúc đóng + N phút (giờ máy chủ). Lịch sử đọc tối đa 1 lần/giây; mỗi lệnh xét 1 lần."""
-        ctx = self.profile_ctx[pk]
-        try:
-            mins = float(cfg.get("sl_pause_mins", 0.0) or 0.0)
-            sl_d = float(cfg.get("sl_price", 0.0) or 0.0)
-            if mins <= 0 or sl_d <= 0:
-                return False
-            with self._mt5_lock:
-                tick = mt5.symbol_info_tick(symbol)
-            t_srv = int(getattr(tick, "time", 0) or 0) if tick is not None else 0
-            if t_srv <= 1_000_000_000:
-                return False
-            until = ctx.get("_ss_slp_until")
-            if until and t_srv < until:
-                return True
-            now_m = time.monotonic()
-            if now_m - ctx.get("_ss_slp_read_ts", -1e9) < 1.0:
-                return False
-            ctx["_ss_slp_read_ts"] = now_m
-            q_from = datetime.fromtimestamp(int(time.time()) - 86400)
-            q_to = datetime.fromtimestamp(int(time.time()) + 86400)
-            with self._mt5_lock:
-                deals = mt5.history_deals_get(q_from, q_to)
-            if not deals:
-                return False
-            e_in = getattr(mt5, "DEAL_ENTRY_IN", 0)
-            outs_e = (getattr(mt5, "DEAL_ENTRY_OUT", 1), getattr(mt5, "DEAL_ENTRY_INOUT", 2), getattr(mt5, "DEAL_ENTRY_OUT_BY", 3))
-            entry_by_pos = {d.position_id: d for d in deals if d.entry == e_in}
-            mg = self._ss_magic_set()
-            last = None
-            for d in sorted((d for d in deals if d.entry in outs_e and d.symbol == symbol), key=lambda x: -int(x.time)):
-                if self._resolve_position_magic(d.position_id, entry_by_pos) in mg:
-                    last = d
-                    break
-            if last is None or ctx.get("_ss_slp_seen") == int(last.ticket):
-                return False
-            ctx["_ss_slp_seen"] = int(last.ticket)
-            ed = entry_by_pos.get(last.position_id)
-            if ed is None:
-                return False
-            is_buy = int(ed.type) == int(getattr(mt5, "DEAL_TYPE_BUY", 0))
-            loss_d = (float(ed.price) - float(last.price)) if is_buy else (float(last.price) - float(ed.price))
-            if loss_d < 0.9 * sl_d - 1e-9:
-                return False
-            # Lệnh đã chốt 50% tại 1R (17/12/2026): nửa còn lại chạm SL cũ nhưng cả lệnh không lỗ -> không tính chạm hết SL
-            outs_pos = [d for d in deals if d.entry in outs_e and d.position_id == last.position_id]
-            if len(outs_pos) > 1 and sum(float(getattr(d, "profit", 0.0) or 0.0) for d in outs_pos) >= 0:
-                return False
-            end_t = int(last.time) + int(mins * 60)
-            if t_srv >= end_t:
-                return False
-            ctx["_ss_slp_until"] = end_t
-            with self._mt5_lock:
-                info = mt5.symbol_info(symbol)
-            digits = int(getattr(info, "digits", 2) or 2) if info is not None else 2
-            self.log(f"[Bot 2 đầu] {symbol}: lệnh {'BUY' if is_buy else 'SELL'} #{last.position_id} chạm hết SL "
-                     f"(lỗ {loss_d:.{digits}f} giá, SL {sl_d:g}) -> nghỉ đặt cặp mới {mins:g} phút "
-                     f"(còn {max(end_t - t_srv, 0) / 60:.1f} phút).")
-            return True
-        except Exception as e:
-            self.log_error("SS_SL_PAUSE", e, show_in_ui=False)
-            return False
-
-    def _ss_wait_bar_block(self, pk: str, symbol: str) -> bool:
-        """Ô 'Đóng lệnh xong chờ hết nến M1' (17/12/2026, người dùng yêu cầu): lệnh 2 đầu đóng trong nến M1 đang chạy -> True
-        (chưa đặt cặp mới) tới khi sang phút mới theo giờ máy chủ MT5 (tick mới nhất). Đọc lịch sử 1 lần mỗi lần sắp đặt cặp."""
-        ctx = self.profile_ctx[pk]
-        try:
-            with self._mt5_lock:
-                tick = mt5.symbol_info_tick(symbol)
-            t_srv = int(getattr(tick, "time", 0) or 0) if tick is not None else 0
-            if t_srv <= 1_000_000_000:
-                return False
-            cur_min = t_srv // 60
-            w = ctx.get("_ss_wait_min")
-            if w is not None:
-                if cur_min <= w:
-                    return True
-                ctx.pop("_ss_wait_min", None)
-                return False
-            last = self._ss_last_close_srv(symbol)
-            if last and last // 60 >= cur_min:
-                ctx["_ss_wait_min"] = last // 60
-                now_m = time.monotonic()
-                if now_m - ctx.get("_ss_wait_log_ts", -1e9) >= 600.0:
-                    ctx["_ss_wait_log_ts"] = now_m
-                    self.log(f"[Bot 2 đầu] {symbol}: lệnh vừa đóng trong nến M1 đang chạy -> chờ nến đóng mới đặt cặp mới "
-                             "(ô Đóng lệnh xong chờ hết nến M1; nhật ký này 10 phút ghi 1 lần).")
-                return True
-        except Exception as e:
-            self.log_error("SS_WAIT_BAR", e, show_in_ui=False)
-        return False
-
-    def _ss_recover_debt(self, symbol: str):
-        """Sổ gỡ vốn (16/12/2026, người dùng yêu cầu): lỗ chưa gỡ HÔM NAY (ngày giờ VN) của lệnh bot 2 đầu (Magic SS thật/ảo) trên mã này.
-        Đi theo thứ tự đóng lệnh: lệnh thua cộng tiền lỗ, lệnh thắng trừ ra, sổ không xuống dưới 0. None = không đọc được lịch sử."""
-        vn_now = datetime.now(tz=VN_TZ)
-        day0 = datetime(vn_now.year, vn_now.month, vn_now.day, tzinfo=VN_TZ)
-        q_from = datetime.fromtimestamp(int(day0.timestamp()) - 86400)
-        q_to = datetime.fromtimestamp(int(time.time()) + 86400)
-        with self._mt5_lock:
-            deals = mt5.history_deals_get(q_from, q_to)
-        if deals is None:
-            return None
-        e_in = getattr(mt5, "DEAL_ENTRY_IN", 0)
-        outs_e = (getattr(mt5, "DEAL_ENTRY_OUT", 1), getattr(mt5, "DEAL_ENTRY_INOUT", 2), getattr(mt5, "DEAL_ENTRY_OUT_BY", 3))
-        entry_by_pos = {d.position_id: d for d in deals if d.entry == e_in}
-        mg = self._ss_magic_set()
-        debt = 0.0
-        for d in sorted((d for d in deals if d.entry in outs_e and d.symbol == symbol), key=lambda x: (int(x.time), int(x.ticket))):
-            if datetime.fromtimestamp(int(d.time), tz=VN_TZ).date() != vn_now.date():
-                continue
-            if self._resolve_position_magic(d.position_id, entry_by_pos) not in mg:
-                continue
-            pnl = float(d.profit) + float(getattr(d, "swap", 0.0) or 0.0) + float(getattr(d, "commission", 0.0) or 0.0) \
-                + float(getattr(d, "fee", 0.0) or 0.0)
-            debt = max(0.0, debt - pnl)
-        return debt
-
-    def _ss_recover_cfg(self, pk: str, symbol: str, cfg: dict) -> dict:
-        """Ô Gỡ vốn Mục 8: sổ lỗ trong ngày còn lỗ -> trả cfg với TP = TP cài đặt x % ô 'TP khi đang gỡ vốn'; không thì giữ nguyên.
-        Chỉ dùng lúc đặt cặp lệnh chờ mới (chế độ Siêu Scalp)."""
-        try:
-            tp0 = float(cfg.get("tp_price", 0.0) or 0.0)
-            if not cfg.get("recover") or tp0 <= 0:
-                return cfg
-            pct = float(cfg.get("recover_pct", 0.0) or 0.0)
-            if pct <= 0 or pct >= 100:
-                return cfg
-            debt = self._ss_recover_debt(symbol)
-            ctx = self.profile_ctx[pk]
-            on = bool(debt and debt > 0.005)
-            if on != bool(ctx.get("_ss_rec_on")):
-                ctx["_ss_rec_on"] = on
-                self.log(f"[Bot 2 đầu] {symbol}: " + (f"Gỡ vốn: sổ lỗ hôm nay còn {debt:.2f}$ -> cặp mới đặt TP {pct:g}% "
-                                                     f"({tp0 * pct / 100.0:g} thay vì {tp0:g} giá)." if on else
-                                                     "Gỡ vốn: đã gỡ xong lỗ hôm nay -> TP trở lại như cài đặt."))
-            if not on:
-                return cfg
-            return dict(cfg, tp_price=tp0 * pct / 100.0)
-        except Exception as e:
-            self.log_error("SS_RECOVER", e, show_in_ui=False)
-            return cfg
-
-    def _ss_release_ai_model(self):
-        """Chế độ Buy Sell 2 đầu (16/12/2026, người dùng yêu cầu giảm tải): mô hình AI đang nằm trong RAM thì nhả ra.
-        Chỉ khi không hồ sơ nào đang phân tích hoặc đang chạy AUTO bằng AI. Đổi lại 'Phân tích AI' thì lần phân tích đầu tự nạp lại."""
-        try:
-            if not self.__dict__.get("local_cache"):
-                return
-            for p_, c_ in list(self.profile_ctx.items()):
-                if c_.get("is_analyzing") or (c_.get("auto_loop_running") and not self._ss_mode_on(p_)):
-                    return
-            lk = self.__dict__.get("_ai_inference_lock")
-            if lk is None or not lk.acquire(blocking=False):
-                return
-            try:
-                self.local_cache.clear()
-            finally:
-                lk.release()
-            self._cleanup_memory_and_trim_workingset()
-            self.log("[Bot 2 đầu] Chế độ Buy Sell 2 đầu không dùng AI -> đã nhả mô hình AI khỏi RAM "
-                     "(đổi lại Phân tích AI thì lần phân tích đầu sẽ nạp lại, mất vài giây).")
-        except Exception:
-            pass
-
-    def _ss_in_candle_rollover(self, symbol: str) -> bool:
-        """Tránh đặt cặp Siêu Scalp đúng 2 giây giao nến M1 (:59, :00) trên giờ máy chủ MT5 để né giãn spread mở nến."""
-        try:
-            with self._mt5_lock:
-                tick = mt5.symbol_info_tick(symbol)
-            t_srv = int(getattr(tick, "time", 0) or 0) if tick is not None else 0
-            if t_srv > 1_000_000_000:
-                sec = t_srv % 60
-                return sec >= 59 or sec == 0
-        except Exception:
-            pass
-        return False
-
-    def _ss_place(self, pk: str, cfg: dict, magic: int = 0, auto: bool = False) -> str:
-        """Đặt cặp BUY STOP + SELL STOP (luồng nền / luồng nghe Telegram, không đọc ô Tk). Trả câu báo kết quả.
-        auto=True: bot chế độ 'Buy Sell 2 đầu' đặt (magic = SS_MAGIC thật/ảo); bấm tay / 'ss': magic 0."""
-        name = self.MANUAL_MGR_NAMES.get(pk, pk)
-        head = f"Lệnh chờ 2 đầu {name}" + (" [BOT]" if auto else "") + (" [LỆNH ẢO]" if magic >= self.PAPER_MAGIC_BASE else "")
-        if not cfg or not cfg.get("symbol"):
-            return f"{head}: chưa đọc được cài đặt, thử lại sau vài giây."
-        if not cfg["on"]:
-            return f"{head}: quản lý lệnh tay {name} đang TẮT. Hãy bật trước để bot đặt SL, dời BE, trượt SL sau khi khớp."
-        is_scalp = (cfg.get("mode") == self.SS_MODE_SCALP)
-        rev = is_scalp and bool(cfg.get("reverse"))  # Siêu Scalp đánh đảo chiều (SELL LIMIT trên + BUY LIMIT dưới)
-        sl_p = float(cfg.get("sl_price", 0.0) or 0.0) if is_scalp else 0.0
-        sl_u = float(cfg.get("sl_usd", 0.0) or 0.0)
-        tp_p = float(cfg.get("tp_price", 0.0) or 0.0) if is_scalp else 0.0
-        tf_key = None if is_scalp else self.SS_TF.get(cfg.get("mode", ""))
-        if is_scalp:
-            if sl_p <= 0 and sl_u <= 0:
-                return (f"{head}: ô '" + ("SL đặt sẵn - đảo chiều" if cfg.get("reverse") else "SL ban đầu khi khớp")
-                        + f"' của {name} đang = 0. Hãy đặt số pip > 0.")
-            if cfg["lot"] <= 0 or cfg["dist"] <= 0:
-                return f"{head}: ô 'Lot' và 'Khoảng cách Entry' phải lớn hơn 0."
-        else:
-            if sl_u <= 0:
-                return f"{head}: ô 'SL tự đặt' của {name} đang = 0. Hãy đặt số USD > 0 để lệnh chờ có SL."
-            if cfg["lot"] <= 0 or cfg["dist"] < 0 or (cfg["dist"] <= 0 and not tf_key):
-                return f"{head}: ô 'Lot' phải lớn hơn 0; ô 'Khoảng cách' phải lớn hơn 0 (đặt theo nến thì được = 0)."
-        # Khóa nguyên tử (sửa 16/12/2026): trước dùng cờ đọc-rồi-ghi, vòng AUTO + Telegram 'ss' cùng lúc có thể đặt 2 cặp
-        place_lk = self.__dict__.get("_ss_place_lk")
-        if place_lk is None:
-            place_lk = self.__dict__.setdefault("_ss_place_lk", threading.Lock())
-        if not place_lk.acquire(blocking=False):
-            return f"{head}: đang đặt cặp lệnh trước, chờ chút."
-        self.__dict__["_ss_busy"] = True
-        try:
-            sym = cfg["symbol"]
-            with self._mt5_lock:
-                mt5.symbol_select(sym, True)
-                info = mt5.symbol_info(sym)
-                tick = mt5.symbol_info_tick(sym)
-            if info is None or tick is None or not getattr(tick, "ask", 0) or not getattr(tick, "bid", 0):
-                return f"{head}: không đọc được giá {sym} từ MT5, chưa đặt lệnh."
-            digits = int(getattr(info, "digits", 2) or 2)
-            max_sp = float(cfg.get("max_spread", 0.0) or 0.0)
-            cur_sp = float(tick.ask) - float(tick.bid)
-            if is_scalp and auto and max_sp > 0 and cur_sp > max_sp + 1e-9:
-                return f"{head}: spread hiện tại {cur_sp:.{digits}f} > tối đa {max_sp:g} ({sym}), chờ spread hạ mới đặt cặp."
-            step = float(getattr(info, "volume_step", 0.01) or 0.01)
-            vmin = float(getattr(info, "volume_min", 0.01) or 0.01)
-            vol = round(round(cfg["lot"] / step) * step, 8)
-            if vol < vmin - 1e-9:
-                return f"{head}: lot {cfg['lot']:g} nhỏ hơn mức tối thiểu {vmin:g} của {sym}."
-            # Siêu Scalp (16/12/2026, người dùng duyệt): SL gắn SẴN trên lệnh chờ (trước đây SL = 0, chỉ gắn sau khi khớp
-            # -> app treo / rớt mạng đúng lúc khớp thì lệnh chạy không có SL). Ô SL giá > 0 thì dùng, không thì đổi từ USD.
-            sl_d = sl_p if (is_scalp and sl_p > 0) else 0.0
-            if sl_d <= 0:
-                try:
-                    t_size = float(getattr(info, "trade_tick_size", 0.0) or 0.0)
-                    t_val = float(getattr(info, "trade_tick_value_loss", 0.0) or 0.0) or float(getattr(info, "trade_tick_value", 0.0) or 0.0)
-                    upl = (t_val / t_size) if t_size > 0 and t_val > 0 else 0.0
-                except (TypeError, ValueError):
-                    upl = 0.0
-                if upl <= 0:
-                    return f"{head}: không đọc được giá trị lot của {sym} từ MT5, chưa tính được SL."
-                sl_d = sl_u / (vol * upl)
-            dist = cfg["dist"]
-            stops = float(getattr(info, "trade_stops_level", 0) or 0) * float(getattr(info, "point", 0.0) or 0.0)
-            if stops > 0 and dist < stops and not tf_key:
-                return f"{head}: cách giá {dist:g} nhỏ hơn khoảng tối thiểu sàn cho phép ({stops:g})."
-            base_txt = f"bám giá ±{dist:g}" if is_scalp else f"cách giá {dist:g}"
-            if tf_key:
-                # Đỉnh/đáy cây nến vừa đóng (vị trí 1; vị trí 0 là nến đang chạy) + khoảng cách đệm
-                with self._mt5_lock:
-                    rates = mt5.copy_rates_from_pos(sym, getattr(mt5, tf_key[0], tf_key[1]), 1, 1)
-                if rates is None or len(rates) < 1:
-                    return f"{head}: không đọc được nến {cfg['mode'][4:]} của {sym} từ MT5, chưa đặt lệnh."
-                hi, lo = float(rates[0]["high"]), float(rates[0]["low"])
-                buy_px, sell_px = round(hi + dist, digits), round(lo - dist, digits)
-                base_txt = f"theo nến {cfg['mode'][4:]} trước (đỉnh {hi:.{digits}f}, đáy {lo:.{digits}f})" + (f", đệm {dist:g}" if dist > 0 else "")
-                gap = max(stops, float(getattr(info, "point", 0.0) or 0.0))
-                ask_, bid_ = float(tick.ask), float(tick.bid)
-                if buy_px <= ask_ + gap or sell_px >= bid_ - gap:
-                    # Giá đã vượt đỉnh/đáy nến trước (người dùng chọn 09/12/2026): bên bị vượt đặt theo GIÁ MỞ CỬA nến hiện tại
-                    # +/- khoảng cách; mức đó cũng bị vượt thì cách giá hiện tại max(khoảng cách, spread, mức sàn). Bên kia giữ nguyên.
-                    op = 0.0
-                    try:
-                        with self._mt5_lock:
-                            cur = mt5.copy_rates_from_pos(sym, getattr(mt5, tf_key[0], tf_key[1]), 0, 1)
-                        if cur is not None and len(cur) > 0:
-                            op = float(cur[0]["open"])
-                    except Exception:
-                        op = 0.0
-                    min_d = max(dist, ask_ - bid_, gap)
-                    if buy_px <= ask_ + gap:
-                        nb = round(op + dist, digits) if op > 0 else 0.0
-                        buy_px = nb if nb > ask_ + gap else round(ask_ + min_d, digits)
-                        base_txt += f"; giá đã trên đỉnh -> BUY STOP theo giá mở nến hiện tại" + (f" {op:.{digits}f}" if op > 0 else "")
-                    if sell_px >= bid_ - gap:
-                        ns = round(op - dist, digits) if op > 0 else 0.0
-                        sell_px = ns if 0 < ns < bid_ - gap else round(bid_ - min_d, digits)
-                        base_txt += f"; giá đã dưới đáy -> SELL STOP theo giá mở nến hiện tại" + (f" {op:.{digits}f}" if op > 0 else "")
-            elif rev:
-                # Siêu Scalp ĐẢO CHIỀU (ô ssb_reverse, 16/12/2026, người dùng chọn): SELL LIMIT phía trên (Bid + khoảng cách, khớp khi
-                # Bid lên chạm), BUY LIMIT phía dưới (Ask - khoảng cách, khớp khi Ask xuống chạm). Tắt ô = BUY STOP trên + SELL STOP dưới.
-                buy_px = round(float(tick.ask) - dist, digits)
-                sell_px = round(float(tick.bid) + dist, digits)
-            else:
-                buy_px = round(float(tick.ask) + dist, digits)
-                sell_px = round(float(tick.bid) - dist, digits)
-            sl_on_pend = True
-            ss_cmt = self.SS_COMMENT
-            if is_scalp:
-                buy_tp = round(buy_px + tp_p, digits) if tp_p > 0 else 0.0
-                sell_tp = round(sell_px - tp_p, digits) if (tp_p > 0 and sell_px - tp_p > 0) else 0.0
-                # SL gắn sẵn không được sát hơn spread (sửa 16/12/2026): lúc lệnh chờ khớp, SL đó đã nằm sai phía giá đóng lệnh
-                # -> sàn HỦY lệnh chờ không khớp (máy 2: SL 0.055 giá). Khi đó đặt lệnh chờ không SL như v1.4.14, bot gắn SL sau khớp
-                pt_i = float(getattr(info, "point", 0.0) or 0.0) or (10 ** -digits)
-                if rev and tp_p > 0 and tp_p <= cur_sp + max(stops, pt_i):
-                    # Đảo chiều: TP sát hơn spread thì lúc khớp TP đã nằm sai phía giá -> sàn có thể hủy lệnh chờ; chờ spread hạ
-                    return (f"{head}: TP {tp_p:g} giá nhỏ hơn spread hiện tại {cur_sp:.{digits}f} ({sym}), chờ spread hạ mới đặt cặp. "
-                            "Ô TP ở Mục 8 tính theo PIP: muốn 0.55 giá thì nhập 5.5 pip.")
-                if sl_d <= (float(tick.ask) - float(tick.bid)) + max(stops, pt_i):
-                    sl_on_pend = False
-                    now_w = time.monotonic()
-                    if now_w - self.__dict__.get("_ss_tiny_sl_warn", -1e9) >= 300.0:
-                        self.__dict__["_ss_tiny_sl_warn"] = now_w
-                        self.log(f"⚠️ [Bot 2 đầu] {sym}: SL ban đầu {sl_d:g} giá nhỏ hơn spread hiện tại "
-                                 f"({float(tick.ask) - float(tick.bid):.{digits}f}) -> không gắn SL sẵn trên lệnh chờ (sàn sẽ hủy lệnh "
-                                 "khi chạm), bot gắn SL ngay sau khi khớp. Ô SL ở Mục 8 đang tính theo PIP: muốn 0.55 giá thì nhập 5.5 pip.")
-                if self._ss_tp_mark_on(cfg):
-                    # Ô 'Chỉ trượt SL sau khi giá chạm mốc TP' (17/12/2026): TP không đặt lên sàn (chạm TP sẽ đóng lệnh), mốc
-                    # ghi vào comment 'KR_SS T<giá>' để bot đọc lại mốc của đúng lệnh (kể cả TP đã hạ khi Gỡ vốn, khi mở lại app)
-                    buy_tp = sell_tp = 0.0
-                    ss_cmt = f"{self.SS_COMMENT} T{round(tp_p, digits):g}"
-                legs = [(True, buy_px, round(buy_px - sl_d, digits) if sl_on_pend else 0.0, buy_tp),
-                        (False, sell_px, round(sell_px + sl_d, digits) if sl_on_pend else 0.0, sell_tp)]
-            else:
-                legs = [(True, buy_px, round(buy_px - sl_d, digits), 0.0), (False, sell_px, round(sell_px + sl_d, digits), 0.0)]
-            # Ô 'Tách 2 lệnh' (17/12/2026, người dùng yêu cầu): mỗi bên 2 lệnh chờ cùng giá, mỗi lệnh nửa lot. Lệnh A không TP
-            # (trượt SL từ 1R), lệnh B giữ TP ô TP. Lot nhỏ không chia được hoặc ô trượt SL = 0 thì đặt 1 lệnh mỗi bên như thường
-            vol_a = vol_b = 0.0
-            split_on = is_scalp and not rev and bool(cfg.get("split2"))
-            if split_on:
-                vol_a = round(math.floor(vol / 2.0 / step + 1e-9) * step, 8)
-                vol_b = round(vol - vol_a, 8)
-                why = ""
-                if vol_a < vmin - 1e-9 or vol_b < vmin - 1e-9:
-                    why = f"lot {vol:g} không chia đôi được (tối thiểu {vmin:g} lot mỗi lệnh)"
-                elif float(cfg.get("trail_price", 0.0) or 0.0) <= 0:
-                    why = "ô 'Trượt SL bám giá' đang = 0 (lệnh A cần ô này)"
-                if why:
-                    split_on = False
-                    now_w = time.monotonic()
-                    if now_w - self.__dict__.get("_ss_split_warn", -1e9) >= 300.0:
-                        self.__dict__["_ss_split_warn"] = now_w
-                        self.log(f"⚠️ [Bot 2 đầu] {sym}: ô Tách 2 lệnh bật nhưng {why} -> đặt 1 lệnh mỗi bên như thường.")
-            if split_on:
-                legs_x = []
-                for is_buy, px, sl, tp in legs:
-                    k0 = "buy" if is_buy else "sell"
-                    legs_x.append((is_buy, px, sl, 0.0, vol_a, k0, f"{self.SS_COMMENT} A", "A"))
-                    legs_x.append((is_buy, px, sl, tp, vol_b, k0 + "2", f"{self.SS_COMMENT} B", "B"))
-            else:
-                legs_x = [(is_buy, px, sl, tp, vol, "buy" if is_buy else "sell", ss_cmt, None) for is_buy, px, sl, tp in legs]
-            tickets, lines, sides, keys = [], [], [], []
-            mg = self._mm_managed_map()
-            for is_buy, px, sl, tp, vol_l, key_l, cmt_l, leg_l in legs_x:
-                if rev:
-                    side = "BUY LIMIT" if is_buy else "SELL LIMIT"
-                    o_type = getattr(mt5, "ORDER_TYPE_BUY_LIMIT", 2) if is_buy else getattr(mt5, "ORDER_TYPE_SELL_LIMIT", 3)
-                else:
-                    side = "BUY STOP" if is_buy else "SELL STOP"
-                    o_type = mt5.ORDER_TYPE_BUY_STOP if is_buy else mt5.ORDER_TYPE_SELL_STOP
-                req = {"action": mt5.TRADE_ACTION_PENDING, "symbol": sym, "volume": vol_l,
-                       "type": o_type, "price": px,
-                       "sl": sl, "tp": tp, "magic": int(magic), "comment": cmt_l, "type_time": mt5.ORDER_TIME_GTC}
-                ok, res, err = self._sigcopy_send_pending(req, sym, f"SS_{side.replace(' ', '_')}")
-                t = int(getattr(res, "order", 0) or 0) if ok else 0
-                if not t:
-                    undo = ""
-                    for t0, s0 in zip(tickets, sides):
-                        ok_rm, _r, _e = self._send_mt5_order_with_retry({"action": mt5.TRADE_ACTION_REMOVE, "order": t0}, sym,
-                                                                         context_tag=f"SS_RM_#{t0}", max_retries=2)
-                        mg.pop(str(t0), None)
-                        undo += f"; đã hủy {s0} #{t0} vừa đặt" if ok_rm else f"; HỦY {s0} #{t0} THẤT BẠI, hãy tự hủy trên MT5"
-                    self._mm_managed_save()
-                    msg = f"{head}: LỖI đặt {side} ({err or 'sàn từ chối'}){undo}."
-                    self.log(f"[Lệnh chờ 2 đầu] {msg}")
-                    return msg
-                tickets.append(t)
-                sides.append(side)
-                keys.append(key_l)
-                # Đăng ký trước là lệnh bot quản lý (SL do bot đặt) để khi khớp không bị coi là lệnh bạn tự đặt SL
-                mg[str(t)] = {"sym": sym, "sl": float(sl), "tp": float(tp), "pend": [], "px": float(px)}
-                if leg_l:
-                    mg[str(t)]["leg"] = leg_l
-                if is_scalp:
-                    lines.append(f"- {side}" + (f" lệnh {leg_l} {vol_l:g} lot" if leg_l else "") + f" #{t} ở {px:.{digits}f}"
-                                 + (f", SL {sl:.{digits}f}" if sl > 0 else "") + (f", TP {tp:.{digits}f}" if tp > 0 else ""))
-                else:
-                    lines.append(f"- {side} #{t} ở {px:.{digits}f}, SL {sl:.{digits}f}")
-            self._mm_managed_save()
-            pair_rec = {"sym": sym, "buy": 0, "sell": 0, "filled": False, "auto": bool(auto), "pk": pk}
-            pair_rec.update(zip(keys, tickets))
-            if split_on:
-                pair_rec["split"] = True
-            if is_scalp:
-                pair_rec["scalp"] = True
-            if rev:
-                pair_rec["rev"] = True  # cặp LIMIT đảo chiều: kéo lệnh chờ theo luật riêng (_ss_trail_pending_pair)
-            if int(magic) in self._ss_magic_set():
-                self.__dict__["_ss_has_active"] = True
-            with self._ss_lock():
-                self._ss_pairs().append(pair_rec)
-                self._ss_save()
-            if is_scalp:
-                sl_info = (f"SL {sl_p:g} giá" if sl_p > 0 else f"SL ~{sl_u:g} USD") + (
-                    " gắn sẵn trên lệnh chờ" if sl_on_pend else " gắn sau khi khớp (nhỏ hơn spread)")
-                tr_p = float(cfg.get("trail_price", 0.0) or 0.0)
-                tr_info = (f", {'lệnh âm thì trượt TP' if rev else 'trượt SL bám giá'} {tr_p:g}") if tr_p > 0 else ""
-                tp_info = f", TP {tp_p:g} giá" if tp_p > 0 else ", không TP"
-                if split_on:
-                    tr_info += (f"; tách 2 lệnh mỗi bên: A {vol_a:g} lot không TP, lãi 1R mới trượt SL; "
-                                f"B {vol_b:g} lot giữ SL tới TP")
-                msg = (f"{head} ({sym}): đã đặt {vol:g} lot, {base_txt} ({sl_info}{tp_info}{tr_info})\n"
-                       + "\n".join(lines) + ("\nĐánh đảo chiều: SELL LIMIT trên, BUY LIMIT dưới; " if rev else "\n")
-                       + "Kéo lệnh chờ bám giá 1 chiều; 1 bên khớp -> hủy bên kia & trượt SL.")
-            else:
-                msg = (f"{head} ({sym}): đã đặt {vol:g} lot, {base_txt}, SL lỗ khoảng {sl_u:g} USD\n"
-                       + "\n".join(lines) + "\nMột bên khớp thì bot hủy bên còn lại.")
-            self.log(f"[Lệnh chờ 2 đầu] {msg}")
-            return msg
-        except Exception as e:
-            self._write_file_log(f"[LỆNH CHỜ 2 ĐẦU] Lỗi đặt lệnh: {e}", is_error=True)
-            return f"{head}: lỗi khi đặt lệnh ({e})."
-        finally:
-            self.__dict__["_ss_busy"] = False
-            place_lk.release()
-
-    def _ss_cancel(self, pk: str, cfg: dict, auto_only: bool = False) -> str:
-        """Hủy mọi lệnh chờ 2 đầu chưa khớp của mã (luồng nền / luồng nghe Telegram). auto_only: chỉ cặp bot tự đặt."""
-        name = self.MANUAL_MGR_NAMES.get(pk, pk)
-        sym = (cfg or {}).get("symbol")
-        if not sym:
-            return f"Lệnh chờ 2 đầu {name}: chưa đọc được cài đặt, thử lại sau vài giây."
-        with self._ss_lock():
-            mine = [pr for pr in self._ss_pairs() if pr["sym"] == sym and (pr.get("auto") or not auto_only)]
-        n_ok, fails = 0, []
-        for pr in mine:
-            for k in self.SS_LEG_KEYS:
-                t = pr.get(k)
-                if not t:
-                    continue
-                ok, _res, err = self._send_mt5_order_with_retry({"action": mt5.TRADE_ACTION_REMOVE, "order": t}, sym,
-                                                                context_tag=f"SS_RM_#{t}", max_retries=2)
-                if ok:
-                    n_ok += 1
-                    pr[k] = 0
-                else:
-                    fails.append(f"#{t} ({err or 'sàn từ chối'})")
-        with self._ss_lock():
-            lst = self._ss_pairs()
-            lst[:] = [pr for pr in lst if any(pr.get(k) for k in self.SS_LEG_KEYS)]
-            self._ss_save()
-        if not mine:
-            return f"Lệnh chờ 2 đầu {name}: không có cặp lệnh chờ nào đang chờ."
-        msg = f"Lệnh chờ 2 đầu {name}: đã hủy {n_ok} lệnh chờ" + (f"; KHÔNG hủy được {', '.join(fails)}" if fails else "") + "."
-        self.log(f"[Lệnh chờ 2 đầu] {msg}")
-        return msg
-
-    def _ss_now(self, pk: str, cancel: bool = False) -> str:
-        """Đặt / hủy cặp lệnh chờ bot 2 đầu NGAY bằng thông số Mục 8 (nút Mục 8, Telegram 'ss'; người dùng chọn 08/12/2026:
-        chỉ còn 1 bộ thông số). Lệnh là lệnh bot 2 đầu (magic SS thật/ảo, quản lý bằng Mục 8); đặt mới thì hủy cặp cũ chưa khớp.
-        Luồng nền / luồng nghe (chỉ đọc _get_profile_cfg)."""
-        cfg = self._ss_bot_cfg(pk)
-        if not cfg.get("symbol"):
-            return "Lệnh chờ 2 đầu: chưa đọc được mã giao dịch của hồ sơ."
-        if cancel:
-            return self._ss_cancel(pk, cfg, auto_only=True)
-        # Đang có lệnh 2 đầu chạy thì không mở thêm (người dùng yêu cầu 08/12/2026)
-        busy = [p for p in (self._positions_get_checked(symbol=cfg["symbol"]) or [])
-                if getattr(p, "magic", None) in self._ss_magic_set()]
-        if busy:
-            return ("Lệnh chờ 2 đầu: đang có lệnh 2 đầu chạy (" + ", ".join(f"#{p.ticket}" for p in busy)
-                    + "), chờ lệnh đóng mới đặt cặp mới.")
-        if self._ss_auto_waiting(pk, cfg["symbol"]):
-            self._ss_cancel(pk, cfg, auto_only=True)
-            if self._ss_auto_waiting(pk, cfg["symbol"]):
-                return "Lệnh chờ 2 đầu: chưa hủy được cặp cũ (có thể vừa khớp), không đặt thêm. Thử lại sau vài giây."
-        return self._ss_place(pk, cfg, magic=self._ss_magic(pk), auto=True)
-
-    def _ss_button(self, pk: str, cancel: bool = False):
-        """Nút Mục 8 (luồng giao diện): gửi lệnh ở luồng nền để không đơ giao diện."""
-        def _w():
-            msg = self._ss_now(pk, cancel)
-            if msg and not any(x in msg for x in ("đã đặt", "LỖI đặt", "đã hủy", "KHÔNG hủy")):
-                self.log(f"[Lệnh chờ 2 đầu] {msg}")
-        threading.Thread(target=_w, daemon=True).start()
-
-    def _ss_command(self, norm_txt: str) -> str:
-        """Telegram: 'ss' đặt cặp Vàng, 'ss btc' / 'ss dau' mã khác, 'ss huy' (+ mã) hủy cặp chưa khớp. Luồng nghe."""
-        usage = ("Cú pháp: ss (đặt BUY STOP + SELL STOP Vàng theo thông số Mục 8), ss btc; "
-                 "ss huy (hủy cặp lệnh chờ Vàng chưa khớp), ss huy btc.")
-        toks = norm_txt.strip().lstrip("/").split()[1:]
-        cancel = bool(toks) and toks[0] in ("huy", "hủy", "off")
-        if cancel:
-            toks = toks[1:]
-        if len(toks) > 1 or (toks and toks[0] not in self.MM_SET_SYMBOLS):
-            return f"Không hiểu lệnh '{norm_txt}'.\n{usage}"
-        pk = self.MM_SET_SYMBOLS[toks[0]] if toks else "XAUUSD"
-        if pk not in DEFAULT_PROFILE_SETTINGS:
-            return f"{self.MANUAL_MGR_NAMES.get(pk, pk)} không có Mục 8 (bot 2 đầu chỉ có Vàng / BTC).\n{usage}"
-        return self._ss_now(pk, cancel)
-
-    def _ss_order_state(self, sym: str, ticket: int):
-        """Lệnh chờ không còn trong danh sách chờ: 'filled' (đã khớp), 'gone' (bị hủy/hết hạn), None (chưa rõ, thử lại)."""
-        pos = self._positions_get_checked(symbol=sym)
-        if pos is None:
-            return None
-        if any(int(getattr(p, "ticket", 0) or 0) == ticket or int(getattr(p, "identifier", 0) or 0) == ticket for p in pos):
-            return "filled"
-        fn = getattr(mt5, "history_orders_get", None)
-        with self._mt5_lock:
-            hist = fn(ticket=ticket) if fn is not None else None
-        if hist:
-            st = int(getattr(hist[0], "state", -1))
-            return "filled" if st in (getattr(mt5, "ORDER_STATE_FILLED", 4), getattr(mt5, "ORDER_STATE_PARTIAL", 3)) else "gone"
-        miss = self.__dict__.setdefault("_ss_miss", {})
-        miss[ticket] = miss.get(ticket, 0) + 1
-        return "gone" if miss[ticket] >= 30 else None
-
-    def _ss_modify_pending_order(self, sym: str, ticket: int, new_price: float, new_sl: float, new_tp: float) -> bool:
-        """Dời giá / SL / TP của lệnh chờ (TRADE_ACTION_MODIFY = 7). Cập nhật bản ghi _mm_managed_map."""
-        now_m = time.monotonic()
-        fail_map = self.__dict__.setdefault("_ss_pend_fail_until", {})
-        if now_m < fail_map.get(ticket, 0.0):
-            return False
-        req = {
-            "action": getattr(mt5, "TRADE_ACTION_MODIFY", 7),
-            "order": int(ticket),
-            "symbol": sym,
-            "price": float(new_price),
-            "sl": float(new_sl),
-            "tp": float(new_tp),
-            "type_time": getattr(mt5, "ORDER_TIME_GTC", 0),
-        }
-        ok, _res, _err = self._send_mt5_order_with_retry(req, sym, context_tag=f"SS_MOD_#{ticket}", max_retries=1)
-        if ok:
-            fail_map.pop(ticket, None)
-            mg = self._mm_managed_map()
-            rec = mg.get(str(ticket))
-            if rec is not None:
-                rec["sl"], rec["tp"] = float(new_sl), float(new_tp)
-                rec["px"] = float(new_price)  # giá lệnh chờ mới (đo trượt giá lúc khớp, 17/12/2026)
-        else:
-            fail_map[ticket] = now_m + 3.0
-        return ok
-
-    def _ss_trail_pending_pair(self, pr: dict, pend_map: dict, sync: bool = False):
-        """Kéo lệnh chờ 1 chiều bám sát giá cho cặp Siêu Scalp chưa khớp:
-        - BUY STOP chỉ kéo XUỐNG khi giá giảm (cur_price - (Ask + dist) >= pend_step).
-        - SELL STOP chỉ kéo LÊN khi giá tăng ((Bid - dist) - cur_price >= pend_step).
-        Cặp đảo chiều pr['rev'] (16/12/2026): SELL LIMIT trên chỉ kéo XUỐNG (Bid + dist), BUY LIMIT dưới chỉ kéo LÊN (Ask - dist)."""
-        if pr.get("filled") or not pr.get("scalp"):
-            return
-        sym = pr["sym"]
-        pk = pr.get("pk") or ("BTCUSD" if "BTC" in sym.upper() else "XAUUSD")
-        cfg = self._ss_bot_cfg(pk)
-        if cfg.get("mode") != self.SS_MODE_SCALP:
-            return
-        dist = float(cfg.get("dist", 0.0) or 0.0)
-        pend_step = float(cfg.get("pend_step", 0.0) or 0.0)
-        tp_p = float(cfg.get("tp_price", 0.0) or 0.0)
-        if dist <= 0 or pend_step <= 0:
-            return
-        with self._mt5_lock:
-            info = mt5.symbol_info(sym)
-            tick = mt5.symbol_info_tick(sym)
-        if info is None or tick is None:
-            return
-        ask, bid = float(getattr(tick, "ask", 0.0) or 0.0), float(getattr(tick, "bid", 0.0) or 0.0)
-        if ask <= 0 or bid <= 0:
-            return
-        digits = int(getattr(info, "digits", 2) or 2)
-        pt = float(getattr(info, "point", 0.0) or 0.0) or (10 ** -digits)
-        gap = max(float(getattr(info, "trade_stops_level", 0) or 0) * pt, pt)
-        allow = {"buy": True, "sell": True}
-        if cfg.get("pend_candle"):
-            # Ô "Kéo lệnh chờ theo màu nến M1" (17/12/2026, người dùng sửa yêu cầu): vẫn kéo LIÊN TỤC như thường,
-            # nhưng chỉ kéo 1 bên theo màu nến M1 VỪA ĐÓNG: xanh -> chỉ kéo lệnh BUY, đỏ -> chỉ kéo lệnh SELL,
-            # nến không đổi giá -> để yên. Màu nến nhớ ở pr['cc_dir'], chỉ đọc lại nến khi sang phút mới (pr['cc_m'])
-            cur_m = int(getattr(tick, "time", 0) or 0) // 60
-            if pr.get("cc_m") != cur_m or "cc_dir" not in pr:
-                with self._mt5_lock:
-                    rates = mt5.copy_rates_from_pos(sym, mt5.TIMEFRAME_M1, 1, 1)
-                if rates is None or len(rates) == 0:
-                    return
-                r_o, r_c = float(rates[0]["open"]), float(rates[0]["close"])
-                pr["cc_dir"] = 1 if r_c > r_o else (-1 if r_c < r_o else 0)
-                # Đầu phút mới sàn có thể chưa dựng xong nến: chưa đúng nến vừa đóng thì lần sau đọc lại
-                if int(rates[0]["time"]) >= (cur_m - 1) * 60:
-                    pr["cc_m"] = cur_m
-            cc_dir = int(pr.get("cc_dir") or 0)
-            if cc_dir > 0:
-                allow["sell"] = False
-            elif cc_dir < 0:
-                allow["buy"] = False
-            else:
-                return
-        log_ts = self.__dict__.setdefault("_ss_pend_log_ts", {})
-        now_m = time.monotonic()
-        for k in self.SS_LEG_KEYS:
-            is_buy = k.startswith("buy")
-            t = pr.get(k)
-            o = pend_map.get(t) if t else None
-            if o is None or not allow["buy" if is_buy else "sell"]:
-                continue
-            cur_px = float(getattr(o, "price_open", 0.0) or 0.0)
-            if cur_px <= 0:
-                continue
-            rev = bool(pr.get("rev"))
-            if rev and is_buy:
-                # BUY LIMIT phía dưới: chỉ kéo LÊN khi giá tăng
-                target_px = round(ask - dist, digits)
-                should_move = (target_px - cur_px >= pend_step - 1e-9) and (0 < target_px < ask - gap)
-            elif rev:
-                # SELL LIMIT phía trên: chỉ kéo XUỐNG khi giá giảm
-                target_px = round(bid + dist, digits)
-                should_move = (cur_px - target_px >= pend_step - 1e-9) and (target_px > bid + gap)
-            elif is_buy:
-                target_px = round(ask + dist, digits)
-                should_move = (cur_px - target_px >= pend_step - 1e-9) and (target_px > ask + gap)
-                new_tp = round(target_px + tp_p, digits) if tp_p > 0 else 0.0
-            else:
-                target_px = round(bid - dist, digits)
-                should_move = (target_px - cur_px >= pend_step - 1e-9) and (0 < target_px < bid - gap)
-                new_tp = round(target_px - tp_p, digits) if (tp_p > 0 and target_px - tp_p > 0) else 0.0
-            if not should_move:
-                continue
-            o_tp = float(getattr(o, "tp", 0.0) or 0.0)
-            if rev or o_tp > 0 or self._ss_tp_mark_on(cfg) or pr.get("split"):  # tách 2 lệnh: lệnh A không có TP
-                # TP gắn sẵn dời cùng lệnh chờ, giữ nguyên khoảng cách tới giá vào (16/12: cả cách thường, để TP đã hạ khi
-                # Gỡ vốn không bị trả về TP cài đặt; không gỡ vốn thì khoảng cách này đúng bằng TP cài đặt như trước)
-                new_tp = round(o_tp + (target_px - cur_px), digits) if o_tp > 0 else 0.0
-            # SL gắn sẵn (16/12/2026) dời cùng lệnh chờ, giữ nguyên khoảng cách tới giá vào
-            o_sl = float(getattr(o, "sl", 0.0) or 0.0)
-            new_sl = round(o_sl + (target_px - cur_px), digits) if o_sl > 0 else 0.0
-            do_log = (now_m - log_ts.get(t, -1e9) >= 3.0)
-            if rev:
-                side_txt = "BUY LIMIT" if is_buy else "SELL LIMIT"
-                dir_txt = "lên" if is_buy else "xuống"
-            else:
-                side_txt = "BUY STOP" if is_buy else "SELL STOP"
-                dir_txt = "xuống" if is_buy else "lên"
-            log_m = f"[Bot 2 đầu] Kéo {side_txt} #{t} ({sym}) {dir_txt} {target_px:.{digits}f} bám giá" if do_log else None
-            if sync:
-                if ("SS_TRAIL_PEND", t) in getattr(self, "_pos_action_in_flight", set()):
-                    continue
-                if self._ss_modify_pending_order(sym, t, target_px, new_sl, new_tp) and log_m:
-                    log_ts[t] = now_m
-                    self.log(log_m)
-            else:
-                if do_log:
-                    log_ts[t] = now_m
-                self._dispatch_pos_action_async(
-                    ("SS_TRAIL_PEND", t), self._ss_modify_pending_order, sym, t, target_px, new_sl, new_tp,
-                    log_msg=log_m)
-
-    def _ss_tick(self, trail_sync: bool = False):
-        """Mỗi giây từ _realtime_tick_loop (hoặc luồng nền _ss_auto_step với trail_sync=True):
-        - Cặp lệnh chờ 2 đầu có 1 bên khớp -> hủy ngay bên còn lại (OCO, chạy cả khi bot dừng).
-        - Cặp Siêu Scalp chưa khớp -> kéo 1 chiều bám sát giá."""
-        try:
-            pairs = self.__dict__.get("_ss_list")
-            if pairs is None and self.__dict__.get("_ss_path"):
-                pairs = self._ss_pairs()
-            if not pairs:
-                return
-            with self._ss_lock():
-                items = list(pairs)
-            changed = False
-            is_ui = (threading.current_thread() is threading.main_thread())
-            for pr in items:
-                sym = pr["sym"]
-                fn = getattr(mt5, "orders_get", None)
-                with self._mt5_lock:
-                    orders = fn(symbol=sym) if fn is not None else []
-                    if orders is None:
-                        err = mt5.last_error() if hasattr(mt5, "last_error") else (0, "")
-                        if not (isinstance(err, tuple) and err and err[0] == 1):
-                            continue  # đọc lỗi: thử lại giây sau
-                        orders = []
-                pend = {int(o.ticket): o for o in orders}
-                for k in self.SS_LEG_KEYS:
-                    t = pr.get(k)
-                    if not t or t in pend:
-                        continue
-                    st = self._ss_order_state(sym, t)
-                    if st is None:
-                        continue
-                    pr[k] = 0
-                    changed = True
-                    k_side = "BUY" if k.startswith("buy") else "SELL"
-                    if st == "filled":
-                        if pr.get("split") and not pr.get("filled"):
-                            pr["fside"] = k_side.lower()  # bên khớp trước (ô Tách 2 lệnh: lệnh cùng bên được chờ khớp)
-                            pr["fill_t"] = time.monotonic()
-                        pr["filled"] = True
-                        self.log(f"[Lệnh chờ 2 đầu] {k_side} {'LIMIT' if pr.get('rev') else 'STOP'} #{t} ({sym}) đã khớp"
-                                 + (" -> hủy lệnh chờ bên còn lại" if any(pr.get(k2) for k2 in self.SS_LEG_KEYS) else ""))
-                    elif not pr.get("filled"):  # bên kia đã khớp thì đây là lệnh bot vừa hủy: không báo lại
-                        self.log(f"[Lệnh chờ 2 đầu] {k_side} {'LIMIT' if pr.get('rev') else 'STOP'} #{t} ({sym}) đã bị hủy trên MT5"
-                                 + (" -> giữ lệnh chờ bên còn lại" if any(pr.get(k2) for k2 in self.SS_LEG_KEYS) else ""))
-                if pr.get("filled"):
-                    for k in self.SS_LEG_KEYS:
-                        t = pr.get(k)
-                        # Ô 'Tách 2 lệnh': lệnh chờ CÙNG bên với lệnh vừa khớp (cùng giá) được chờ SS_LEG_WAIT_SEC giây để khớp nốt
-                        if t and pr.get("fside") and k.startswith(pr["fside"]) \
-                                and time.monotonic() - float(pr.get("fill_t", 0.0) or 0.0) < self.SS_LEG_WAIT_SEC:
-                            continue
-                        if t and t in pend and t not in self._cm_protected():
-                            if not is_ui and trail_sync:
-                                if ("SS_RM", t) not in getattr(self, "_pos_action_in_flight", set()):
-                                    ok_rm, _r, _e = self._send_mt5_order_with_retry(
-                                        {"action": mt5.TRADE_ACTION_REMOVE, "order": t}, sym,
-                                        context_tag=f"SS_RM_#{t}", max_retries=2)
-                                    if ok_rm:
-                                        pr[k] = 0
-                                        changed = True
-                                        self.log(f"[Lệnh chờ 2 đầu] Đã hủy lệnh chờ #{t} ({sym}) vì bên kia đã khớp")
-                            else:
-                                self._dispatch_pos_action_async(
-                                    ("SS_RM", t), self._send_mt5_order_with_retry,
-                                    {"action": mt5.TRADE_ACTION_REMOVE, "order": t}, sym,
-                                    log_msg=f"[Lệnh chờ 2 đầu] Đã hủy lệnh chờ #{t} ({sym}) vì bên kia đã khớp")
-                elif pr.get("scalp"):
-                    self._ss_trail_pending_pair(pr, pend, sync=(trail_sync and not is_ui))
-            with self._ss_lock():
-                lst = self._ss_pairs()
-                n0 = len(lst)
-                lst[:] = [pr for pr in lst if any(pr.get(k) for k in self.SS_LEG_KEYS)]
-                if changed or len(lst) != n0:
-                    self._ss_save()
-        except Exception as e:
-            now_m = time.monotonic()
-            if now_m - self.__dict__.get("_ss_err_ts", -1e9) >= 60.0:
-                self.__dict__["_ss_err_ts"] = now_m
-                self._write_file_log(f"[LỆNH CHỜ 2 ĐẦU] Lỗi theo dõi cặp lệnh: {e}", is_error=True)
-
     def _cm_protected(self) -> set:
         """Ticket lệnh / lệnh chờ copy kèo + lệnh tay mà người dùng báo GIỮ (/giu <ticket>, người dùng yêu cầu 02/12/2026):
         bot KHÔNG đóng, không chốt 50%, không hủy, không dời SL/TP. Lưu file khi là app thật (_cm_protect_path)."""
@@ -15690,7 +7238,7 @@ class KronosDesktopApp:
             if kind == "copy":
                 self._sigcopy_event(text)
                 return
-            self.log(("[Bot 2 đầu] " if kind == "ss" else "[Lệnh tay] ") + " | ".join(x.strip() for x in str(text).splitlines() if x.strip()))
+            self.log("[Lệnh tay] " + " | ".join(x.strip() for x in str(text).splitlines() if x.strip()))
             # Mức báo Telegram (06/12/2026): 'close' = chỉ tin đóng lệnh, 'all' = mọi tin, 'off' = không gửi
             mode = self.__dict__.get("_mm_notify_mode", "close")
             if mode == "off" or (mode == "close" and event != "close"):
@@ -15790,32 +7338,8 @@ class KronosDesktopApp:
 
     def _manual_be_step(self, symbol: str, trig: float, be_plus: float, act: bool = True, sl_usd: float = 0.0,
                         tp_usd: float = 0.0, trig_price: bool = False, trail_usd: float = 0.0,
-                        cover: bool = False, own_only: bool = False, magics=None, st_key: str = None,
-                        kind: str = "manual", sl_price: float = 0.0, trail_price: float = 0.0,
-                        trail_be_spread: bool = False, trail_tp: bool = False, trail_from_tp: float = 0.0,
-                        loss_tp_price: float = 0.0, slip_price: float = 0.0, near_be_price: float = 0.0,
-                        hold_be_mins: float = 0.0, half_1r: bool = False, half_be_r: float = 0.0,
-                        half_tp_price: float = 0.0, split2: bool = False, split_be_r: float = 0.0, split_tp: float = 0.0):
-        """split2 (17/12/2026, Siêu Scalp, ô 'Tách 2 lệnh'): lệnh có vai (_ss_leg) quản lý riêng: lệnh A giữ SL ban đầu tới 1R rồi
-        trượt SL bám giá (trail_price, không TP); lệnh B như ô chốt 50% đã chốt nửa: không trượt SL, lãi split_be_r R thì SL về
-        Entry + be_plus, TP = split_tp. Lệnh không có vai dùng thông số chung.
-        half_1r (17/12/2026, Siêu Scalp, người dùng duyệt): lệnh lãi đủ 1R (1R = sl_price, không có thì |Entry - SL đầu tiên|)
-        -> đóng 50% khối lượng (KR_SSH) 1 lần; nửa còn lại giữ SL cũ: không áp dụng near_be / hold_be, chỉ trượt SL khi giá chạm
-        mốc TP (mốc comment hoặc TP trên sàn).
-        hold_be_mins > 0 (17/12/2026, Siêu Scalp, người dùng yêu cầu): lệnh mở quá N phút (giờ máy chủ) -> SL về Entry + be_plus
-        khi sàn cho đặt; chưa được (âm / lãi chưa đủ) thì TP về Entry + be_plus.
-        near_be_price > 0 (17/12/2026, Siêu Scalp, người dùng yêu cầu): lệnh 2 đầu đóng gần nhất CÙNG CHIỀU có Entry cách Entry
-        lệnh này <= near_be_price -> lệnh vừa có lãi đủ (sàn cho đặt) là SL về Entry + be_plus ngay, không chờ mốc TP.
-        slip_price > 0 (17/12/2026, Siêu Scalp, người dùng yêu cầu): lệnh khớp xấu hơn giá lệnh chờ (lưu 'px' trong bản ghi
-        _mm_managed_map) quá slip_price -> SL tính lại = giá khớp -/+ sl_price; giá đã qua mức đó thì cắt ngay; có lãi đủ xa thì SL về
-        giá khớp, sau đó trượt SL như thường.
-        trail_from_tp > 0 (17/12/2026, Siêu Scalp cách thường): trượt SL chỉ bắt đầu khi giá đi thuận >= mốc TP (mốc của lệnh
-        đọc từ comment 'KR_SS T<giá>', không có thì dùng số này). loss_tp_price > 0 (17/12/2026, cách thường): lệnh âm đạt số này
-        thì trượt TP giảm lỗ như trail_tp nhưng theo khoảng loss_tp_price.
-        trail_tp (16/12/2026, Siêu Scalp đánh đảo chiều): KHÔNG trượt SL khi lệnh dương; lệnh âm đạt trail_price thì TRƯỢT TP
-        bám giá cách trail_price (BUY: TP = Bid + trail, chỉ hạ xuống; SELL: TP = Ask - trail, chỉ nâng lên) để giá hồi là thoát, giảm lỗ.
-        magics / st_key / kind (08/12/2026): bot 'Buy Sell 2 đầu' dùng chung hàm cho lệnh Magic SS (trạng thái riêng st_key,
-        thông số Mục 8). Mặc định: lệnh vào tay (Magic = 0, cùng symbol) CÓ SL: lãi đạt trig x 1R (1R = |Entry - SL đầu tiên thấy ở vùng lỗ);
+                        cover: bool = False, own_only: bool = False):
+        """Lệnh vào tay (Magic = 0, cùng symbol) CÓ SL: lãi đạt trig x 1R (1R = |Entry - SL đầu tiên thấy ở vùng lỗ);
         trig_price=True (Vàng, 04/12/2026): lãi đạt trig GIÁ tính từ Entry, không cần 1R
         -> dời SL về Entry + be_plus (giữ TP). Mỗi lệnh chỉ dời 1 lần: SL đã ở Entry trở lên (bot dời hoặc người dùng tự dời)
         thì không đụng lại. Không đóng lệnh, không nới SL. act=False (mã đang tắt): chỉ đọc để hiện bảng, không sửa lệnh.
@@ -15827,12 +7351,12 @@ class KronosDesktopApp:
         raw = self._positions_get_checked(symbol=symbol) if symbol else []
         if raw is None:
             return None
-        mset = set(magics) if magics else {0}
-        _lbl = "Bot 2 đầu" if kind == "ss" else "Lệnh tay"  # nhãn nhật ký (lệnh bot 2 đầu không ghi là lệnh tay, 09/12/2026)
-        _lbl_l = "lệnh bot 2 đầu" if kind == "ss" else "lệnh tay"
-        manual = [p for p in raw if getattr(p, "magic", None) in mset]
+        kind = "manual"
+        _lbl = "Lệnh tay"
+        _lbl_l = "lệnh tay"
+        manual = [p for p in raw if getattr(p, "magic", None) == 0]
         all_open = {p.ticket for p in raw}
-        st = self.__dict__.setdefault("_manual_be_state", {}).setdefault(st_key or symbol, {"r": {}, "done": set(), "moved": set()})
+        st = self.__dict__.setdefault("_manual_be_state", {}).setdefault(symbol, {"r": {}, "done": set(), "moved": set()})
         r_map, done, moved = st["r"], st["done"], st["moved"]
         sl_req, sl_done, warned = st.setdefault("sl_req", set()), st.setdefault("sl_done", set()), st.setdefault("warned", set())
         open_t = {p.ticket for p in manual}
@@ -15857,26 +7381,6 @@ class KronosDesktopApp:
         with self._mt5_lock:
             sym_info = mt5.symbol_info(symbol)
         digits = sym_info.digits if sym_info else 2
-        pt_sym = float(getattr(sym_info, "point", 0.0) or 0.0) or (10 ** -digits)
-        broker_stop_d = max(float(getattr(sym_info, "trade_stops_level", 0) or 0) * pt_sym, pt_sym)
-        if kind == "ss":
-            # 17/12/2026: tính cả vùng đóng băng của sàn (freeze level, như EA) để SL gửi đi ít bị từ chối
-            try:
-                broker_stop_d = max(broker_stop_d, float(getattr(sym_info, "trade_freeze_level", 0) or 0) * pt_sym)
-            except (TypeError, ValueError):
-                pass
-        # Siêu Scalp (16/12/2026, người dùng yêu cầu chạy mượt từng tick): SL nhích theo từng điểm giá nhỏ nhất của sàn
-        # (trước đây chỉ nhích khi hơn SL cũ >= 0.05)
-        scalp_step_d = pt_sym
-        # Siêu Scalp (16/12/2026, người dùng duyệt): tính SL theo tick MỚI NHẤT (BUY theo Bid, SELL theo Ask) ngay trước khi gửi,
-        # không theo giá trong ảnh chụp lệnh (có thể cũ 1-2 giây) -> sàn ít từ chối 'bad stops / Invalid stops'
-        ss_tick = None
-        if kind == "ss" and (trail_price > 0 or sl_price > 0):
-            try:
-                with self._mt5_lock:
-                    ss_tick = mt5.symbol_info_tick(symbol)
-            except Exception:
-                ss_tick = None
         # USD lãi/lỗ khi giá đi 1 đơn vị giá với 1 lot (vàng Exness: 100 USD); 0 = không đọc được
         try:
             t_size = float(getattr(sym_info, "trade_tick_size", 0.0) or 0.0)
@@ -15929,8 +7433,7 @@ class KronosDesktopApp:
                     hands_log.add(q.ticket)
                     self.log(f"[{_lbl} {symbol}] {_lbl} #{q.ticket}: bạn tự kéo SL/TP -> bot vẫn quản lý theo mức mới "
                              f"(muốn bot thôi đụng lệnh này: /giu {q.ticket})")
-        ss_wait = self._ss_wait_set()  # lệnh chờ 2 đầu chưa khớp: giữ bản ghi đăng ký trước (08/12/2026)
-        for k in [k for k, r in mg.items() if r.get("sym") == symbol and int(k) not in all_open and int(k) not in ss_wait]:
+        for k in [k for k, r in mg.items() if r.get("sym") == symbol and int(k) not in all_open]:
             mg.pop(k, None)
             mg_changed = True
         if mg_changed:
@@ -15979,7 +7482,6 @@ class KronosDesktopApp:
                 else:
                     cover_note[top.ticket] = f" | chờ đủ lãi để gánh {risk:.2f} USD của lệnh vào sau"
         rows = []
-        _base_p = (trail_price, trail_from_tp, near_be_price, hold_be_mins, half_1r, half_be_r, half_tp_price)
         for p in manual:
             is_buy = (p.type == mt5.POSITION_TYPE_BUY)
             sl = float(getattr(p, "sl", 0.0) or 0.0)
@@ -15989,15 +7491,6 @@ class KronosDesktopApp:
                 one_r = r_map[p.ticket] = abs(p.price_open - sl)
             move = (p.price_current - p.price_open) if is_buy else (p.price_open - p.price_current)
             cur_r = (move / one_r) if one_r else None
-            px_now = p.price_current  # giá đóng lệnh mới nhất (chỉ khác ảnh chụp khi là lệnh Siêu Scalp có ss_tick)
-            px_open_side = None  # giá phía mở lệnh (BUY Ask, SELL Bid) = giá đã trừ spread, cho trượt TP khi âm
-            if ss_tick is not None:
-                _tb = float(getattr(ss_tick, "bid", 0.0) or 0.0)
-                _ta = float(getattr(ss_tick, "ask", 0.0) or 0.0)
-                if _tb > 0 and _ta > 0:
-                    px_now = _tb if is_buy else _ta
-                    px_open_side = _ta if is_buy else _tb
-            move_now = (px_now - p.price_open) if is_buy else (p.price_open - px_now)
             target = round((p.price_open + be_plus) if is_buy else (p.price_open - be_plus), digits)
             side = "BUY" if is_buy else "SELL"
             if sl > 0 and p.ticket in sl_req:
@@ -16005,214 +7498,7 @@ class KronosDesktopApp:
                 sl_done.add(p.ticket)  # sàn đã nhận SL bot tự đặt
             profit = float(getattr(p, "profit", 0.0) or 0.0)
             vol = float(getattr(p, "volume", 0.0) or 0.0)
-            sl_dist = float(sl_price) if sl_price > 0 else (
-                (sl_usd / (vol * usd_per_price_lot)) if (sl_usd > 0 and vol > 0 and usd_per_price_lot > 0) else 0.0
-            )
-            # Ô 'Tách 2 lệnh' (17/12/2026, người dùng yêu cầu): thông số riêng theo vai lệnh, lệnh thường dùng thông số chung
-            trail_price, trail_from_tp, near_be_price, hold_be_mins, half_1r, half_be_r, half_tp_price = _base_p
-            leg = self._ss_leg(p) if (kind == "ss" and split2) else None
-            if leg == "A":
-                # Giữ SL ban đầu tới khi lãi đủ 1R (mốc trượt = 1R), từ đó trượt SL bám giá; không TP
-                trail_from_tp = sl_dist if sl_dist > 0 else float(one_r or 0.0)
-                near_be_price, hold_be_mins, half_1r = 0.0, 0.0, False
-            elif leg == "B":
-                # Như nửa còn lại của ô chốt 50%: không trượt SL, lãi đủ N R thì SL về Entry + BE+, chờ TP
-                half_1r, half_be_r, half_tp_price = True, split_be_r, split_tp
-                near_be_price, hold_be_mins, trail_from_tp = 0.0, 0.0, 0.0
-            # Siêu Scalp 2 đầu: trượt SL bám giá liên tục ngay từ lúc giá đi thuận vượt Entry (không chờ hòa vốn hay bậc USD)
-            scalp_tr_target = None
-            tp_mark_d = 0.0
-            if trail_from_tp > 0 and not (kind == "ss" and half_1r):
-                tp_mark_d = trail_from_tp
-                try:
-                    m_mk = re.search(r"KR_SS T([0-9.]+)", str(getattr(p, "comment", "") or ""))
-                    if m_mk and float(m_mk.group(1)) > 0:
-                        tp_mark_d = float(m_mk.group(1))
-                except (TypeError, ValueError):
-                    pass
-            # Chốt 50% tại 1R (17/12/2026, người dùng duyệt, ô ssb_half_1r): lãi đủ 1R -> đóng nửa khối lượng 1 lần; nửa còn lại
-            # giữ SL cũ (không dời về Entry), chỉ trượt SL khi giá chạm mốc TP. Khối lượng ban đầu nhớ ở bản ghi _mm_managed_map
-            # ('v0', lưu file) -> khởi động lại app vẫn biết lệnh đã chốt nửa (khối lượng nhỏ hơn v0)
-            half_done, half_now, half_vol, half_hold = False, False, 0.0, False
-            if kind == "ss" and half_1r:
-                try:
-                    rec_h = mg.get(str(p.ticket))
-                    hv0 = st.setdefault("half_v0", {})
-                    for k_v in [k for k in hv0 if k not in open_t]:
-                        hv0.pop(k_v, None)
-                    v0 = float((rec_h or {}).get("v0", 0.0) or 0.0) or float(hv0.get(p.ticket, 0.0))
-                    if v0 <= 0 and vol > 0:
-                        v0 = hv0[p.ticket] = vol
-                        if rec_h is not None:
-                            rec_h["v0"] = vol
-                            self._mm_managed_save()
-                    half_done = bool((rec_h or {}).get("half")) or (v0 > 0 and vol < v0 - 1e-9) or leg == "B"
-                    # Giữ SL ban đầu, không trượt SL tới khi chốt nửa ở 1R; chốt nửa rồi thì nửa còn lại trượt SL theo ô trượt
-                    # (sửa 17/12/2026 tối, người dùng yêu cầu: bật ô thì ô TP / mốc TP không dùng nữa - trước đây mốc TP nhỏ hơn
-                    # 1R làm bot trượt SL trước 1R và lệnh không bao giờ tới 1R)
-                    half_hold = True  # 17/12/2026 tối (người dùng chọn): bật ô thì không trượt SL cả trước lẫn sau khi chốt nửa
-                    if not half_done:
-                        r_eff = sl_dist if sl_dist > 0 else float(one_r or 0.0)
-                        if act and r_eff > 0 and move_now >= r_eff - 1e-9:
-                            v_step = float(getattr(sym_info, "volume_step", 0.01) or 0.01)
-                            v_min = float(getattr(sym_info, "volume_min", v_step) or v_step)
-                            half_vol = round(math.floor(vol / 2.0 / v_step + 1e-9) * v_step, 8)
-                            if half_vol >= v_min - 1e-9:
-                                half_now = True
-                            else:
-                                h_small = st.setdefault("half_small", set())
-                                h_small.intersection_update(open_t)
-                                if p.ticket not in h_small:
-                                    h_small.add(p.ticket)
-                                    self.log(f"[{_lbl} {symbol}] {side} #{p.ticket} lãi đủ 1R nhưng chỉ {vol:g} lot, không chia đôi "
-                                             f"được (tối thiểu {v_min:g} lot) -> không chốt 50%, quản lý như thường.")
-                except Exception as e_hf:
-                    self.log_error("SS_HALF_1R", e_hf, show_in_ui=False)
-            if act and trail_price > 0 and not trail_tp and not (sl <= 0 and p.ticket in sl_done) and move_now > 0 \
-                    and (tp_mark_d <= 0 or move_now >= tp_mark_d - 1e-9) and not half_hold:
-                cand_p = round((px_now - trail_price) if is_buy else (px_now + trail_price), digits)
-                if sl <= 0 and sl_dist > 0:
-                    init_p = round((p.price_open - sl_dist) if is_buy else (p.price_open + sl_dist), digits)
-                    cand_p = max(init_p, cand_p) if is_buy else min(init_p, cand_p)
-                better_p = (sl <= 0) or (cand_p >= sl + scalp_step_d - 1e-9 if is_buy else cand_p <= sl - scalp_step_d + 1e-9)
-                if trail_be_spread:
-                    # Ô "Chỉ trượt SL khi khóa được Entry + spread" (16/12/2026): SL mới phải qua Entry thêm đúng spread tick hiện tại
-                    spr_now = 0.0
-                    if ss_tick is not None:
-                        spr_now = max(float(getattr(ss_tick, "ask", 0.0) or 0.0) - float(getattr(ss_tick, "bid", 0.0) or 0.0), 0.0)
-                    lock_need = ((cand_p - p.price_open) if is_buy else (p.price_open - cand_p)) - spr_now
-                    if lock_need < -1e-9:
-                        better_p = False
-                room_p = (cand_p <= px_now - broker_stop_d + 1e-9) if is_buy else (cand_p >= px_now + broker_stop_d - 1e-9)
-                if better_p and room_p:
-                    scalp_tr_target = cand_p
-            # Lệnh khớp trượt giá (17/12/2026, người dùng yêu cầu, ô ssb_slip_guard): SL gắn sẵn tính từ giá lệnh chờ -> lệnh trượt
-            # lỗ quá ô SL. Trượt xấu hơn slip_price: SL = giá khớp -/+ sl_dist (chỉ siết, không nới); giá đã qua mức đó thì cắt;
-            # có lãi đủ xa (sàn cho đặt) thì SL về đúng giá khớp (chạm SL không lỗ); trượt SL thường vẫn chạy khi tốt hơn.
-            slip_cut = None
-            slip_sl = False
-            if act and kind == "ss" and slip_price > 0 and sl > 0 and sl_dist > 0:
-                try:
-                    rec_s = mg.get(str(p.ticket)) or {}
-                    pend_px = float(rec_s.get("px", 0.0) or 0.0)
-                    slip_d = ((p.price_open - pend_px) if is_buy else (pend_px - p.price_open)) if pend_px > 0 else 0.0
-                    if slip_d > slip_price + 1e-9:
-                        slip_log = st.setdefault("slip_log", set())
-                        slip_log.intersection_update(open_t)
-                        if p.ticket not in slip_log:
-                            slip_log.add(p.ticket)
-                            self.log(f"[{_lbl} {symbol}] {side} #{p.ticket} khớp trượt {slip_d:.{digits}f} giá so với lệnh chờ "
-                                     f"({pend_px:.{digits}f} -> {p.price_open:.{digits}f}, quá {slip_price:g}) -> SL tính lại từ giá khớp, "
-                                     "có lãi thì SL về giá khớp.")
-                        base_s = round((p.price_open - sl_dist) if is_buy else (p.price_open + sl_dist), digits)
-                        if move_now > 0 and not half_1r:  # chốt 50% bật: giữ SL (tính từ giá khớp) tới 1R
-                            be_s = round(p.price_open, digits)
-                            if (be_s <= px_now - broker_stop_d + 1e-9) if is_buy else (be_s >= px_now + broker_stop_d - 1e-9):
-                                base_s = be_s
-                        if scalp_tr_target is not None:
-                            base_s = max(base_s, scalp_tr_target) if is_buy else min(base_s, scalp_tr_target)
-                        better_s = (base_s >= sl + scalp_step_d - 1e-9) if is_buy else (base_s <= sl - scalp_step_d + 1e-9)
-                        room_s = (base_s <= px_now - broker_stop_d + 1e-9) if is_buy else (base_s >= px_now + broker_stop_d - 1e-9)
-                        if better_s and room_s:
-                            scalp_tr_target = base_s
-                            slip_sl = True
-                        elif better_s and ((px_now <= base_s) if is_buy else (px_now >= base_s)):
-                            slip_cut = base_s  # giá đã đi ngược quá SL tính từ giá khớp -> cắt lệnh
-                except Exception as e_s:
-                    self.log_error("SS_SLIP", e_s, show_in_ui=False)
-            # Vào lại gần Entry lệnh trước (17/12/2026, người dùng yêu cầu, ô ssb_near_be): lệnh 2 đầu đóng gần nhất cùng chiều có
-            # Entry cách Entry lệnh này <= near_be_price -> vừa có lãi đủ (sàn cho đặt) là SL về Entry + BE+ ngay, không chờ mốc TP;
-            # trượt SL thường vẫn được lấy khi tốt hơn
-            if act and kind == "ss" and near_be_price > 0 and move_now > 0 and slip_cut is None and not half_done \
-                    and not (sl <= 0 and p.ticket in sl_done):
-                try:
-                    if self._ss_near_prev_entry(st, p, symbol, near_be_price, open_t, is_buy, digits, side, _lbl):
-                        nb_s = target
-                        if scalp_tr_target is not None:
-                            nb_s = max(nb_s, scalp_tr_target) if is_buy else min(nb_s, scalp_tr_target)
-                        better_n = (sl <= 0) or ((nb_s >= sl + scalp_step_d - 1e-9) if is_buy else (nb_s <= sl - scalp_step_d + 1e-9))
-                        room_n = (nb_s <= px_now - broker_stop_d + 1e-9) if is_buy else (nb_s >= px_now + broker_stop_d - 1e-9)
-                        if better_n and room_n:
-                            scalp_tr_target = nb_s
-                except Exception as e_n:
-                    self.log_error("SS_NEAR_BE", e_n, show_in_ui=False)
-            # Chốt 50% tại 1R + lãi đủ half_be_r R (17/12/2026, người dùng yêu cầu): SL về Entry + BE+ (1 lần, chỉ nâng SL)
-            half_be_hit = False
-            if act and kind == "ss" and half_1r and half_be_r > 0 and slip_cut is None and not (sl <= 0 and p.ticket in sl_done):
-                try:
-                    r_be = sl_dist if sl_dist > 0 else float(one_r or 0.0)
-                    if r_be > 0 and move_now >= half_be_r * r_be - 1e-9:
-                        hb2 = target
-                        if scalp_tr_target is not None:
-                            hb2 = max(hb2, scalp_tr_target) if is_buy else min(hb2, scalp_tr_target)
-                        better_2 = (sl <= 0) or ((hb2 >= sl + scalp_step_d - 1e-9) if is_buy else (hb2 <= sl - scalp_step_d + 1e-9))
-                        room_2 = (hb2 <= px_now - broker_stop_d + 1e-9) if is_buy else (hb2 >= px_now + broker_stop_d - 1e-9)
-                        if better_2 and room_2:
-                            scalp_tr_target = hb2
-                            half_be_hit = True
-                except Exception as e_2:
-                    self.log_error("SS_HALF_BE", e_2, show_in_ui=False)
-            # Lệnh giữ quá N phút (17/12/2026, người dùng yêu cầu, ô ssb_hold_be_mins): giá đi tới đi lui chưa chạy -> ưu tiên an toàn:
-            # SL về Entry + BE+ khi sàn cho đặt; chưa được (lệnh âm / lãi chưa đủ) thì TP về Entry + BE+ (giá hồi về đó là thoát)
-            hold_be_tp = False
-            if act and kind == "ss" and hold_be_mins > 0 and slip_cut is None and ss_tick is not None and not half_done \
-                    and not (sl <= 0 and p.ticket in sl_done):
-                try:
-                    t_now_srv = int(getattr(ss_tick, "time", 0) or 0)
-                    t_open = int(getattr(p, "time", 0) or 0)
-                    if t_now_srv > 0 and t_open > 0 and t_now_srv - t_open >= hold_be_mins * 60:
-                        locked_h = sl > 0 and ((sl >= target - 1e-9) if is_buy else (sl <= target + 1e-9))
-                        if not locked_h:
-                            hb_s = target
-                            if scalp_tr_target is not None:
-                                hb_s = max(hb_s, scalp_tr_target) if is_buy else min(hb_s, scalp_tr_target)
-                            room_h = (hb_s <= px_now - broker_stop_d + 1e-9) if is_buy else (hb_s >= px_now + broker_stop_d - 1e-9)
-                            hb_log = st.setdefault("hold_be_log", {})
-                            for k_h in [k for k in hb_log if k not in open_t]:
-                                hb_log.pop(k_h, None)
-                            if room_h:
-                                scalp_tr_target = hb_s
-                                if hb_log.get(p.ticket) != "sl":
-                                    hb_log[p.ticket] = "sl"
-                                    self.log(f"[{_lbl} {symbol}] {side} #{p.ticket} giữ quá {hold_be_mins:g} phút -> SL về Entry + BE+ "
-                                             f"({target:.{digits}f}).")
-                            else:
-                                hold_be_tp = True
-                                if not hb_log.get(p.ticket):
-                                    hb_log[p.ticket] = "tp"
-                                    self.log(f"[{_lbl} {symbol}] {side} #{p.ticket} giữ quá {hold_be_mins:g} phút, chưa đủ lãi để dời SL "
-                                             f"-> TP về Entry + BE+ ({target:.{digits}f}), giá hồi về đó là thoát.")
-                except Exception as e_h:
-                    self.log_error("SS_HOLD_BE", e_h, show_in_ui=False)
-            # Siêu Scalp đảo chiều (16/12/2026, người dùng duyệt): lệnh âm từ trail_price trở lên -> TP bám giá cách trail_price,
-            # chỉ đi về phía giá (BUY hạ, SELL nâng), không bao giờ lùi; lúc kích hoạt TP nằm đúng Entry. Lệnh chưa có SL thì để
-            # nhánh gắn SL ban đầu chạy trước.
-            # Đo mức âm theo giá phía mở lệnh (BUY Ask, SELL Bid) = đã trừ spread (16/12/2026, người dùng yêu cầu): spread giãn
-            # lúc khớp không còn tự kích hoạt; TP = giá đó ± trail nên lúc kích hoạt TP vẫn nằm đúng Entry
-            scalp_tp_target = None
-            px_ref = px_open_side if px_open_side is not None else px_now
-            move_ref = (px_ref - p.price_open) if is_buy else (p.price_open - px_ref)
-            # Cách thường (17/12/2026, người dùng duyệt): ô 'Dời TP khi lệnh âm' dùng đúng luật này với khoảng riêng loss_tp_price
-            tp_trail_d = trail_price if trail_tp else loss_tp_price
-            if act and tp_trail_d > 0 and sl > 0 and move_ref <= -tp_trail_d + 1e-9:
-                cand_t = round((px_ref + tp_trail_d) if is_buy else (px_ref - tp_trail_d), digits)
-                cur_tp = float(getattr(p, "tp", 0.0) or 0.0)
-                better_t = (cur_tp <= 0) or (cand_t <= cur_tp - scalp_step_d + 1e-9 if is_buy else cand_t >= cur_tp + scalp_step_d - 1e-9)
-                room_t = (cand_t >= px_now + broker_stop_d - 1e-9) if is_buy else (0 < cand_t <= px_now - broker_stop_d + 1e-9)
-                if better_t and room_t:
-                    scalp_tp_target = cand_t
-            if hold_be_tp:
-                # Ô 'Lệnh giữ quá N phút' (17/12/2026): TP về Entry + BE+, chỉ kéo về phía giá (BUY hạ, SELL nâng), lấy mức sát hơn
-                cand_h = target
-                if scalp_tp_target is not None:
-                    cand_h = min(cand_h, scalp_tp_target) if is_buy else max(cand_h, scalp_tp_target)
-                cur_tp_h = float(getattr(p, "tp", 0.0) or 0.0)
-                better_h = (cur_tp_h <= 0) or (cand_h <= cur_tp_h - scalp_step_d + 1e-9 if is_buy else cand_h >= cur_tp_h + scalp_step_d - 1e-9)
-                room_h = (cand_h >= px_now + broker_stop_d - 1e-9) if is_buy else (0 < cand_h <= px_now - broker_stop_d + 1e-9)
-                if better_h and room_h:
-                    scalp_tp_target = cand_h
-            if slip_cut is not None or slip_sl:
-                scalp_tp_target = None  # SL siết do khớp trượt giá làm trước, nhịp sau mới tới trượt TP khi âm
+            sl_dist = (sl_usd / (vol * usd_per_price_lot)) if (sl_usd > 0 and vol > 0 and usd_per_price_lot > 0) else 0.0
             # Trượt SL theo lãi USD (người dùng yêu cầu 06/12/2026): mỗi bậc trail_usd USD -> bậc 1 SL về Entry + BE+,
             # bậc k >= 2 SL khóa (k - 1) x trail_usd USD; chỉ nhích theo chiều có lãi, không lùi; tính theo giá (không tính phí/swap)
             tr_target = None
@@ -16261,109 +7547,6 @@ class KronosDesktopApp:
                         ok, msg = self._close_single_pos(p, "MTP")
                         if ok:
                             self.log(f"{log_pre}{msg}")
-            elif slip_cut is not None:
-                status = f"Khớp trượt giá, giá đã qua SL tính từ giá khớp ({slip_cut:.{digits}f}) -> cắt lỗ ngay"
-                sl_try = st.setdefault("sl_close_try", {})
-                now_m = time.monotonic()
-                if now_m - sl_try.get(p.ticket, -1e9) >= 3.0:
-                    sl_try[p.ticket] = now_m
-                    log_pre = (f"[{_lbl} {symbol}] {side} #{p.ticket} khớp trượt giá, giá đã qua SL tính từ giá khớp "
-                               f"({slip_cut:.{digits}f}) -> cắt lỗ ngay: ")
-                    if is_ui_thread:
-                        self._dispatch_pos_action_async(("SCALP_SL_CLOSE", p.ticket), self._close_single_pos, p, "SSL",
-                                                        log_prefix=log_pre)
-                    else:
-                        ok, msg = self._close_single_pos(p, "SSL")
-                        if ok:
-                            self.log(f"{log_pre}{msg}")
-            elif half_now:
-                status = f"Lãi đủ 1R -> chốt 50% ({half_vol:g}/{vol:g} lot), nửa còn lại giữ SL cũ"
-                h_try = st.setdefault("half_try", {})
-                for k_t in [k for k in h_try if k not in open_t]:
-                    h_try.pop(k_t, None)
-                now_m = time.monotonic()
-                if now_m - h_try.get(p.ticket, -1e9) >= 3.0:  # đóng lỗi (sàn từ chối) thì 3 giây sau mới thử lại
-                    h_try[p.ticket] = now_m
-                    if is_ui_thread:
-                        self._dispatch_pos_action_async(("SS_HALF", p.ticket), self._ss_half_close, p, half_vol, symbol, digits, _lbl)
-                    else:
-                        self._ss_half_close(p, half_vol, symbol, digits, _lbl)
-            elif kind == "ss" and half_1r and act and half_tp_price > 0 and scalp_tp_target is None and slip_cut is None \
-                    and sl > 0 and float(getattr(p, "tp", 0.0) or 0.0) <= 0 and \
-                    ((round(p.price_open + half_tp_price, digits) >= px_now + broker_stop_d - 1e-9) if is_buy
-                     else (round(p.price_open - half_tp_price, digits) <= px_now - broker_stop_d + 1e-9)):
-                # Ô 'Chốt 50% tại 1R' bật (17/12/2026 tối, người dùng chọn): ô TP = TP chốt cả lệnh -> lệnh chưa có TP thì gắn
-                tp_set = round((p.price_open + half_tp_price) if is_buy else (p.price_open - half_tp_price), digits)
-                status = f"Chốt 50% tại 1R bật -> gắn TP {tp_set:.{digits}f}"
-                tr_send = st.setdefault("tr_send_ts", {})
-                now_tr = time.monotonic()
-                if now_tr - tr_send.get(p.ticket, -1e9) >= 1.0:
-                    tr_send[p.ticket] = now_tr
-                    log_m = (f"[{_lbl} {symbol}] {side} #{p.ticket}: " + ("lệnh B (tách 2 lệnh)" if leg == "B" else "ô Chốt 50% tại 1R bật")
-                             + f" -> gắn TP {tp_set:.{digits}f} (cách Entry {half_tp_price:g} giá).")
-                    if is_ui_thread:
-                        self._dispatch_pos_action_async(("MANUAL_TRAIL", p.ticket), self._modify_sltp_fast, p, p.sl, tp_set,
-                                                        log_msg=log_m)
-                    elif self._modify_sltp_fast(p, p.sl, tp_set):
-                        self.log(log_m)
-            elif scalp_tp_target is not None:
-                cand_t = scalp_tp_target
-                off_t = (cand_t - p.price_open) if is_buy else (p.price_open - cand_t)
-                status = f"Trượt TP giảm lỗ: TP {cand_t:.{digits}f} ({off_t:+.{digits}f} giá so với Entry)"
-                tr_log_ts = st.setdefault("tr_log_ts", {})
-                tr_send = st.setdefault("tr_send_ts", {})
-                now_tr = time.monotonic()
-                if now_tr - tr_send.get(p.ticket, -1e9) >= self.SS_SL_MIN_GAP:
-                    tr_send[p.ticket] = now_tr
-                    do_log = now_tr - tr_log_ts.get(p.ticket, -1e9) >= 4.0
-                    if do_log:
-                        tr_log_ts[p.ticket] = now_tr
-                    log_m = (f"[{_lbl} {symbol}] Trượt TP giảm lỗ {side} #{p.ticket} -> TP {cand_t:.{digits}f} "
-                             f"({off_t:+.{digits}f} giá so với Entry)") if do_log else None
-                    if is_ui_thread:
-                        self._dispatch_pos_action_async(("MANUAL_TRAIL", p.ticket), self._modify_sltp_fast, p, p.sl, cand_t,
-                                                        log_msg=log_m)
-                    elif self._modify_sltp_fast(p, p.sl, cand_t):
-                        if log_m:
-                            self.log(log_m)
-                    else:
-                        tr_send[p.ticket] = now_tr - self.SS_SL_MIN_GAP + self.SS_SL_RETRY_GAP
-            elif scalp_tr_target is not None:
-                cand = scalp_tr_target
-                lock_px = (cand - p.price_open) if is_buy else (p.price_open - cand)
-                status = f"Trượt SL bám giá: SL {cand:.{digits}f} ({lock_px:+.{digits}f} giá)"
-                tr_log_ts = st.setdefault("tr_log_ts", {})
-                now_tr = time.monotonic()
-                crossed_be = ((sl < p.price_open <= cand) if is_buy else (sl > p.price_open >= cand)) if sl > 0 else (lock_px >= 0)
-                # Giới hạn nhịp sửa SL (16/12/2026, người dùng duyệt): mỗi lệnh tối đa ~3 lần/giây (SS_SL_MIN_GAP), tránh gửi sàn
-                # liên tục và giữ khóa MT5 làm chậm việc khác; lệnh chưa có SL thì gắn ngay
-                tr_send = st.setdefault("tr_send_ts", {})
-                throttled = sl > 0 and (now_tr - tr_send.get(p.ticket, -1e9)) < self.SS_SL_MIN_GAP
-                if not throttled:
-                    tr_send[p.ticket] = now_tr
-                do_log = (not throttled) and ((sl <= 0) or crossed_be or (now_tr - tr_log_ts.get(p.ticket, -1e9) >= 4.0))
-                if do_log:
-                    tr_log_ts[p.ticket] = now_tr
-                log_m = (f"[{_lbl} {symbol}] Trượt SL bám giá {side} #{p.ticket} -> SL {cand:.{digits}f} "
-                         f"({'khóa lãi ' if lock_px >= 0 else 'thu hẹp lỗ '}{lock_px:+.{digits}f} giá)") if do_log else None
-                if half_be_hit and not throttled:
-                    log_m = (f"[{_lbl} {symbol}] {side} #{p.ticket} lãi đủ {half_be_r:g}R ("
-                             + ("lệnh B" if leg == "B" else "sau chốt 50%") + ") -> SL về Entry + BE+ "
-                             f"{cand:.{digits}f}, chờ chạm TP hoặc SL.")
-                if throttled:
-                    pass  # vừa sửa SL chưa tới SS_SL_MIN_GAP giây: nhịp sau tính lại theo giá mới
-                else:
-                    if sl <= 0:
-                        sl_req.add(p.ticket)
-                    self._mm_expect(p.ticket, cand)
-                    if is_ui_thread:
-                        self._dispatch_pos_action_async(("MANUAL_TRAIL", p.ticket), self._modify_sltp_fast, p, cand, p.tp,
-                                                        log_msg=log_m)
-                    elif self._modify_sltp_fast(p, cand, p.tp):
-                        if log_m:
-                            self.log(log_m)
-                    else:
-                        tr_send[p.ticket] = now_tr - self.SS_SL_MIN_GAP + self.SS_SL_RETRY_GAP
             elif tr_target is not None:
                 cand, k_step, lock_d = tr_target[:3]
                 lock_usd = lock_d * vol * usd_per_price_lot
@@ -16391,39 +7574,6 @@ class KronosDesktopApp:
                     status = "Bạn đã bỏ SL bot đặt - bot không đặt lại"
                 elif not act:
                     status = "Không có SL - mã đang TẮT"
-                elif sl_price > 0:
-                    breached = (px_now <= sl_target) if is_buy else (px_now >= sl_target)
-                    if breached:
-                        status = f"Giá giật qua SL ban đầu ({sl_target:.{digits}f}) -> đóng cắt lỗ ngay"
-                        sl_try = st.setdefault("sl_close_try", {})
-                        now_m = time.monotonic()
-                        if now_m - sl_try.get(p.ticket, -1e9) >= 3.0:
-                            sl_try[p.ticket] = now_m
-                            log_pre = f"[{_lbl} {symbol}] Giá giật qua SL ban đầu {side} #{p.ticket} ({sl_target:.{digits}f}) -> cắt lỗ ngay: "
-                            if is_ui_thread:
-                                self._dispatch_pos_action_async(("SCALP_SL_CLOSE", p.ticket), self._close_single_pos, p, "SSL",
-                                                                log_prefix=log_pre)
-                            else:
-                                ok, msg = self._close_single_pos(p, "SSL")
-                                if ok:
-                                    self.log(f"{log_pre}{msg}")
-                    else:
-                        if is_buy and sl_target > px_now - broker_stop_d:
-                            sl_set = round(px_now - broker_stop_d, digits)
-                        elif (not is_buy) and sl_target < px_now + broker_stop_d:
-                            sl_set = round(px_now + broker_stop_d, digits)
-                        else:
-                            sl_set = sl_target
-                        log_m = (f"[{_lbl} {symbol}] Gắn SL sát ngay khi khớp {side} #{p.ticket}: "
-                                 f"SL {sl_set:.{digits}f} (cách Entry {abs(p.price_open - sl_set):.{digits}f} giá)")
-                        sl_req.add(p.ticket)
-                        self._mm_expect(p.ticket, sl_set)
-                        status = f"Vừa khớp -> gắn SL sát {sl_set:.{digits}f}"
-                        if is_ui_thread:
-                            self._dispatch_pos_action_async(("MANUAL_SL", p.ticket), self._modify_sltp_fast, p, sl_set, p.tp,
-                                                            log_msg=log_m)
-                        elif self._modify_sltp_fast(p, sl_set, p.tp):
-                            self.log(log_m)
                 elif sl_usd <= 0:
                     status = "Không có SL - bot bỏ qua (SL tự đặt = 0)"
                 elif sl_dist <= 0:
@@ -16445,11 +7595,6 @@ class KronosDesktopApp:
                         self._dispatch_pos_action_async(("MANUAL_SL", p.ticket), self._cm_modify_notify, p, sl_target, p.tp, kind, tg_m)
                     else:
                         self._cm_modify_notify(p, sl_target, p.tp, kind, tg_m)
-            elif trail_price > 0:
-                lock_px = (sl - p.price_open) if is_buy else (p.price_open - sl)
-                status = f"Đang bám giá (cách {trail_price:g} giá) | SL {sl:.{digits}f} ({lock_px:+.{digits}f} giá)"
-                if trail_be_spread and lock_px < 0:
-                    status += " | chờ lãi đủ để SL khóa Entry + spread"
             elif p.ticket in done or at_be:
                 done.add(p.ticket)
                 status = ("Bot đã dời SL về BE+, không đụng lại" if p.ticket in moved
@@ -16489,15 +7634,15 @@ class KronosDesktopApp:
         return rows
 
     def _mbs_lock(self):
-        """Khóa chung cho _manual_be_step (16/12/2026): luồng nhanh Siêu Scalp và vòng lệnh tay (luồng giao diện) dùng chung
-        trạng thái (_manual_be_state, danh sách lệnh bot quản lý) -> chạy lần lượt, không chạy chồng."""
+        """Khóa chung cho _manual_be_step (16/12/2026): mọi lần chạy dùng chung trạng thái (_manual_be_state, danh sách lệnh
+        bot quản lý) -> chạy lần lượt, không chạy chồng."""
         lk = self.__dict__.get("_mbs_lk")
         if lk is None:
             lk = self.__dict__.setdefault("_mbs_lk", threading.RLock())
         return lk
 
     def _manual_mgr_tick(self):
-        """Luồng giao diện mỗi giây: chờ tối đa 0.3 giây nếu luồng nhanh Siêu Scalp đang quản lý lệnh, quá thì để nhịp sau."""
+        """Luồng giao diện mỗi giây: chờ tối đa 0.3 giây nếu lần quản lý lệnh trước chưa xong, quá thì để nhịp sau."""
         lk = self._mbs_lock()
         if not lk.acquire(timeout=0.3):
             return
@@ -16534,7 +7679,6 @@ class KronosDesktopApp:
                 # Bản chụp cho lệnh Telegram 'set' (luồng nghe không đọc ô Tk)
                 self.__dict__.setdefault("_mm_cfg_snap", {})[pk] = (enabled, trig, be_plus, sl_usd, tp_usd)
                 self._pip_size(pk)  # bản chụp cỡ pip cho lệnh Telegram 'set be' (11/12/2026)
-                self._ss_cfg_ui(pk)  # bản chụp cho lệnh Telegram 'ss' (lệnh chờ 2 đầu)
                 name = self.MANUAL_MGR_NAMES.get(pk, pk)
                 symbol = self._manual_mgr_symbol(pk)
                 self.__dict__.setdefault("_pa_sym_snap", {})[pk] = symbol  # cho lệnh Telegram 'cb' (luồng nghe)
@@ -16558,41 +7702,6 @@ class KronosDesktopApp:
                     read_err = True
                 else:
                     all_rows.extend(rows)
-            # Lệnh bot 'Buy Sell 2 đầu' (08/12/2026): quản lý bằng thông số Mục 8, trạng thái riêng (st_key '<mã>|ss')
-            for pk in ("XAUUSD", "BTCUSD"):
-                try:
-                    sym_b = str(self._get_profile_cfg(pk).get("symbol", "")).strip()
-                    if not sym_b:
-                        continue
-                    st_key = sym_b + "|ss"
-                    known = ((self.__dict__.get("_manual_be_state") or {}).get(st_key) or {}).get("known")
-                    has_pair = any(pr.get("pk") == pk or pr.get("sym") == sym_b for pr in (self.__dict__.get("_ss_list") or []))
-                    if not self._ss_mode_on(pk) and not known and not has_pair and not self.__dict__.get("_ss_has_active"):
-                        continue
-                    # Người dùng yêu cầu 08/12/2026: đang có lệnh 2 đầu chạy thì sửa Mục 8 KHÔNG áp vào lệnh đó; lệnh giữ
-                    # thông số lúc khớp (bản chụp), hết lệnh mới dùng thông số mới.
-                    c = self._ss_mgr_cfg(pk, st_key)
-                    is_scalp_ss = (c.get("mode") == self.SS_MODE_SCALP)
-                    # Siêu Scalp (16/12/2026): luồng nhanh _ss_fast_loop quản lý SL mỗi ~0.25 giây; vòng này chỉ lấy bảng nó vừa tính
-                    fast = (self.__dict__.get("_ss_fast_rows") or {}).get(pk) if is_scalp_ss else None
-                    if is_scalp_ss:
-                        self._ss_fast_ensure()
-                    if fast is not None and time.monotonic() - fast[0] < 2.0:
-                        rows = fast[1]
-                    else:
-                        rows = self._ss_mgr_run(sym_b, st_key, c)
-                        self._ss_mgr_cfg(pk, st_key, rows=rows, used=c)
-                    if rows == [] and not has_pair and not self._ss_mode_on(pk):
-                        self.__dict__["_ss_has_active"] = False
-                    for r in (rows or []):
-                        r = dict(r)
-                        r["status"] = "Bot 2 đầu: " + str(r.get("status", ""))
-                        all_rows.append(r)
-                except Exception as e_ss:
-                    now_m = time.monotonic()
-                    if now_m - self.__dict__.get("_ss_mgr_err_ts", -1e9) >= 60.0:
-                        self.__dict__["_ss_mgr_err_ts"] = now_m
-                        self._write_file_log(f"[LỆNH CHỜ 2 ĐẦU] Lỗi quản lý lệnh bot 2 đầu: {e_ss}", is_error=True)
             if visible:
                 head = " | ".join(parts)
                 head += (" | Không đọc được lệnh từ MT5, thử lại sau 1 giây" if read_err
@@ -16606,127 +7715,6 @@ class KronosDesktopApp:
             if now_m - self.__dict__.get("_manual_be_err_ts", -1e9) >= 60.0:
                 self.__dict__["_manual_be_err_ts"] = now_m
                 self._write_file_log(f"[LỆNH TAY] Lỗi quản lý lệnh vào tay: {e}", is_error=True)
-
-    def _ss_mgr_run(self, sym_b: str, st_key: str, c: dict):
-        """Quản lý lệnh bot 2 đầu đang mở của 1 mã theo thông số c (Mục 8). Gọi khi đang giữ _mbs_lock."""
-        is_scalp_ss = (c.get("mode") == self.SS_MODE_SCALP)
-        return self._manual_be_step(
-            sym_b,
-            c["be_price"] if (not is_scalp_ss and c["be_price"] > 0) else 1e9,
-            c["be_plus"],
-            act=True,
-            sl_usd=c["sl_usd"],
-            tp_usd=0.0 if is_scalp_ss else c["tp_usd"],
-            trig_price=True,
-            trail_usd=0.0 if is_scalp_ss else c["trail_usd"],
-            magics=self._ss_magic_set(),
-            st_key=st_key,
-            kind="ss",
-            sl_price=c.get("sl_price", 0.0) if is_scalp_ss else 0.0,
-            trail_price=c.get("trail_price", 0.0) if is_scalp_ss else 0.0,
-            trail_be_spread=bool(c.get("trail_be_spread")) if is_scalp_ss else False,
-            trail_tp=bool(c.get("reverse")) if is_scalp_ss else False,
-            trail_from_tp=float(c.get("tp_price", 0.0) or 0.0) if self._ss_tp_mark_on(c) else 0.0,
-            loss_tp_price=float(c.get("loss_tp_price", 0.0) or 0.0) if (is_scalp_ss and not c.get("reverse")) else 0.0,
-            slip_price=float(c.get("slip_price", 0.0) or 0.0) if (is_scalp_ss and c.get("slip_guard")) else 0.0,
-            near_be_price=float(c.get("near_be_price", 0.0) or 0.0) if (is_scalp_ss and c.get("near_be")) else 0.0,
-            hold_be_mins=float(c.get("hold_be_mins", 0.0) or 0.0) if is_scalp_ss else 0.0,
-            half_1r=bool(c.get("half_1r")) and is_scalp_ss,
-            half_be_r=float(c.get("half_be_r", 0.0) or 0.0) if (is_scalp_ss and c.get("half_1r")) else 0.0,
-            half_tp_price=float(c.get("tp_price", 0.0) or 0.0) if (is_scalp_ss and c.get("half_1r")) else 0.0,
-            # Ô 'Tách 2 lệnh' (17/12/2026): vai lệnh A/B đọc theo từng lệnh, nên luôn bật ở Siêu Scalp cách thường
-            split2=is_scalp_ss and not c.get("reverse"),
-            split_be_r=float(c.get("split_be_r", 0.0) or 0.0) if is_scalp_ss else 0.0,
-            split_tp=float(c.get("tp_price", 0.0) or 0.0) if is_scalp_ss else 0.0,
-        )
-
-    SS_SL_MIN_GAP = 0.3  # giây tối thiểu giữa 2 lần sửa SL bám giá của 1 lệnh Siêu Scalp (~3 lần/giây, người dùng duyệt 16/12/2026)
-    SS_FAST_SEC = 0.05  # nhịp luồng nhanh Siêu Scalp khi có lệnh mở hoặc cặp chờ (giây; 16/12: 0.25 -> 0.1; 17/12: 0.05 trễ thấp nhất)
-    SS_SL_RETRY_GAP = 0.1  # 17/12/2026: sửa SL bị sàn từ chối -> gửi lại theo giá mới sau 0.1 giây (không chờ đủ SS_SL_MIN_GAP)
-    # Mã từ chối do giá vừa chạy qua mức SL/TP gửi đi (10011 'bad stops' của Exness, 10015/10016 sai giá/sai SL, 10029 vùng đóng
-    # băng, 10004/10020/10021 giá đổi): gửi lại ngay theo giá mới, tối đa SS_QUICK_RETRY_MAX lần liền rồi mới nghỉ 0.5 giây
-    SS_QUICK_RETRY_CODES = frozenset({10004, 10011, 10015, 10016, 10020, 10021, 10029})
-    SS_QUICK_RETRY_MAX = 5
-    SS_NEAR_BE_WINDOW_SEC = 15 * 60  # 17/12/2026 (người dùng yêu cầu): ô Vào lại gần Entry lệnh trước chỉ xét lệnh trước đóng trong 15 phút
-
-    def _ss_tick_sync(self):
-        """_ss_tick(trail_sync=True) từ luồng nền (vòng AUTO hoặc luồng nhanh): chỉ 1 luồng chạy mỗi lúc, luồng kia bỏ nhịp."""
-        lk = self.__dict__.get("_ss_tick_lk")
-        if lk is None:
-            lk = self.__dict__.setdefault("_ss_tick_lk", threading.Lock())
-        if not lk.acquire(blocking=False):
-            return
-        try:
-            self._ss_tick(trail_sync=True)
-        finally:
-            lk.release()
-
-    def _ss_fast_ensure(self):
-        """Bật luồng nhanh Siêu Scalp nếu chưa chạy (chỉ app thật: replay / test không có _ss_path)."""
-        if not self.__dict__.get("_ss_path") or getattr(self, "_app_closing", False):
-            return
-        th = self.__dict__.get("_ss_fast_th")
-        if th is not None and th.is_alive():
-            return
-        th = threading.Thread(target=self._ss_fast_loop, name="ss_fast", daemon=True)
-        self.__dict__["_ss_fast_th"] = th
-        th.start()
-
-    def _ss_fast_loop(self):
-        """Luồng nền (16/12/2026, người dùng duyệt): có lệnh Siêu Scalp mở thì mỗi ~0.25 giây gắn SL / trượt SL bám giá,
-        không chờ vòng 1 giây của giao diện. Không gọi Tk. Hết lệnh và hết chế độ Siêu Scalp 30 giây thì tự dừng."""
-        idle_since = None
-        while not getattr(self, "_app_closing", False):
-            active = busy = False
-            try:
-                active, busy = self._ss_fast_pass()
-            except Exception as e:
-                now_e = time.monotonic()
-                if now_e - self.__dict__.get("_ss_fast_err_ts", -1e9) >= 60.0:
-                    self.__dict__["_ss_fast_err_ts"] = now_e
-                    self._write_file_log(f"[LỆNH CHỜ 2 ĐẦU] Lỗi luồng nhanh Siêu Scalp: {e}", is_error=True)
-            now_m = time.monotonic()
-            if active:
-                idle_since = None
-            elif idle_since is None:
-                idle_since = now_m
-            elif now_m - idle_since > 30.0:
-                break
-            time.sleep(self.SS_FAST_SEC if busy else 0.5)
-
-    def _ss_fast_pass(self) -> tuple:
-        """1 nhịp luồng nhanh. Trả (có mã đang Siêu Scalp, có lệnh đang mở)."""
-        active = busy = False
-        cache = self.__dict__.setdefault("_ss_fast_rows", {})
-        for pk in ("XAUUSD", "BTCUSD"):
-            sym_b = str(self._get_profile_cfg(pk).get("symbol", "")).strip()
-            if not sym_b:
-                continue
-            st_key = sym_b + "|ss"
-            c = self._ss_mgr_cfg(pk, st_key)
-            known = ((self.__dict__.get("_manual_be_state") or {}).get(st_key) or {}).get("known")
-            if c.get("mode") != self.SS_MODE_SCALP or (not self._ss_mode_on(pk) and not known):
-                cache.pop(pk, None)
-                continue
-            active = True
-            lk = self._mbs_lock()
-            if not lk.acquire(timeout=1.0):
-                continue
-            try:
-                rows = self._ss_mgr_run(sym_b, st_key, c)
-                self._ss_mgr_cfg(pk, st_key, rows=rows, used=c)
-            finally:
-                lk.release()
-            if rows is not None:
-                cache[pk] = (time.monotonic(), rows)
-                busy = busy or bool(rows)
-            # Cặp lệnh chờ Siêu Scalp chưa khớp: kéo bám giá + bắt khớp/hủy bên kia ngay ở nhịp nhanh (16/12/2026)
-            # Sửa 16/12/2026: 1 bên vừa khớp (đã có lệnh mở) mà bên kia còn chờ -> vẫn chạy để hủy bên kia ngay; trước đây
-            # chỉ chạy khi chưa có lệnh nên bên kia chờ vòng AUTO 0.5 giây / vòng giao diện 1 giây mới bị hủy (dễ khớp cả 2 bên)
-            if (rows or self._ss_mode_on(pk)) and self._ss_auto_waiting(pk, sym_b):
-                busy = True
-                self._ss_tick_sync()
-        return active, busy
 
     def _manual_mgr_on_change(self, *_a):
         """Bấm ô bật/tắt hoặc sửa ô số trên tab LỆNH TAY: lưu cài đặt và vẽ lại bảng ngay."""
@@ -16744,377 +7732,6 @@ class KronosDesktopApp:
                             + (f"; lãi {tp_usd:g} USD thì chốt" if tp_usd > 0 else "") + ")" if on else ""))
             last[pk] = on
         self._manual_mgr_tick()
-
-    def _build_menu_ss_bot(self, menu_body):
-        """Mục 8: thông số bot 'Buy Sell 2 đầu' (khóa hồ sơ ssb_*, lưu bằng nút LƯU như Mục 1-5). Ẩn khi Cách vào lệnh
-        (Mục 1) không phải Buy Sell 2 đầu (người dùng yêu cầu 08/12/2026)."""
-        holder = tk.Frame(menu_body, bg=PANEL_BG)
-        holder.pack(fill=tk.X)
-        sec8 = CollapsibleSection(holder, "8. Buy Sell 2 đầu (bot tự đánh)", initially_open=False,
-                                  group_list=self.accordion_sections, on_reset=lambda: self.reset_section_settings(8))
-        c = sec8.content
-        self.ssb_mode_var = self._add_labeled_combo(c, "Đặt lệnh chờ theo:", list(self.SS_MODES), self.SS_MODE_SCALP, help_key="ssb_mode")
-        _pk8 = lambda: self.active_profile_key  # ô pip theo mã của tab đang mở (11/12/2026)
-        _sym8 = lambda: self._live_var_str(self.symbol_var)
-        self.ssb_dist_var = self._add_labeled_entry(c, "Khoảng cách Entry (Giá):", "1.5", help_key="ssb_dist",
-                                                    pip_pk=_pk8, pip_label="Khoảng cách Entry (pip):")
-        self.ssb_lot_var = self._add_labeled_entry(c, "Lot mỗi lệnh:", "0.01", help_key="ssb_lot")
-        self._bind_hint_dep(self.ssb_lot_var)
-        _lot8 = lambda: self._live_var_str(self.ssb_lot_var)
-
-        mode_box = tk.Frame(c, bg=PANEL_BG)
-        mode_box.pack(fill=tk.X)
-
-        def _grp8(parent, title):
-            tk.Label(parent, text=f"─── {title} ───", bg=PANEL_BG, fg=GOLD_ACCENT,
-                     font=("Segoe UI", 7, "bold"), pady=4).pack(fill=tk.X)
-
-        # Sắp xếp lại theo nhóm (17/12/2026, người dùng yêu cầu): chỉ đổi vị trí ô trên giao diện, khóa và luật giữ nguyên.
-        # Siêu Scalp: scalp_frame (trên ô BE+) + bep_frame (ô BE+ dùng chung 2 cách) + scalp_frame2 (dưới ô BE+)
-        scalp_frame = tk.Frame(mode_box, bg=PANEL_BG)
-        scalp_frame2 = tk.Frame(mode_box, bg=PANEL_BG)
-        _grp8(scalp_frame, "CÁCH ĐẶT LỆNH CHỜ")
-        # 16/12/2026 (người dùng yêu cầu, mặc định TẮT): đánh đảo chiều SELL LIMIT trên + BUY LIMIT dưới; 2 ô SL/TP đổi vai
-        self.ssb_reverse_var = tk.BooleanVar(value=False)
-        self._add_checkbutton(scalp_frame, "Đánh đảo chiều (SELL LIMIT trên, BUY LIMIT dưới)", self.ssb_reverse_var,
-                              help_key="ssb_reverse")
-        self.ssb_pend_step_var = self._add_labeled_entry(
-            scalp_frame, "Bước kéo lệnh chờ bám giá (Giá, 0=Tắt):", "0.2", help_key="ssb_pend_step",
-            pip_pk=_pk8, pip_label="Bước kéo lệnh chờ bám giá (pip, 0=Tắt):"
-        )
-        self.ssb_pend_candle_var = tk.BooleanVar(value=False)
-        self._add_checkbutton(scalp_frame, "   Kéo lệnh chờ theo màu nến M1 (nến trước xanh chỉ kéo BUY, đỏ chỉ kéo SELL)", self.ssb_pend_candle_var,
-                              help_key="ssb_pend_candle")
-        # 16/12/2026 (người dùng yêu cầu, mặc định TẮT): mỗi nến M1 đóng mà cặp chờ chưa khớp -> hủy và đặt lại cặp mới
-        self.ssb_bar_reset_var = tk.BooleanVar(value=False)
-        self._add_checkbutton(scalp_frame, "Đặt lại cặp lệnh chờ mỗi khi đóng nến M1", self.ssb_bar_reset_var,
-                              help_key="ssb_bar_reset")
-
-        # Bố cục 17/12/2026 (người dùng yêu cầu cho đỡ rối, chỉ đổi vị trí): SL + TP cùng nhóm; nhóm gồng lệnh (trượt SL,
-        # chốt 50%) nằm ngay trên nhóm dời SL về Entry (ô BE+ đứng đầu nhóm này; chốt 50% bật thì nhóm dưới mờ)
-        _grp8(scalp_frame, "SL VÀ TP KHI KHỚP")
-        self.ssb_sl_price_var = self._add_labeled_entry(
-            scalp_frame, "SL ban đầu khi khớp, đảo chiều = TP (Giá):", "0.55", help_key="ssb_sl_price",
-            pip_pk=_pk8, pip_label="SL ban đầu khi khớp (pip):"
-        )
-        self.ssb_tp_price_var = self._add_labeled_entry(
-            scalp_frame, "TP an toàn đặt sẵn, đảo chiều = SL (Giá, 0=Tắt):", "15.0", help_key="ssb_tp_price",
-            pip_pk=_pk8, pip_label="TP an toàn đặt sẵn (pip, 0=Tắt):"
-        )
-        # 17/12/2026 (người dùng yêu cầu, mặc định TẮT): lệnh khớp trượt giá quá ngưỡng -> SL tính lại từ giá khớp, có lãi thì SL về giá khớp
-        self.ssb_slip_guard_var = tk.BooleanVar(value=False)
-        self._add_checkbutton(scalp_frame, "Lệnh khớp trượt giá: SL tính lại từ giá khớp, có lãi thì SL về giá khớp",
-                              self.ssb_slip_guard_var, help_key="ssb_slip_guard")
-        self.ssb_slip_price_var = self._add_labeled_entry(
-            scalp_frame, "Trượt Entry tối đa (Giá):", "0.5", help_key="ssb_slip_price",
-            pip_pk=_pk8, pip_label="Trượt Entry tối đa (pip):"
-        )
-        # 17/12/2026 (người dùng duyệt, mặc định TẮT): lệnh âm đủ N giá thì dời TP bám giá để giảm lỗ
-        self.ssb_loss_tp_price_var = self._add_labeled_entry(
-            scalp_frame, "Dời TP khi lệnh âm (Giá, 0=Tắt):", "0", help_key="ssb_loss_tp_price",
-            pip_pk=_pk8, pip_label="Dời TP khi lệnh âm (pip, 0=Tắt):"
-        )
-
-        _grp8(scalp_frame, "GỒNG LỆNH VÀ TRƯỢT SL")
-        self.ssb_trail_price_var = self._add_labeled_entry(
-            scalp_frame, "Trượt SL bám giá liên tục (Giá, 0=Tắt):", "0.35", help_key="ssb_trail_price",
-            pip_pk=_pk8, pip_label="Trượt SL bám giá liên tục (pip, 0=Tắt):"
-        )
-        # 16/12/2026 (người dùng yêu cầu, mặc định TẮT): trượt SL chỉ khi khóa được Entry + spread
-        self.ssb_trail_be_spread_var = tk.BooleanVar(value=False)
-        self._add_checkbutton(scalp_frame, "   Chỉ trượt SL khi khóa được Entry + spread", self.ssb_trail_be_spread_var,
-                              help_key="ssb_trail_be_spread")
-        # 17/12/2026 (người dùng duyệt, mặc định TẮT): cách thường - chỉ trượt SL sau khi giá chạm mốc TP (TP không đặt lên sàn)
-        self.ssb_trail_from_tp_var = tk.BooleanVar(value=False)
-        self._add_checkbutton(scalp_frame, "   Chỉ trượt SL sau khi giá chạm mốc TP (không đặt TP lên sàn)", self.ssb_trail_from_tp_var,
-                              help_key="ssb_trail_from_tp")
-        # 17/12/2026 (người dùng duyệt, mặc định TẮT): lãi 1R thì chốt 50%, nửa còn lại giữ SL cũ tới mốc TP rồi mới trượt SL
-        self.ssb_half_1r_var = tk.BooleanVar(value=False)
-        self._add_checkbutton(scalp_frame, "Chốt 50% tại 1R: giữ SL ban đầu, không trượt SL", self.ssb_half_1r_var,
-                              help_key="ssb_half_1r")
-        # 17/12/2026 (người dùng yêu cầu, mặc định TẮT): mỗi bên 2 lệnh nửa lot: A trượt SL từ 1R, B giữ SL tới TP
-        self.ssb_split2_var = tk.BooleanVar(value=False)
-        self._add_checkbutton(scalp_frame, "Tách 2 lệnh: A trượt SL từ 1R, B giữ SL tới TP", self.ssb_split2_var,
-                              help_key="ssb_split2")
-        # 17/12/2026 (người dùng yêu cầu): sau chốt 50%, lãi đủ N R thì SL về Entry + BE+
-        self.ssb_half_be_r_var = self._add_labeled_entry(
-            scalp_frame, "Lãi đủ N R thì SL về Entry + BE+ (R, 0=Tắt):", "2", help_key="ssb_half_be_r"
-        )
-
-        scalp_be_hdr = tk.Frame(mode_box, bg=PANEL_BG)  # tiêu đề nhóm, nằm trên ô BE+ dùng chung (bep_frame)
-        scalp_be = tk.Frame(mode_box, bg=PANEL_BG)
-        _grp8(scalp_be_hdr, "DỜI SL VỀ ENTRY + BE+")
-        # 17/12/2026 (người dùng yêu cầu, mặc định TẮT): lệnh mới cùng chiều vào gần Entry lệnh 2 đầu vừa đóng -> có lãi là SL về Entry + BE+
-        self.ssb_near_be_var = tk.BooleanVar(value=False)
-        self._add_checkbutton(scalp_be, "Vào lại gần Entry lệnh trước (cùng chiều): có lãi là SL về Entry + BE+ ngay",
-                              self.ssb_near_be_var, help_key="ssb_near_be")
-        self.ssb_near_be_price_var = self._add_labeled_entry(
-            scalp_be, "Khoảng gần Entry lệnh trước (Giá):", "1.5", help_key="ssb_near_be_price",
-            pip_pk=_pk8, pip_label="Khoảng gần Entry lệnh trước (pip):"
-        )
-        # 17/12/2026 (người dùng yêu cầu, 0 = tắt): lệnh giữ quá N phút -> SL (hoặc TP khi âm) về Entry + BE+; lệnh đã an toàn thì được vào thêm
-        self.ssb_hold_be_mins_var = self._add_labeled_entry(
-            scalp_be, "Lệnh giữ quá N phút thì về Entry + BE+ (phút, 0=Tắt):", "0", help_key="ssb_hold_be_mins"
-        )
-
-        _grp8(scalp_frame2, "NGHỈ GIỮA CÁC LỆNH")
-        self.ssb_cooldown_sec_var = self._add_labeled_entry(
-            scalp_frame2, "Nghỉ sau khi đóng lệnh (giây):", "3", help_key="ssb_cooldown_sec"
-        )
-        # 17/12/2026 (người dùng yêu cầu, mặc định TẮT): đóng lệnh xong chờ nến M1 đó đóng mới đặt cặp mới
-        self.ssb_wait_bar_var = tk.BooleanVar(value=False)
-        self._add_checkbutton(scalp_frame2, "Đóng lệnh xong chờ hết nến M1 mới đặt cặp mới", self.ssb_wait_bar_var,
-                              help_key="ssb_wait_bar")
-        # 17/12/2026 (người dùng yêu cầu, 0 = tắt): lệnh chạm hết SL ban đầu -> nghỉ đặt cặp mới N phút
-        self.ssb_sl_pause_mins_var = self._add_labeled_entry(
-            scalp_frame2, "Chạm hết SL thì nghỉ (phút, 0=Tắt):", "0", help_key="ssb_sl_pause_mins"
-        )
-
-        _grp8(scalp_frame2, "GỠ VỐN")
-        # 16/12/2026 (người dùng yêu cầu, mặc định TẮT): gỡ vốn - sổ lỗ trong ngày còn lỗ thì cặp mới đặt TP = % TP cài đặt
-        self.ssb_recover_var = tk.BooleanVar(value=False)
-        self._add_checkbutton(scalp_frame2, "Gỡ vốn: còn lỗ trong ngày thì hạ TP, gỡ xong TP như cài đặt", self.ssb_recover_var,
-                              help_key="ssb_recover")
-        self.ssb_recover_pct_var = self._add_labeled_entry(
-            scalp_frame2, "TP khi đang gỡ vốn (% TP cài đặt):", "50", help_key="ssb_recover_pct"
-        )
-        try:
-            self._bind_param_children(self.ssb_recover_var, [self.ssb_recover_pct_var])
-            self._bind_param_children(self.ssb_slip_guard_var, [self.ssb_slip_price_var])
-            # Ô 'Chốt 50% tại 1R' bật (cách thường): ô TP, mốc TP, 2 ô kéo SL về Entry không dùng (17/12/2026, người dùng
-            # yêu cầu) -> mờ; đánh đảo chiều thì ô chốt 50% mờ (không dùng)
-            # Ô 'Tách 2 lệnh' bật (17/12/2026): thay ô chốt 50% (mờ); mốc TP + 2 ô kéo SL về Entry mờ; ô trượt SL vẫn dùng (lệnh A)
-            _split_eff = lambda: bool(self.ssb_split2_var.get()) and not bool(self.ssb_reverse_var.get())
-            _half_eff = lambda: bool(self.ssb_half_1r_var.get()) and not bool(self.ssb_reverse_var.get()) and not _split_eff()
-            _hv = (self.ssb_half_1r_var, self.ssb_reverse_var, self.ssb_split2_var)
-            self._bind_param_children(self.ssb_near_be_var, [self.ssb_near_be_price_var],
-                                      block_fn=lambda: _half_eff() or _split_eff(), block_vars=_hv)
-            self._bind_param_children(self.ssb_half_1r_var, [self.ssb_near_be_var, self.ssb_hold_be_mins_var],
-                                      invert=True, on_fn=lambda: not (_half_eff() or _split_eff()),
-                                      block_vars=(self.ssb_reverse_var, self.ssb_split2_var))
-            self._bind_param_children(self.ssb_half_1r_var, [self.ssb_trail_price_var],
-                                      invert=True, on_fn=lambda: not _half_eff(), block_vars=(self.ssb_reverse_var, self.ssb_split2_var))
-            self._bind_param_children(self.ssb_half_1r_var, [self.ssb_half_be_r_var], on_fn=lambda: _half_eff() or _split_eff(),
-                                      block_vars=(self.ssb_reverse_var, self.ssb_split2_var))
-            self._bind_param_children(self.ssb_reverse_var, [self.ssb_half_1r_var], invert=True,
-                                      on_fn=lambda: not _split_eff() and not bool(self.ssb_reverse_var.get()),
-                                      block_vars=(self.ssb_split2_var,))
-            self._bind_param_children(self.ssb_reverse_var, [self.ssb_split2_var], invert=True)
-        except Exception:
-            pass
-        try:
-            self._bind_param_children(self.ssb_trail_price_var, [self.ssb_trail_be_spread_var], numeric=True,
-                                      block_fn=lambda: bool(self.ssb_half_1r_var.get()) and not bool(self.ssb_reverse_var.get())
-                                      and not bool(self.ssb_split2_var.get()),
-                                      block_vars=(self.ssb_half_1r_var, self.ssb_reverse_var, self.ssb_split2_var))
-            self._bind_param_children(self.ssb_trail_price_var, [self.ssb_trail_from_tp_var], numeric=True,
-                                      block_fn=lambda: (bool(self.ssb_half_1r_var.get()) or bool(self.ssb_split2_var.get()))
-                                      and not bool(self.ssb_reverse_var.get()),
-                                      block_vars=(self.ssb_half_1r_var, self.ssb_reverse_var, self.ssb_split2_var))
-            self._bind_param_children(self.ssb_pend_step_var, [self.ssb_pend_candle_var], numeric=True)
-        except Exception:
-            pass
-
-        def _ss_rev_relabel(*_a):
-            # Ô 'Đánh đảo chiều' bật: ô SL ban đầu hiện là TP, ô TP an toàn hiện là SL (đúng như bot đọc ở _ss_bot_cfg)
-            try:
-                rv = bool(self.ssb_reverse_var.get())
-            except Exception:
-                rv = False
-            pairs = ((self.ssb_sl_price_var, "TP khi khớp - đảo chiều (pip, 0=Tắt):" if rv else "SL ban đầu khi khớp (pip):"),
-                     (self.ssb_tp_price_var, "SL đặt sẵn - đảo chiều (pip):" if rv else "TP an toàn đặt sẵn (pip, 0=Tắt):"),
-                     (self.ssb_trail_price_var, "Trượt TP khi lệnh âm - đảo chiều (pip, 0=Tắt):" if rv
-                      else "Trượt SL bám giá liên tục (pip, 0=Tắt):"))
-            for v, txt in pairs:
-                try:
-                    wrap = self.__dict__.get("_param_rows", {})[str(v)][0]
-                    wrap.winfo_children()[0].winfo_children()[0].winfo_children()[0].config(text=txt)
-                except Exception:
-                    pass
-        try:
-            self.ssb_reverse_var.trace_add("write", _ss_rev_relabel)
-            _ss_rev_relabel()
-        except Exception:
-            pass
-
-        legacy_frame = tk.Frame(mode_box, bg=PANEL_BG)
-        legacy_frame2 = tk.Frame(mode_box, bg=PANEL_BG)
-        bep_frame = tk.Frame(mode_box, bg=PANEL_BG)  # ô BE+ dùng chung (Siêu Scalp: cho ô Vào lại gần Entry lệnh trước)
-        self.ssb_sl_usd_var = self._add_labeled_entry(
-            legacy_frame, "SL (USD):", "5", help_key="ssb_sl_usd",
-            hint={"mode": "usd", "pk": _pk8, "lot_fn": _lot8, "symbol_fn": _sym8, "zero_off": True}
-        )
-        self.ssb_tp_usd_var = self._add_labeled_entry(
-            legacy_frame, "Chốt lời (USD, 0=Tắt):", "0", help_key="ssb_tp_usd",
-            hint={"mode": "usd", "pk": _pk8, "lot_fn": _lot8, "symbol_fn": _sym8, "zero_off": True}
-        )
-        self.ssb_be_price_var = self._add_labeled_entry(legacy_frame, "Dời BE khi lãi (Giá, 0=Tắt):", "3", help_key="ssb_be_price",
-                                                        pip_pk=_pk8, pip_label="Dời BE khi lãi (pip, 0=Tắt):")
-        self.ssb_be_plus_var = self._add_labeled_entry(bep_frame, "Giá BE+ (Giá):", "0.2", help_key="ssb_be_plus",
-                                                       pip_pk=_pk8, pip_label="BE+ (pip):")
-        self.ssb_trail_usd_var = self._add_labeled_entry(
-            legacy_frame2, "Trượt SL mỗi bậc lãi (USD, 0=Tắt):", "0", help_key="ssb_trail_usd",
-            hint={"mode": "usd", "pk": _pk8, "lot_fn": _lot8, "symbol_fn": _sym8, "zero_off": True}
-        )
-
-        desc_lbl = tk.Label(
-            c, text="", bg=PANEL_BG, fg="#64748b", font=("Segoe UI", 7, "italic"),
-            justify=tk.LEFT, anchor="w", wraplength=420
-        )
-        desc_lbl.pack(fill=tk.X, pady=(2, 2))
-
-        def _sync_mode_fields(*_a):
-            try:
-                is_sc = (str(self.ssb_mode_var.get()).strip() == self.SS_MODE_SCALP)
-                # Thứ tự khung theo cách đặt lệnh (17/12/2026): ô BE+ nằm giữa 2 phần của mỗi cách
-                order = [scalp_frame, scalp_be_hdr, bep_frame, scalp_be, scalp_frame2] if is_sc \
-                    else [legacy_frame, bep_frame, legacy_frame2]
-                if list(mode_box.pack_slaves()) != order:
-                    for fr in mode_box.pack_slaves():
-                        fr.pack_forget()
-                    for fr in order:
-                        fr.pack(fill=tk.X)
-                if is_sc:
-                    if not self._loading_settings:
-                        try:
-                            cur_d = float(str(self.ssb_dist_var.get()).strip().replace(",", ".") or "0")
-                        except (TypeError, ValueError):
-                            cur_d = 0.0
-                        if cur_d <= 0:
-                            def_d = DEFAULT_PROFILE_SETTINGS.get(self.active_profile_key, {}).get("ssb_dist", "1.5")
-                            self.ssb_dist_var.set(def_d)
-                    desc_lbl.config(
-                        text="Siêu Scalp 2 đầu: đặt BUY STOP + SELL STOP kẹp quanh giá và tự kéo lệnh chờ đuổi theo giá 1 chiều. "
-                             "1 bên khớp -> hủy ngay bên kia, gắn SL sát và trượt SL bám giá liên tục. Đóng lệnh -> nghỉ vài giây rồi đặt cặp mới."
-                    )
-                else:
-                    desc_lbl.config(
-                        text="Một bên khớp thì hủy bên kia. Nến mới đóng mà chưa khớp: đặt lại theo nến mới. Đang có lệnh: chờ lệnh đóng, "
-                             "sửa thông số lúc này không áp vào lệnh đang chạy, chỉ áp dụng khi hết lệnh."
-                    )
-            except Exception:
-                pass
-
-        _sync_mode_fields()
-        try:
-            self.ssb_mode_var.trace_add("write", _sync_mode_fields)
-        except Exception:
-            pass
-        # Nút đặt / hủy ngay bằng thông số Mục 8 (dời từ Mục 6, người dùng chọn 08/12/2026)
-        ss_row = tk.Frame(c, bg=PANEL_BG)
-        ss_row.pack(fill=tk.X, pady=(3, 1))
-        tk.Button(ss_row, text="Đặt BUY STOP + SELL STOP ngay", bg="#1e3a5f", fg=TEXT_MAIN, relief=tk.FLAT,
-                  activebackground="#27507f", activeforeground=TEXT_MAIN, font=("Segoe UI", 8, "bold"), cursor="hand2",
-                  command=lambda: self._ss_button(self.active_profile_key)).pack(side=tk.LEFT, fill=tk.X, expand=True)
-        tk.Button(ss_row, text="Hủy cặp chờ", bg="#3b1f24", fg=TEXT_MAIN, relief=tk.FLAT,
-                  activebackground="#5a2a31", activeforeground=TEXT_MAIN, font=("Segoe UI", 8), cursor="hand2",
-                  command=lambda: self._ss_button(self.active_profile_key, cancel=True)).pack(side=tk.LEFT, padx=(4, 0))
-        tk.Label(c, text="Nút dùng thông số Mục 8 đã LƯU (sửa ô thì bấm LƯU CÀI ĐẶT trước).",
-                 bg=PANEL_BG, fg="#64748b", font=("Segoe UI", 7, "italic"), justify=tk.LEFT, anchor="w",
-                 wraplength=420).pack(fill=tk.X, pady=(0, 2))
-        tk.Button(
-            c, text="↺ Khôi phục mặc định Mục 8 (Buy Sell 2 đầu)", bg="#161e2e", fg="#94a3b8",
-            font=("Segoe UI", 7, "bold"), relief=tk.FLAT, pady=2, cursor="hand2",
-            command=lambda: self.reset_section_settings(8)
-        ).pack(fill=tk.X, pady=(4, 2))
-        self._ss_sec8 = sec8
-
-        def _vis(*_a):
-            try:
-                on = str(self.trade_method_var.get()).strip() == TRADE_METHODS[1]
-                if on and not sec8.winfo_manager():
-                    sec8.pack(fill=tk.X, pady=2)
-                elif not on and sec8.winfo_manager():
-                    sec8.pack_forget()
-            except Exception:
-                pass
-        _vis()
-        try:
-            self.trade_method_var.trace_add("write", _vis)
-        except Exception:
-            pass
-
-    def _ss_mgr_cfg(self, pk: str, st_key: str, rows=False, used=None):
-        """Thông số quản lý lệnh bot 2 đầu đang chạy (người dùng yêu cầu 08/12/2026): còn lệnh thì giữ bản chụp lúc
-        thấy lệnh lần đầu (sửa Mục 8 không áp vào lệnh đang chạy), hết lệnh thì bỏ bản chụp và dùng thông số mới.
-        Gọi không có rows: trả thông số dùng; gọi với rows (kết quả _manual_be_step): cập nhật bản chụp."""
-        frz = self.__dict__.setdefault("_ss_frozen_cfg", {})
-        if rows is False:
-            fz = frz.get(st_key)
-            if not fz:
-                return self._ss_bot_cfg(pk)
-            # Ô 'Chốt 50% tại 1R' áp dụng NGAY cả cho lệnh đang mở (17/12/2026, người dùng yêu cầu); ô khác vẫn chờ hết lệnh.
-            # Bật thì 2 ô kéo SL về Entry cũng thôi (như _ss_bot_cfg)
-            try:
-                pcfg_now = self._get_profile_cfg(pk)
-                half_now = (self._cfg_flag(pcfg_now, "ssb_half_1r") and not fz.get("reverse")
-                            and not self._cfg_flag(pcfg_now, "ssb_split2"))
-            except Exception:
-                return fz
-            if bool(fz.get("half_1r")) == half_now:
-                return fz
-            out = dict(fz, half_1r=half_now)
-            if half_now:
-                lv = self._ss_bot_cfg(pk)
-                out.update(near_be=False, hold_be_mins=0.0, trail_from_tp=False, trail_price=0.0,
-                           tp_price=lv.get("tp_price", fz.get("tp_price", 0.0)), half_be_r=lv.get("half_be_r", 0.0))
-            return out
-        if rows:
-            frz.setdefault(st_key, used)
-        elif rows is not None:
-            frz.pop(st_key, None)
-        return None
-
-    def _ss_bot_cfg(self, pk: str) -> dict:
-        """Thông số bot 2 đầu (Mục 8) của hồ sơ pk, đọc được ở luồng nền (_get_profile_cfg)."""
-        cfg = self._get_profile_cfg(pk)
-        dflt = DEFAULT_PROFILE_SETTINGS.get(pk, DEFAULT_PROFILE_SETTINGS["XAUUSD"])
-
-        def _f(k):
-            try:
-                return float(str(cfg.get(k, dflt.get(k, "0"))).strip().replace(",", ".") or "0")
-            except (TypeError, ValueError):
-                return 0.0
-        mode = str(cfg.get("ssb_mode", dflt.get("ssb_mode", self.SS_MODE_SCALP))).strip()
-        # Siêu Scalp ĐẢO CHIỀU (ô ssb_reverse, 16/12/2026, người dùng chọn): SELL LIMIT trên + BUY LIMIT dưới; SL lệnh = ô TP
-        # (ssb_tp_price), TP lệnh = ô SL (ssb_sl_price) -> 2 ô đổi vai, nhãn trên menu đổi theo (_ss_rev_relabel). Tắt = cách cũ.
-        rev = self._cfg_flag(cfg, "ssb_reverse")
-        k_sl, k_tp = ("ssb_tp_price", "ssb_sl_price") if rev else ("ssb_sl_price", "ssb_tp_price")
-        # Ô 'Chốt 50% tại 1R' bật (17/12/2026, người dùng yêu cầu): 2 ô kéo SL về Entry (vào lại gần Entry lệnh trước, giữ quá
-        # N phút) không dùng nữa, ô trên menu mờ -> bot cũng bỏ qua hẳn, giữ SL cũ cho tới 1R
-        # Sửa 17/12/2026 tối (người dùng chọn): bật ô thì KHÔNG trượt SL, không dùng mốc TP; ô TP = TP chốt cả lệnh trên sàn;
-        # lãi đủ half_be_r R thì SL về Entry + BE+. Chỉ có ở cách thường (đánh đảo chiều thì 2 ô SL/TP đổi vai, ô không dùng)
-        # Ô 'Tách 2 lệnh' (17/12/2026, người dùng yêu cầu): bật thì thay ô chốt 50%; mốc TP, 2 ô kéo SL về Entry không dùng
-        split_on = self._cfg_flag(cfg, "ssb_split2") and not rev
-        half_on = self._cfg_flag(cfg, "ssb_half_1r") and not rev and not split_on
-        return {"on": True, "symbol": str(cfg.get("symbol", "")).strip(),
-                "mode": mode if mode in self.SS_MODES else self.SS_MODE_SCALP,
-                "dist": _f("ssb_dist"), "pend_step": _f("ssb_pend_step"), "lot": _f("ssb_lot"),
-                "reverse": rev,
-                "sl_price": _f(k_sl), "trail_price": 0.0 if half_on else _f("ssb_trail_price"),
-                "tp_price": _f(k_tp), "cooldown_sec": _f("ssb_cooldown_sec"),
-                "max_spread": _f("max_spread"),
-                "sl_usd": _f("ssb_sl_usd"), "tp_usd": _f("ssb_tp_usd"),
-                "be_price": _f("ssb_be_price"), "be_plus": _f("ssb_be_plus"), "trail_usd": _f("ssb_trail_usd"),
-                "trail_be_spread": self._cfg_flag(cfg, "ssb_trail_be_spread"),
-                "pend_candle": self._cfg_flag(cfg, "ssb_pend_candle"),
-                "bar_reset": self._cfg_flag(cfg, "ssb_bar_reset"),
-                "recover": self._cfg_flag(cfg, "ssb_recover"), "recover_pct": _f("ssb_recover_pct"),
-                "trail_from_tp": self._cfg_flag(cfg, "ssb_trail_from_tp") and not half_on and not split_on,
-                "loss_tp_price": _f("ssb_loss_tp_price"),
-                "wait_bar": self._cfg_flag(cfg, "ssb_wait_bar"),
-                "slip_guard": self._cfg_flag(cfg, "ssb_slip_guard"), "slip_price": _f("ssb_slip_price"),
-                "near_be": self._cfg_flag(cfg, "ssb_near_be") and not half_on and not split_on,
-                "near_be_price": _f("ssb_near_be_price"),
-                "sl_pause_mins": _f("ssb_sl_pause_mins"), "hold_be_mins": 0.0 if (half_on or split_on) else _f("ssb_hold_be_mins"),
-                "half_1r": half_on, "half_be_r": _f("ssb_half_be_r") if half_on else 0.0,
-                "split2": split_on, "split_be_r": _f("ssb_half_be_r")}
-
-    @staticmethod
-    def _ss_tp_mark_on(cfg: dict) -> bool:
-        """Ô 'Chỉ trượt SL sau khi giá chạm mốc TP' (17/12/2026) có hiệu lực: Siêu Scalp cách thường, trượt SL > 0, TP > 0."""
-        return (cfg.get("mode") == KronosDesktopApp.SS_MODE_SCALP and not cfg.get("reverse") and bool(cfg.get("trail_from_tp"))
-                and float(cfg.get("trail_price", 0.0) or 0.0) > 0 and float(cfg.get("tp_price", 0.0) or 0.0) > 0)
 
     def _build_menu_manual_sigcopy(self, menu_body):
         """Menu trái Mục 6 (Lệnh tay) và Mục 7 (Copy kèo): ô cài đặt chuyển từ 2 tab dưới lên menu (người dùng yêu cầu
@@ -17389,7 +8006,7 @@ class KronosDesktopApp:
     # ── Tab COPY KÈO: đọc tin bắn kèo của admin trong 1 nhóm Telegram, tự vào lệnh Vàng (người dùng yêu cầu 01/12/2026) ──
     # Cài đặt lưu khóa "signal_copy" trong user_settings.json (không thuộc hồ sơ tab, không xuất/nhập, không có trong Backtest).
     # Bot KHÔNG BAO GIỜ gửi tin vào nhóm bắn kèo (chốt ở _telegram_api_call / _telegram_send_photo).
-    # Lệnh copy dùng Magic riêng SIGCOPY_MAGIC: bot AI (lọc Magic hồ sơ) và tab LỆNH TAY (Magic = 0) không đụng tới.
+    # Lệnh copy dùng Magic riêng SIGCOPY_MAGIC: tab LỆNH TAY (Magic = 0) không đụng tới.
     # Luồng nghe Telegram (nền) chỉ đọc bản sao cài đặt _sigcopy_snap (luồng giao diện cập nhật mỗi giây), không đọc ô Tk.
     SIGCOPY_MAGIC = 20261201
     SIGCOPY_TP_MODES = {
@@ -17877,7 +8494,7 @@ class KronosDesktopApp:
             head = f"{who} bấm Đóng hết." if who else "Bạn bấm Đóng hết."
             self._telegram_send_with_keyboard(
                 token, chat_id,
-                f"{head}\nXác nhận ĐÓNG MỌI LỆNH đang mở và HỦY MỌI LỆNH CHỜ ({syms}), gồm cả lệnh bot AI, "
+                f"{head}\nXác nhận ĐÓNG MỌI LỆNH đang mở và HỦY MỌI LỆNH CHỜ ({syms}), gồm cả lệnh Magic khác, "
                 f"lệnh copy và lệnh tay? Chỉ chừa lệnh GIỮ.\nNút xác nhận hết hạn sau {self._CP_CLOSE_CONFIRM_SECS} giây.",
                 reply_markup={"inline_keyboard": [[{"text": "Xác nhận đóng hết", "callback_data": "cp_close_ok"},
                                                    {"text": "Không", "callback_data": "cp_close_no"}]]})
@@ -17933,7 +8550,7 @@ class KronosDesktopApp:
 
     def _cp_close_everything(self, who: str = "") -> str:
         """Nút Đóng hết (người dùng yêu cầu 13/12/2026, chạy sau khi bấm xác nhận): hủy MỌI lệnh chờ rồi đóng MỌI lệnh
-        đang mở của các mã Vàng / BTC / Dầu, mọi Magic (bot AI, Buy Sell 2 đầu, copy kèo, lệnh tay). Chỉ chừa lệnh GIỮ (/giu).
+        đang mở của các mã Vàng / BTC / Dầu, mọi Magic (copy kèo, lệnh tay, lệnh khác). Chỉ chừa lệnh GIỮ (/giu).
         Luồng nền; trả câu báo kết quả."""
         why = f"{who} bấm Đóng hết trên Telegram" if who else "bấm Đóng hết trên Telegram"
         syms = self._cp_all_symbols()
@@ -18002,7 +8619,7 @@ class KronosDesktopApp:
         mine = [p for p in raw if getattr(p, "magic", None) == self.SIGCOPY_MAGIC]
         if data in self._SIGCOPY_CLOSE_SIDE:
             # Đóng/Hủy BUY, Đóng/Hủy SELL (người dùng yêu cầu 13/12/2026, thay bản 02/12): CHỈ lệnh copy kèo + lệnh chờ
-            # copy kèo đúng chiều đó. Lệnh tay (Magic 0) và lệnh bot AI KHÔNG đụng.
+            # copy kèo đúng chiều đó. Lệnh tay (Magic 0) và lệnh Magic khác KHÔNG đụng.
             want = self._SIGCOPY_CLOSE_SIDE[data]
             buy_t = getattr(mt5, "POSITION_TYPE_BUY", 0)
             sel = [p for p in mine if (getattr(p, "type", -1) == buy_t) == want]
@@ -19099,428 +9716,7 @@ class KronosDesktopApp:
             if iid not in seen:
                 tree.delete(iid)
 
-    def _update_open_positions_and_manage(self, symbol: str, profile_key: str = None):
-        pk = profile_key or self.active_profile_key
-        cfg = self._get_profile_cfg(pk)
-        ctx = self.profile_ctx[pk]
-        tree_widget = self.pos_tree_by_profile.get(pk, self.pos_tree)
-        summary_widget = self.pos_summary_lbl_by_profile.get(pk, self.pos_summary_lbl)
-
-        if not symbol:
-            self._write_file_log(f"[{pk}] Symbol rỗng trong _update_open_positions_and_manage -> Bỏ qua quản lý vị thế.", is_error=True)
-            return 0, 0.0
-
-        positions = self._get_bot_positions(symbol, profile_key=pk)
-        if positions and bool(cfg.get("recovery_close", False)):
-            self._recovery_close_step(pk, symbol, positions, cfg)
-        if self._cfg_flag(cfg, "stack_half_be"):
-            self._stack_half_be_step(pk, symbol, positions, cfg)
-
-        selected_tickets = [tree_widget.item(item, "values")[0] for item in tree_widget.selection()]
-        target_rows = []
-
-        total_profit = 0.0
-        auto_be = bool(cfg.get("auto_be", True))
-        auto_trail = bool(cfg.get("auto_trail", True))
-        default_be_plus = 5.0 if pk == "BTCUSD" else 0.2
-        try:
-            be_trigger_r = float(cfg.get("be_trigger_r", 1.0))
-            trail_dist_r = float(cfg.get("trail_dist_r", 0.35))
-        except ValueError:
-            be_trigger_r, trail_dist_r = 1.0, 0.35
-        try:
-            be_plus_price = max(float(cfg.get("be_plus_price", default_be_plus)), 0.0)
-        except ValueError:
-            be_plus_price = default_be_plus
-
-        try:
-            max_hold_mins = max(float(cfg.get("max_hold_mins", 0.0)), 0.0)
-        except ValueError:
-            max_hold_mins = 0.0
-        max_hold_action = str(cfg.get("max_hold_action", "Dời SL về BE+ (nếu lãi) & Dời TP về hòa (nếu lỗ)")).strip()
-        if max_hold_action == "Chốt lời (nếu lãi) & Dời TP về hòa (nếu lỗ)":
-            max_hold_action = "Dời SL về BE+ (nếu lãi) & Dời TP về hòa (nếu lỗ)"  # lựa chọn cũ đã bỏ
-
-        tols = self._get_symbol_tolerances(symbol)
-        eps_eq = tols["eps_equal"]
-        min_stop_d = tols["min_stop_dist"]
-        min_trail_step = tols["min_trail_step"]
-
-        for pos in positions:
-            total_profit += pos.profit
-            is_buy = (pos.type == mt5.POSITION_TYPE_BUY)
-            type_str = "BUY" if is_buy else "SELL"
-            open_time = datetime.fromtimestamp(pos.time).strftime("%H:%M:%S")
-            # A38: pos.time là giờ SERVER; quy đổi về UTC bằng độ lệch server trước khi tính thời gian giữ
-            srv_off = self._server_offset_sec(pos.symbol)
-            elapsed_sec = max(0, int(time.time() + srv_off - pos.time))
-            dur_str = self._format_duration(elapsed_sec)
-            price_move = (pos.price_current - pos.price_open) if is_buy else (pos.price_open - pos.price_current)
-
-            one_r = self._get_pos_one_r_dist(pos, profile_key=pk)
-            current_r = price_move / max(one_r, 0.1)
-            trail_dist_price = one_r * trail_dist_r
-
-            status_str = f"Đang chạy ({current_r:+.2f}R)"
-            with self._mt5_lock:
-                sym_info = mt5.symbol_info(pos.symbol)
-            digits = sym_info.digits if sym_info else 2
-            entry_exact = round(pos.price_open, digits)
-            be_target_price = round((pos.price_open + be_plus_price) if is_buy else (pos.price_open - be_plus_price), digits)
-            be_label_tag = f"Entry+{be_plus_price:g}" if be_plus_price > 0 else "Entry"
-
-            # Kiểm tra trạng thái an toàn: Lệnh đã được dời SL về Hòa vốn (BE) hoặc đang Trailing Stop hay chưa
-            is_be_or_trailing = False
-            if self._is_pos_at_be(pos, eps_eq):
-                is_be_or_trailing = True
-            elif auto_be and current_r >= be_trigger_r:
-                is_be_or_trailing = True
-
-            # Quy tắc Giữ lệnh tối đa (Time-Stop): Chỉ áp dụng cho các lệnh CHƯA dời BE/Trailing (ngâm lệnh ì ạch hoặc đang âm)
-            # Lệnh đã dời BE / đang Trailing là lệnh Free-Risk hoàn toàn, được tự do chạy theo sóng để gồng lãi tối đa
-            # Debug trace (tắt mặc định): trạng thái lệnh khi SL/TP/BE/trailing đổi, hoặc mỗi 60s
-            if bool(cfg.get("debug_trace", False)):
-                try:
-                    _sig = (round(pos.sl, 2), round(pos.tp, 2), is_be_or_trailing)
-                    _lt = self.__dict__.setdefault("_pos_trace_last", {})
-                    _prev = _lt.get(pos.ticket)
-                    _now_m = time.monotonic()
-                    if _prev is None or _prev[0] != _sig or _now_m - _prev[1] >= 60.0:
-                        _lt[pos.ticket] = (_sig, _now_m)
-                        self._write_trace(pk, {"event": "pos_state", "ticket": pos.ticket, "type": type_str,
-                                               "price_open": pos.price_open, "price_current": pos.price_current,
-                                               "sl": pos.sl, "tp": pos.tp, "profit": round(pos.profit, 2),
-                                               "current_r": round(current_r, 3), "elapsed_sec": elapsed_sec,
-                                               "be_or_trailing": is_be_or_trailing, "max_hold_mins": max_hold_mins,
-                                               "max_hold_action": max_hold_action})
-                except Exception:
-                    pass
-
-            is_ui_thread = (threading.current_thread() is threading.main_thread())
-            if max_hold_mins > 0.0 and (elapsed_sec / 60.0) >= max_hold_mins and not is_be_or_trailing:
-                if max_hold_action.startswith("Dời SL về BE+ (nếu lãi)"):
-                    if pos.profit > 0.0:
-                        # Lệnh đang lãi: KHÔNG đóng, dời SL về Entry+ để khóa hòa vốn rồi cho chạy tiếp.
-                        # Giá còn quá sát mức BE+ (dưới khoảng cách dừng tối thiểu) thì chờ lượt sau.
-                        can_buy = is_buy and (pos.sl == 0 or pos.sl < be_target_price - eps_eq * 0.5) and be_target_price < pos.price_current - min_stop_d
-                        can_sell = (not is_buy) and (pos.sl == 0 or pos.sl > be_target_price + eps_eq * 0.5) and be_target_price > pos.price_current + min_stop_d
-                        if can_buy or can_sell:
-                            log_m = (f"⌛ [{pk} - Giữ lệnh {max_hold_mins:g}p - Đang lãi] Lệnh {type_str} #{pos.ticket} giữ {dur_str} "
-                                     f"({pos.profit:+.2f}$) -> Dời SL về {be_label_tag} ({be_target_price:.2f}), giữ lệnh chạy tiếp")
-                            if is_ui_thread:
-                                self._dispatch_pos_action_async(("MOD_SL_BE_HOLD", pos.ticket), self._modify_position_sltp, pos, be_target_price, pos.tp, log_msg=log_m)
-                            elif self._modify_position_sltp(pos, be_target_price, pos.tp):
-                                self.log(log_m)
-                    else:
-                        if pos.ticket not in self.pending_be_exit_tickets:
-                            self.pending_be_exit_tickets.add(pos.ticket)
-                            if abs(pos.tp - be_target_price) >= eps_eq:
-                                log_m = f"⌛ [{pk} - Giữ lệnh {max_hold_mins:g}p - Chưa BE] Lệnh #{pos.ticket} giữ {dur_str} (đang âm {pos.profit:+.2f}$) -> Đã dời TP về {be_label_tag} ({be_target_price:.2f})"
-                                if is_ui_thread:
-                                    self._dispatch_pos_action_async(("MOD_TP_BE_HOLD", pos.ticket), self._modify_position_sltp, pos, pos.sl, be_target_price, log_msg=log_m)
-                                elif self._modify_position_sltp(pos, pos.sl, be_target_price):
-                                    self.log(log_m)
-                elif "Chốt lời" in max_hold_action:
-                    if pos.profit > 0.0:
-                        if is_ui_thread:
-                            self._dispatch_pos_action_async(
-                                ("CLOSE_MAX_HOLD", pos.ticket), self._close_single_pos, pos, "TIME",
-                                log_prefix=f"⌛ [{pk} - Giữ lệnh {max_hold_mins:g}p - Chưa BE] Lệnh #{pos.ticket} đã giữ {dur_str} >= {max_hold_mins:g}p & có lãi nhẹ ({pos.profit:+.2f}$) -> "
-                            )
-                        else:
-                            ok_h, msg_h = self._close_single_pos(pos, "TIME")
-                            if ok_h:
-                                self.log(f"⌛ [{pk} - Giữ lệnh {max_hold_mins:g}p - Chưa BE] Lệnh #{pos.ticket} đã giữ {dur_str} >= {max_hold_mins:g}p & có lãi nhẹ ({pos.profit:+.2f}$) -> {msg_h}")
-                                continue
-                    else:
-                        if pos.ticket not in self.pending_be_exit_tickets:
-                            self.pending_be_exit_tickets.add(pos.ticket)
-                            if abs(pos.tp - be_target_price) >= eps_eq:
-                                log_m = f"⌛ [{pk} - Giữ lệnh {max_hold_mins:g}p - Chưa BE] Lệnh #{pos.ticket} giữ {dur_str} (đang âm {pos.profit:+.2f}$) -> Đã dời TP về {be_label_tag} ({be_target_price:.2f}) để tự thoát hòa vốn!"
-                                if is_ui_thread:
-                                    self._dispatch_pos_action_async(("MOD_TP_BE_HOLD", pos.ticket), self._modify_position_sltp, pos, pos.sl, be_target_price, log_msg=log_m)
-                                elif self._modify_position_sltp(pos, pos.sl, be_target_price):
-                                    self.log(log_m)
-                elif "Dời SL" in max_hold_action:
-                    if is_buy and (pos.sl == 0 or pos.sl < be_target_price - eps_eq * 0.5):
-                        if be_target_price < pos.price_current - min_stop_d:
-                            log_m = f"⌛ [{pk} - Giữ lệnh {max_hold_mins:g}p - Chưa BE] Lệnh BUY #{pos.ticket} giữ {dur_str} -> Đã dời SL về {be_label_tag} ({be_target_price:.2f})"
-                            if is_ui_thread:
-                                self._dispatch_pos_action_async(("MOD_SL_BE_HOLD", pos.ticket), self._modify_position_sltp, pos, be_target_price, pos.tp, log_msg=log_m)
-                            elif self._modify_position_sltp(pos, be_target_price, pos.tp):
-                                self.log(log_m)
-                    elif (not is_buy) and (pos.sl == 0 or pos.sl > be_target_price + eps_eq * 0.5):
-                        if be_target_price > pos.price_current + min_stop_d:
-                            log_m = f"⌛ [{pk} - Giữ lệnh {max_hold_mins:g}p - Chưa BE] Lệnh SELL #{pos.ticket} giữ {dur_str} -> Đã kéo SL về {be_label_tag} ({be_target_price:.2f})"
-                            if is_ui_thread:
-                                self._dispatch_pos_action_async(("MOD_SL_BE_HOLD", pos.ticket), self._modify_position_sltp, pos, be_target_price, pos.tp, log_msg=log_m)
-                            elif self._modify_position_sltp(pos, be_target_price, pos.tp):
-                                self.log(log_m)
-                elif "Đóng tất cả" in max_hold_action:
-                    if is_ui_thread:
-                        self._dispatch_pos_action_async(
-                            ("CLOSE_ALL_HOLD", pos.ticket), self._close_single_pos, pos, "TIMEALL",
-                            log_prefix=f"⌛ [{pk} - Giữ lệnh {max_hold_mins:g}p - Đóng khẩn cấp] Lệnh #{pos.ticket} giữ {dur_str} -> "
-                        )
-                    else:
-                        ok_h, msg_h = self._close_single_pos(pos, "TIMEALL")
-                        if ok_h:
-                            self.log(f"⌛ [{pk} - Giữ lệnh {max_hold_mins:g}p - Đóng khẩn cấp] Lệnh #{pos.ticket} giữ {dur_str} -> {msg_h}")
-                            continue
-
-            # Kiểm tra nếu lệnh đang ở chế độ "Quy tắc 3: Chờ giá hồi về Entry (+ lãi nhỏ) để thoát khi AI báo đảo chiều"
-            is_waiting_be_exit = (
-                pos.ticket in self.pending_be_exit_tickets
-                or (pos.tp > 0 and (abs(pos.tp - be_target_price) < eps_eq or abs(pos.tp - entry_exact) < eps_eq))
-            )
-            if is_waiting_be_exit:
-                status_str = f"Chờ về {be_label_tag} thoát ({current_r:+.2f}R)"
-                # Nếu giá đã hồi về chạm/vượt mức Entry + lãi nhỏ (be_target_price) mà sàn chưa khớp TP -> Đóng ngay lập tức
-                if price_move >= be_plus_price and (pos.profit >= 0.0 or be_plus_price > 0.0):
-                    if is_ui_thread:
-                        self._dispatch_pos_action_async(
-                            ("CLOSE_WAIT_BE", pos.ticket), self._close_single_pos, pos, "BE",
-                            log_prefix=f"[{pk} - Thoát {be_label_tag}] Giá hồi về {be_target_price:.2f} -> ",
-                            clear_be_ticket=pos.ticket
-                        )
-                    else:
-                        ok_be, msg_be = self._close_single_pos(pos, "BE")
-                        if ok_be:
-                            self.pending_be_exit_tickets.discard(pos.ticket)
-                            self.log(f"[{pk} - Thoát {be_label_tag}] Giá hồi về {be_target_price:.2f} -> {msg_be}")
-                            continue
-                # Nếu TP chưa được đặt về be_target_price (do lúc trước giá quá sát), tự động đặt TP = be_target_price khi đủ khoảng cách
-                elif abs(pos.tp - be_target_price) >= eps_eq and abs(pos.price_current - be_target_price) > min_stop_d:
-                    if (is_buy and pos.price_current < be_target_price - min_stop_d) or ((not is_buy) and pos.price_current > be_target_price + min_stop_d):
-                        log_m = f"[{pk} - Quy tắc 3] Đặt TP lệnh #{pos.ticket} về {be_label_tag} ({be_target_price:.2f})"
-                        if is_ui_thread:
-                            self._dispatch_pos_action_async(("MOD_TP_RULE3", pos.ticket), self._modify_position_sltp, pos, pos.sl, be_target_price, log_msg=log_m)
-                        elif self._modify_position_sltp(pos, pos.sl, be_target_price):
-                            self.log(log_m)
-
-            if is_buy:
-                if abs(pos.sl - be_target_price) < eps_eq or abs(pos.sl - entry_exact) < eps_eq:
-                    status_str = f"SL = {be_label_tag} ({current_r:+.2f}R)"
-                elif pos.sl > be_target_price:
-                    status_str = f"Trailing ({current_r:+.2f}R)"
-
-                if auto_be and current_r >= be_trigger_r and (pos.sl == 0 or pos.sl < be_target_price - eps_eq * 0.5):
-                    if be_target_price < pos.price_current - min_stop_d:
-                        log_m = f"[{pk} - Auto-SL {be_label_tag} {current_r:.2f}R] Nâng SL BUY #{pos.ticket} lên {be_target_price:.2f} (+{be_plus_price:g} giá)"
-                        if is_ui_thread:
-                            self._dispatch_pos_action_async(("AUTO_BE", pos.ticket), self._modify_position_sltp, pos, be_target_price, pos.tp, log_msg=log_m)
-                            status_str = f"SL = {be_label_tag} ({current_r:+.2f}R)"
-                        elif self._modify_position_sltp(pos, be_target_price, pos.tp):
-                            self.log(log_m)
-                            status_str = f"SL = {be_label_tag} ({current_r:+.2f}R)"
-
-                if auto_trail and current_r >= (be_trigger_r + 0.3):
-                    desired_sl = round(pos.price_current - trail_dist_price, digits)
-                    if desired_sl > be_target_price and desired_sl > pos.sl + min_trail_step and desired_sl < pos.price_current - min_stop_d:
-                        log_m = f"[{pk} - Trailing {current_r:.2f}R] Nâng SL BUY #{pos.ticket} lên {desired_sl:.2f}"
-                        if is_ui_thread:
-                            self._dispatch_pos_action_async(("AUTO_TRAIL", pos.ticket), self._modify_position_sltp, pos, desired_sl, pos.tp, log_msg=log_m)
-                            status_str = f"Trailing ({current_r:+.2f}R)"
-                        elif self._modify_position_sltp(pos, desired_sl, pos.tp):
-                            self.log(log_m)
-                            status_str = f"Trailing ({current_r:+.2f}R)"
-            else:
-                if pos.sl > 0 and (abs(pos.sl - be_target_price) < eps_eq or abs(pos.sl - entry_exact) < eps_eq):
-                    status_str = f"SL = {be_label_tag} ({current_r:+.2f}R)"
-                elif 0 < pos.sl < be_target_price:
-                    status_str = f"Trailing ({current_r:+.2f}R)"
-
-                if auto_be and current_r >= be_trigger_r and (pos.sl == 0 or pos.sl > be_target_price + eps_eq * 0.5):
-                    if be_target_price > pos.price_current + min_stop_d:
-                        log_m = f"[{pk} - Auto-SL {be_label_tag} {current_r:.2f}R] Kéo SL SELL #{pos.ticket} xuống {be_target_price:.2f} (+{be_plus_price:g} giá)"
-                        if is_ui_thread:
-                            self._dispatch_pos_action_async(("AUTO_BE", pos.ticket), self._modify_position_sltp, pos, be_target_price, pos.tp, log_msg=log_m)
-                            status_str = f"SL = {be_label_tag} ({current_r:+.2f}R)"
-                        elif self._modify_position_sltp(pos, be_target_price, pos.tp):
-                            self.log(log_m)
-                            status_str = f"SL = {be_label_tag} ({current_r:+.2f}R)"
-
-                if auto_trail and current_r >= (be_trigger_r + 0.3):
-                    desired_sl = round(pos.price_current + trail_dist_price, digits)
-                    if desired_sl < be_target_price and (pos.sl == 0 or desired_sl < pos.sl - min_trail_step) and desired_sl > pos.price_current + min_stop_d:
-                        log_m = f"[{pk} - Trailing {current_r:.2f}R] Kéo SL SELL #{pos.ticket} xuống {desired_sl:.2f}"
-                        if is_ui_thread:
-                            self._dispatch_pos_action_async(("AUTO_TRAIL", pos.ticket), self._modify_position_sltp, pos, desired_sl, pos.tp, log_msg=log_m)
-                            status_str = f"Trailing ({current_r:+.2f}R)"
-                        elif self._modify_position_sltp(pos, desired_sl, pos.tp):
-                            self.log(log_m)
-                            status_str = f"Trailing ({current_r:+.2f}R)"
-
-            tag = "profit_pos" if pos.profit >= 0 else "profit_neg"
-            pos_vals = (
-                str(pos.ticket), open_time, dur_str, pos.symbol, (type_str + " ẢO") if is_paper_ticket(pos.ticket) else type_str, f"{pos.volume:.2f}",
-                f"{pos.price_open:.2f}", f"{pos.price_current:.2f}",
-                f"{pos.sl:.2f}" if pos.sl > 0 else "---",
-                f"{pos.tp:.2f}" if pos.tp > 0 else "---",
-                f"{pos.profit:+.2f} $", status_str
-            )
-            target_rows.append((str(pos.ticket), pos_vals, tag))
-
-        # Lệnh bot 'Buy Sell 2 đầu' đang chạy (người dùng yêu cầu 08/12/2026): CHỈ HIỂN THỊ trong bảng để theo dõi.
-        # Không nằm trong positions nên luật bot AI (BE/trailing/giữ lệnh/chốt chùm) không đụng; quản lý bằng Mục 8.
-        ss_open, ss_profit = [], 0.0
-        try:
-            mg_ss = self._ss_magic_set()
-            ss_open = [p for p in (self._positions_get_checked(symbol=symbol) or []) if getattr(p, "magic", None) in mg_ss]
-        except Exception:
-            ss_open = []
-        for pos in ss_open:
-            try:
-                ss_profit += float(pos.profit)
-                is_buy = (pos.type == mt5.POSITION_TYPE_BUY)
-                type_str = "BUY" if is_buy else "SELL"
-                srv_off = self._server_offset_sec(pos.symbol)
-                dur_str = self._format_duration(max(0, int(time.time() + srv_off - pos.time)))
-                locked = pos.sl > 0 and ((is_buy and pos.sl >= pos.price_open) or (not is_buy and pos.sl <= pos.price_open))
-                pos_vals = (
-                    str(pos.ticket), datetime.fromtimestamp(pos.time).strftime("%H:%M:%S"), dur_str, pos.symbol,
-                    (type_str + " ẢO") if is_paper_ticket(pos.ticket) else type_str, f"{pos.volume:.2f}",
-                    f"{pos.price_open:.2f}", f"{pos.price_current:.2f}",
-                    f"{pos.sl:.2f}" if pos.sl > 0 else "---",
-                    f"{pos.tp:.2f}" if pos.tp > 0 else "---",
-                    f"{pos.profit:+.2f} $",
-                    "Bot 2 đầu: " + ("SL đã về Entry / khóa lãi" if locked else "đang chạy (quản lý theo Mục 8)")
-                )
-                target_rows.append((str(pos.ticket), pos_vals, "profit_pos" if pos.profit >= 0 else "profit_neg"))
-            except Exception:
-                pass
-
-        # Thêm toàn bộ các lệnh đã chốt hôm nay (hiển thị chung trong cùng bảng, xếp mới nhất lên đầu)
-        closed_deals = self._get_today_closed_deals(symbol=symbol, profile_key=pk)
-
-        # Kiểm tra và gửi thông báo Telegram cho các lệnh vừa đóng
-        if getattr(self, "telegram_enabled_var", None) and self.telegram_enabled_var.get():
-            if getattr(self, "telegram_notify_close_var", None) and self.telegram_notify_close_var.get():
-                app_start_ts = getattr(self, "_app_session_start_ts", int(time.time()))
-                # Đọc nhanh lệnh vừa đóng cho Telegram (không ghi bộ đệm của luật giao dịch); bảng trên app vẫn dùng closed_deals
-                tg_deals = self._telegram_fresh_closed_deals(pk, symbol, positions, closed_deals)
-                tg_day_pnl = sum(float(c.get("net_pnl", 0.0) or 0.0) for c in tg_deals)
-                for cd in tg_deals:
-                    t_id = cd.get("ticket")
-                    if not t_id:
-                        continue
-                    # Bỏ qua nếu lệnh này đã từng được quét/gửi trước đó
-                    if t_id in self._telegram_sent_deal_tickets:
-                        continue
-                    self._telegram_sent_deal_tickets.add(t_id)
-
-                    # CHỈ gửi thông báo nếu lệnh đóng TỪ THỜI ĐIỂM BẬT APP TRỞ ĐI
-                    close_ts = cd.get("close_ts", 0)
-                    # A45: close_ts là giờ SERVER; đổi về UTC trước khi so với giờ bật app
-                    if close_ts - int(self._server_offset_sec(cd.get("symbol") or "")) >= app_start_ts:
-                        try:
-                            self._telegram_notify_order_closed(cd, day_pnl=tg_day_pnl)
-                        except Exception:
-                            pass
-
-        closed_profit_sum = 0.0
-        for cd in closed_deals:
-            closed_profit_sum += cd["net_pnl"]
-            tag = "closed_pos" if cd.get("category") == "WIN" else ("closed_neg" if cd.get("category") == "LOSS" else "closed_be")
-            r_ratio_str = f" ({cd.get('r_ratio_str', '')})" if cd.get("r_ratio_str") else ""
-            cat_tag = f" [{cd.get('category', '')}]" if cd.get("category") else ""
-            cd_vals = (
-                str(cd["ticket"]),
-                cd["time_display"],
-                cd.get("duration", "---"),
-                cd["symbol"],
-                cd["type"],
-                f"{cd['volume']:.2f}",
-                f"{cd['open_price']:.2f}" if cd["open_price"] > 0 else "---",
-                f"{cd['close_price']:.2f} [Đóng]",
-                f"{cd.get('sl', 0.0):.2f}" if cd.get('sl', 0.0) > 0 else "---",
-                f"{cd.get('tp', 0.0):.2f}" if cd.get('tp', 0.0) > 0 else "---",
-                f"{cd['net_pnl']:+.2f} $",
-                f"{cd['status']}{r_ratio_str}{cat_tag}"
-            )
-            target_rows.append((str(cd["ticket"]), cd_vals, tag))
-
-        # Cập nhật thông minh (Diff-update) tránh xóa-dựng lại bảng mỗi giây gây giật chuột
-        existing_items = tree_widget.get_children()
-        same_structure = (len(existing_items) == len(target_rows))
-        if same_structure:
-            for item_id, (t_str, vals, tag) in zip(existing_items, target_rows):
-                cur_vals = tree_widget.item(item_id, "values")
-                if cur_vals and str(cur_vals[0]) == t_str:
-                    if cur_vals != vals:
-                        tree_widget.item(item_id, values=vals, tags=(tag,))
-                else:
-                    same_structure = False
-                    break
-
-        if not same_structure:
-            for row in existing_items:
-                tree_widget.delete(row)
-            for t_str, vals, tag in target_rows:
-                new_id = tree_widget.insert("", tk.END, values=vals, tags=(tag,))
-                if t_str in selected_tickets:
-                    tree_widget.selection_add(new_id)
-
-        # Chốt lời chùm lệnh (Basket Take Profit): Nếu tổng lãi các lệnh đang chạy đạt mức cài đặt (basket_tp_usd > 0)
-        try:
-            basket_tp_usd = max(float(cfg.get("basket_tp_usd", 0.0)), 0.0)
-        except ValueError:
-            basket_tp_usd = 0.0
-
-        if basket_tp_usd > 0.0 and len(positions) > 0 and total_profit >= basket_tp_usd:
-            if not ctx.get("is_basket_closing", False):
-                ctx["is_basket_closing"] = True
-                threading.Thread(
-                    target=self._execute_basket_tp_close,
-                    args=(pk, symbol, total_profit, basket_tp_usd, cfg),
-                    daemon=True
-                ).start()
-
-        pnl_color = GREEN_UP if total_profit >= 0 else RED_DOWN
-        daily_pnl_val = self.cached_daily_pnl if pk == self.active_profile_key else ctx.get("cached_daily_pnl", 0.0)
-        daily_reason_val = self.daily_limit_reason if pk == self.active_profile_key else ctx.get("daily_limit_reason", "")
-        is_locked = self._is_daily_limit_locked(pk)
-        daily_lock_tag = f"  |  ĐÃ DỪNG HÔM NAY ({daily_reason_val})" if is_locked else ""
-        closed_count = len(closed_deals)
-        win_count = sum(1 for cd in closed_deals if cd.get("category") == "WIN")
-        loss_count = sum(1 for cd in closed_deals if cd.get("category") == "LOSS")
-        be_count = sum(1 for cd in closed_deals if cd.get("category") == "BE+")
-        valid_trades = win_count + loss_count
-        if valid_trades > 0:
-            win_rate = (win_count / valid_trades) * 100.0
-            win_detail = f"{win_count}W - {loss_count}L" if be_count == 0 else f"{win_count}W - {loss_count}L - {be_count}BE+"
-            win_rate_tag = f"  |  Win Rate: {win_rate:.1f}% ({win_detail})"
-        elif be_count > 0:
-            win_rate_tag = f"  |  Win Rate: --- (0W - 0L - {be_count}BE+)"
-        else:
-            win_rate_tag = "  |  Win Rate: ---"
-
-        ctx["cached_win_rate"] = (win_count / valid_trades * 100.0) if valid_trades > 0 else 0.0
-        ctx["cached_win_count"] = win_count
-        ctx["cached_loss_count"] = loss_count
-        ctx["cached_be_count"] = be_count
-        ctx["cached_closed_count"] = closed_count
-        if pk == self.active_profile_key:
-            self.cached_win_rate = ctx["cached_win_rate"]
-            self.cached_win_count = win_count
-            self.cached_loss_count = loss_count
-            self.cached_be_count = be_count
-            self.cached_closed_count = closed_count
-
-        # Thống kê số lệnh chưa dời BE (chịu rủi ro) vs đã dời BE (Risk-Free)
-        eps_eq_sum = tols["eps_equal"]
-        at_risk_c = sum(1 for p in positions if not self._is_pos_at_be(p, eps_eq_sum))
-        be_c = len(positions) - at_risk_c
-        be_detail_str = f" ({at_risk_c} chưa BE, {be_c} đã BE)" if len(positions) > 0 and be_c > 0 else ""
-
-        summary_widget.config(
-            text=f"[{pk} - {symbol}] Đang mở: {len(positions)} lệnh{be_detail_str} ({total_profit:+.2f}$){f' + {len(ss_open)} lệnh 2 đầu ({ss_profit:+.2f}$)' if ss_open else ''}  |  Đã chốt hôm nay: {closed_count} lệnh ({closed_profit_sum:+.2f}$){win_rate_tag}  |  Tổng Lãi/Lỗ Ngày (VN): {daily_pnl_val:+.2f}${daily_lock_tag}",
-            fg=GOLD_ACCENT if is_locked else (pnl_color if len(positions) > 0 else CYAN_LIVE)
-        )
-        self._sync_initial_r_cache(pk, positions)
-        return len(positions), total_profit
-
-    def _dispatch_pos_action_async(self, action_key: tuple, fn, *args, log_msg: str = None, log_prefix: str = None, clear_be_ticket: int = None):
+    def _dispatch_pos_action_async(self, action_key: tuple, fn, *args, log_msg: str = None, log_prefix: str = None):
         """Thực thi đóng/sửa SL-TP bất đồng bộ trên luồng nền có cờ chống trùng lặp để không bao giờ gây đơ UI chính."""
         if action_key in self._pos_action_in_flight:
             return
@@ -19532,8 +9728,6 @@ class KronosDesktopApp:
                 if isinstance(res, tuple):
                     ok, msg = res[0], res[1]
                     if ok:
-                        if clear_be_ticket is not None:
-                            self.pending_be_exit_tickets.discard(clear_be_ticket)
                         if log_prefix:
                             self.log(f"{log_prefix}{msg}")
                         elif log_msg:
@@ -19550,43 +9744,9 @@ class KronosDesktopApp:
     # Ngưỡng tuổi tối đa của tick (giây) khi dùng giá để tính SL mới (tighten_sl)
     TICK_MAX_AGE_SEC = 10.0
 
-    def _get_fresh_tick(self, symbol: str):
-        """Đọc tick mới nhất; trả None nếu không có tick hoặc tick quá cũ (> TICK_MAX_AGE_SEC).
-        tick.time là giờ SERVER: ước lượng độ lệch múi giờ bằng cách làm tròn (tick.time - time.time()) về bội 900 giây;
-        phần dư chính là tuổi tick (chỉ tin cậy khi tuổi < 450 giây, tick cũ hơn nữa thì coi như không xác định được)."""
-        with self._mt5_lock:
-            tick = mt5.symbol_info_tick(symbol)
-        if tick is None:
-            return None
-        t_srv = float(getattr(tick, "time", 0) or 0)
-        if t_srv <= 0:
-            return None
-        diff = t_srv - time.time()
-        age = -(diff - round(diff / 900.0) * 900.0)
-        if age > self.TICK_MAX_AGE_SEC:
-            return None
-        return tick
-
-    def _server_offset_sec(self, symbol: str) -> float:
-        """A38: độ lệch giờ server MT5 so với UTC (giây), ước lượng từ tick.time - time.time() làm tròn về bội 900 giây.
-        Không có tick / lỗi -> 0.0 (giữ hành vi cũ, không chặn luồng quản lý lệnh)."""
-        try:
-            with self._mt5_lock:
-                tick = mt5.symbol_info_tick(symbol)
-            if tick is None:
-                return 0.0
-            t_srv = float(getattr(tick, "time", 0) or 0)
-            if t_srv <= 0:
-                return 0.0
-            return round((t_srv - time.time()) / 900.0) * 900.0
-        except Exception:
-            return 0.0
-
     def _modify_position_sltp(self, pos, new_sl: float, new_tp: float, allow_widen_sl: bool = False,
-                              fail_backoff: float = 15.0, quick_retry: bool = False) -> bool:
-        # fail_backoff (16/12/2026): số giây nghỉ sau khi sàn từ chối sửa SL/TP; lệnh Siêu Scalp dùng 0.5 giây (_modify_sltp_fast)
-        # quick_retry (17/12/2026, Siêu Scalp): sàn từ chối vì giá vừa chạy qua mức SL (SS_QUICK_RETRY_CODES) thì KHÔNG nghỉ,
-        # nhịp sau tính lại SL theo giá mới gửi ngay; quá SS_QUICK_RETRY_MAX lần liền thì nghỉ fail_backoff như cũ
+                              fail_backoff: float = 15.0) -> bool:
+        # fail_backoff (16/12/2026): số giây nghỉ sau khi sàn từ chối sửa SL/TP
         with self._mt5_lock:
             sym_info = mt5.symbol_info(pos.symbol)
             digits = sym_info.digits if sym_info else 2
@@ -19634,30 +9794,17 @@ class KronosDesktopApp:
                 "tp": r_tp
             }
             ok, res_m, _ = self._send_mt5_order_with_retry(req, pos.symbol, context_tag=f"MODIFY_SLTP_#{pos.ticket}", max_retries=2)
-            qmap = self.__dict__.setdefault("_ss_quick_fail", {})
             if ok:
                 self._modify_fail_until.pop(pos.ticket, None)
                 self._modify_fail_log_ts.pop(pos.ticket, None)
-                qmap.pop(pos.ticket, None)
             else:
                 now_m = time.monotonic()
                 back = max(float(fail_backoff), 0.0)
-                if quick_retry and getattr(res_m, "retcode", None) in self.SS_QUICK_RETRY_CODES \
-                        and qmap.get(pos.ticket, 0) < self.SS_QUICK_RETRY_MAX:
-                    qmap[pos.ticket] = qmap.get(pos.ticket, 0) + 1
-                    back = 0.0
-                else:
-                    qmap.pop(pos.ticket, None)
                 self._modify_fail_until[pos.ticket] = now_m + back
                 if back > 0 and now_m - self._modify_fail_log_ts.get(pos.ticket, -1e9) >= 15.0:
                     self._modify_fail_log_ts[pos.ticket] = now_m
                     self.log(f"⚠️ [MODIFY_SLTP] Sửa SL/TP #{pos.ticket} thất bại -> tạm nghỉ {back:g} giây rồi mới thử lại.")
             return ok
-
-    def _modify_sltp_fast(self, pos, new_sl: float, new_tp: float) -> bool:
-        """Sửa SL lệnh Siêu Scalp (16/12/2026, người dùng duyệt): sàn từ chối thì chỉ nghỉ 0.5 giây (không 15 giây) rồi thử lại
-        theo giá mới, để SL bám giá liên tục và lệnh vừa khớp không chạy lâu mà không có SL."""
-        return self._modify_position_sltp(pos, new_sl, new_tp, fail_backoff=0.5, quick_retry=True)
 
     def _close_single_pos(self, pos, reason: str = None) -> tuple:
         """Đóng 1 lệnh. reason: mã lý do ngắn (TIME, BE, GOV, REV...) ghi vào comment MT5 dạng KR_<mã> để tra lại."""
@@ -19693,120 +9840,6 @@ class KronosDesktopApp:
             if not ok:
                 return False, f"Không đóng được #{pos.ticket} ({err_detail})"
             return True, f"Đã đóng lệnh #{pos.ticket} ({pos.symbol}) | Lãi/Lỗ: {pos.profit:+.2f}$"
-
-    def breakeven_all_positions(self):
-        """Dời SL về giá Entry + khoản lãi nhỏ (be_plus_price) cho các lệnh đang có lãi của mã giao dịch."""
-        pk = self.active_profile_key
-        cfg = self._get_profile_cfg(pk)
-        symbol = self.symbol_var.get().strip()
-        if not symbol:
-            self.show_toast("Symbol rỗng, không thể dời BE.", is_error=True)
-            self._write_file_log("[BREAKEVEN_ALL] Symbol rỗng -> Bỏ qua dời BE.", is_error=True)
-            return
-        default_be_plus = 5.0 if pk == "BTCUSD" else 0.2
-        try:
-            be_plus_price = max(float(cfg.get("be_plus_price", default_be_plus)), 0.0)
-        except ValueError:
-            be_plus_price = default_be_plus
-        positions = self._get_bot_positions(symbol, profile_key=pk)
-        if not positions:
-            messagebox.showinfo("Thông báo", f"Hiện không có lệnh {symbol} nào của Bot đang mở trên MT5.")
-            return
-        tols = self._get_symbol_tolerances(symbol)
-        min_be_d = max(tols["min_manual_be_dist"], tols["min_stop_dist"])
-        count = 0
-        for pos in positions:
-            is_buy = (pos.type == mt5.POSITION_TYPE_BUY)
-            target_sl = (pos.price_open + be_plus_price) if is_buy else (pos.price_open - be_plus_price)
-            if is_buy and pos.price_current > target_sl + min_be_d:
-                if self._modify_position_sltp(pos, target_sl, pos.tp):
-                    count += 1
-            elif (not is_buy) and pos.price_current < target_sl - min_be_d:
-                if self._modify_position_sltp(pos, target_sl, pos.tp):
-                    count += 1
-        plus_tag = f" (+{be_plus_price:g} giá)" if be_plus_price > 0 else ""
-        self.log(f"🛡️ Đã dời SL về Entry{plus_tag} cho {count} lệnh {symbol} đang có lãi.")
-        self._update_open_positions_and_manage(symbol, profile_key=pk)
-
-    def close_selected_position(self):
-        sel = self.pos_tree.selection()
-        if not sel:
-            messagebox.showwarning("Chưa chọn lệnh", "Hãy bấm chọn 1 dòng lệnh trong bảng bên dưới trước khi bấm Đóng!")
-            return
-        ticket_raw = str(self.pos_tree.item(sel[0], "values")[0]).replace("#", "").strip()
-        try:
-            ticket_int = int(ticket_raw)
-        except ValueError:
-            return
-        with self._mt5_lock:
-            positions = mt5.positions_get(ticket=ticket_int)
-        if positions:
-            ok, msg = self._close_single_pos(positions[0], "MANUAL")
-            self.log(msg)
-            symbol = self.symbol_var.get().strip()
-            self._update_open_positions_and_manage(symbol, profile_key=self.active_profile_key)
-        else:
-            self.show_toast(f"Lệnh #{ticket_int} là lệnh đã đóng trong lịch sử, không thể đóng lại.", is_error=True, duration_ms=2500)
-
-    def _close_all_positions_for_profile(self, profile_key: str, symbol: str, reason: str = None) -> int:
-        """Đóng an toàn toàn bộ lệnh của một mã cụ thể trên MT5 (dùng cho cả nút bấm tay và chốt chùm tự động)."""
-        sym_str = str(symbol or "").strip()
-        if not sym_str:
-            self._write_file_log(f"[{profile_key}] Symbol rỗng trong _close_all_positions_for_profile -> Bỏ qua đóng lệnh.", is_error=True)
-            return 0
-        positions = self._get_bot_positions(sym_str, profile_key=profile_key)
-        if not positions:
-            return 0
-        closed = 0
-        for pos in positions:
-            ok, msg = self._close_single_pos(pos, reason)
-            self.log(msg)
-            if ok:
-                closed += 1
-        self.log(f"🔥 [{profile_key}] Đã đóng toàn bộ {closed}/{len(positions)} lệnh {sym_str} trên MT5.")
-        self._ui_after(100, lambda: self._update_open_positions_and_manage(sym_str, profile_key=profile_key))
-        return closed
-
-    def _execute_basket_tp_close(self, pk: str, symbol: str, total_profit: float, basket_tp_usd: float, cfg: dict):
-        """Đóng toàn bộ các lệnh đang mở khi đạt mục tiêu Chốt lời Chùm Lệnh và kích hoạt thời gian tạm nghỉ (Basket Cooldown)."""
-        try:
-            self.log(f"🎉 [{pk}] ĐẠT MỤC TIÊU CHỐT LỜI CHÙM LỆNH (+{total_profit:.2f}$ >= {basket_tp_usd:.2f}$) -> Đang đóng toàn bộ lệnh...")
-            closed_cnt = self._close_all_positions_for_profile(pk, symbol, "BASKET")
-            cooldown_m = 0.0
-            try:
-                cooldown_m = max(float(cfg.get("basket_cooldown_mins", 15.0)), 0.0)
-            except ValueError:
-                cooldown_m = 15.0
-
-            ctx = self.profile_ctx[pk]
-            if cooldown_m > 0.0:
-                ctx["basket_cooldown_until"] = datetime.now() + timedelta(minutes=cooldown_m)
-                ctx["pending_pullback_order"] = None
-                if pk == self.active_profile_key:
-                    self.pending_pullback_order = None
-                cd_end_str = ctx["basket_cooldown_until"].strftime("%H:%M:%S")
-                self.log(f"[{pk}] Tạm nghỉ vào lệnh mới {cooldown_m:g} phút sau khi chốt chùm (đến {cd_end_str}).")
-                self.show_toast(f"[{pk}] Chốt chùm +{total_profit:.2f}$! Tạm nghỉ {cooldown_m:g}p.", is_error=False, duration_ms=3000)
-            else:
-                self.show_toast(f"[{pk}] Chốt chùm +{total_profit:.2f}$ ({closed_cnt} lệnh) thành công!", is_error=False, duration_ms=2500)
-        except Exception as e:
-            self.log_error("BASKET_TP_CLOSE", e)
-        finally:
-            self.profile_ctx[pk]["is_basket_closing"] = False
-
-    def close_all_positions(self):
-        pk = self.active_profile_key
-        cfg = self._get_profile_cfg(pk)
-        symbol = str(cfg.get("symbol", self.symbol_var.get())).strip()
-        if not symbol:
-            self.show_toast("Symbol rỗng, không thể đóng lệnh.", is_error=True)
-            self._write_file_log("[CLOSE_ALL] Symbol rỗng -> Bỏ qua đóng toàn bộ lệnh.", is_error=True)
-            return
-        positions = self._get_bot_positions(symbol, profile_key=pk)
-        if not positions:
-            self.show_toast(f"Hiện không có lệnh {symbol} nào của Bot đang mở trên MT5.", is_error=False)
-            return
-        self._close_all_positions_for_profile(pk, symbol, "ALL")
 
     def _algo_trading_on(self, acc):
         """Algo thật = quyền EA của tài khoản (acc.trade_expert) VÀ nút Algo Trading của terminal MT5 (terminal_info().trade_allowed)."""
@@ -19912,131 +9945,6 @@ class KronosDesktopApp:
         self.log(f"Kết nối MT5 thành công: TK {acc.login} ({acc.server}) | Số dư {acc.balance:.2f} {acc.currency} | MT5: {_term_path}")
         return True
 
-    def get_local_predictor(self, model_choice: str):
-        with self._ai_inference_lock:
-            norm_choice = model_choice.replace("Kronos-", "AI-", 1) if model_choice.startswith("Kronos-") else model_choice
-            cfg = MODEL_CONFIGS.get(norm_choice, list(MODEL_CONFIGS.values())[0])
-            key = cfg["model"]
-            device = "cuda:0" if torch.cuda.is_available() else "cpu"
-            if key not in self.local_cache:
-                base_dir = os.path.dirname(os.path.abspath(__file__))
-                weights_root = os.path.join(base_dir, "model", "weights")
-                os.makedirs(weights_root, exist_ok=True)
-
-                tok_name = cfg["tokenizer"].split("/")[-1]
-                mod_name = cfg["model"].split("/")[-1]
-                local_tok_dir = os.path.join(weights_root, tok_name)
-                local_mod_dir = os.path.join(weights_root, mod_name)
-
-                fb_tok = cfg.get("fallback_tokenizer", cfg["tokenizer"])
-                fb_mod = cfg.get("fallback_model", cfg["model"])
-
-                self.log(f"Đang nạp mô hình {norm_choice} vào {device.upper()}...")
-                if os.path.exists(os.path.join(local_tok_dir, "model.safetensors")):
-                    tokenizer = KronosTokenizer.from_pretrained(local_tok_dir)
-                else:
-                    if cfg.get("is_custom", False):
-                        self.log(f"ℹ️ Chưa có trọng số fine-tune '{tok_name}', tự động dùng '{fb_tok}'.")
-                    tokenizer = KronosTokenizer.from_pretrained(fb_tok)
-                    try:
-                        tokenizer.save_pretrained(local_tok_dir)
-                    except Exception:
-                        pass
-
-                if os.path.exists(os.path.join(local_mod_dir, "model.safetensors")):
-                    model = Kronos.from_pretrained(local_mod_dir)
-                else:
-                    if cfg.get("is_custom", False):
-                        self.log(f"ℹ️ Chưa có trọng số fine-tune '{mod_name}', tự động dùng '{fb_mod}'.")
-                    model = Kronos.from_pretrained(fb_mod)
-                    try:
-                        model.save_pretrained(local_mod_dir)
-                    except Exception:
-                        pass
-
-                tokenizer.eval()
-                model.eval()
-                # Nếu đổi sang model khác, dọn dẹp model cũ trong cache để không tích tụ 2-3 model trong RAM cùng lúc
-                if len(self.local_cache) > 0 and key not in self.local_cache:
-                    self.local_cache.clear()
-                    self._cleanup_memory_and_trim_workingset()
-                self.local_cache[key] = KronosPredictor(model, tokenizer, device=device, max_context=cfg["max_context"])
-                self.log(f"Đã nạp xong mô hình AI trực tiếp từ thư mục máy ({device.upper()}).")
-            return self.local_cache[key]
-
-    def _cleanup_memory_and_trim_workingset(self):
-        """
-        Thu hồi bộ nhớ RAM chủ động và xả bộ đệm Windows WorkingSet:
-        - Dọn dẹp rác Python (gc.collect).
-        - Giải phóng bộ đệm VRAM PyTorch CUDA nếu có (torch.cuda.empty_cache).
-        - Gọi Windows API EmptyWorkingSet để trả lại RAM vật lý cho hệ điều hành,
-          chống tràn RAM (OOM) và triệt tiêu lỗi nén trang RAM (BSOD 0x12B FAULTY_HARDWARE_CORRUPTED_PAGE).
-        """
-        try:
-            gc.collect(generation=2)
-            if torch.cuda.is_available():
-                try:
-                    torch.cuda.empty_cache()
-                    if hasattr(torch.cuda, "ipc_collect"):
-                        torch.cuda.ipc_collect()
-                except Exception:
-                    pass
-            if sys.platform == "win32":
-                try:
-                    from ctypes import wintypes
-                    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-                    psapi = ctypes.WinDLL("psapi", use_last_error=True)
-                    psapi.EmptyWorkingSet.argtypes = [wintypes.HANDLE]
-                    psapi.EmptyWorkingSet.restype = wintypes.BOOL
-                    h_proc = kernel32.GetCurrentProcess()
-                    psapi.EmptyWorkingSet(h_proc)
-                except Exception:
-                    pass
-        except Exception:
-            pass
-
-    def _compute_adaptive_sampling_params(self, df_ai: pd.DataFrame, analysis_tf: str) -> tuple[float, float, str]:
-        """Nhiệt độ/top-p thích ứng của Kronos. Logic ở trading_modules/kronos_sampling.py."""
-        return compute_adaptive_sampling_params(df_ai, analysis_tf)
-
-    @staticmethod
-    def _apply_ai_temperature(cfg: dict, dyn_t: float, regime_tag: str) -> tuple:
-        """Nhiệt độ AI người dùng đặt (ai_temperature > 0) thay T tự tính; 0 / trống / sai = tự động như cũ. Top-P vẫn tự động."""
-        try:
-            t_user = float(str(cfg.get("ai_temperature", 0) or 0).strip() or 0)
-        except (ValueError, TypeError):
-            t_user = 0.0
-        if t_user > 0.0:
-            return round(min(max(t_user, 0.1), 2.0), 2), f"{regime_tag} (tự đặt)"
-        return dyn_t, regime_tag
-
-    def _analyze_scalping_micro_macro_context(self, df_ana: pd.DataFrame, df_scalp: pd.DataFrame, atr: float, profile_key: str = None) -> dict:
-        """Cấu trúc thị trường (BOS/CHoCH, order-flow, râu nến). Logic nằm ở trading_modules/structure.py; hàm này chỉ đọc cấu hình rồi gọi module.
-        profile_key: profile đang phân tích (đọc đúng structure_conflict_mode của profile đó, không lấy theo tab đang mở)."""
-        conflict_mode = "neutral"
-        try:
-            pk = profile_key or getattr(self, "active_profile_key", "XAUUSD")
-            cfg = self._get_profile_cfg(pk) if hasattr(self, "_get_profile_cfg") else {}
-            conflict_mode = str(cfg.get("structure_conflict_mode", "neutral")).strip().lower()
-        except Exception:
-            conflict_mode = "neutral"
-        res = analyze_structure_context(df_ana, df_scalp, atr, conflict_mode)
-        if res.get("error"):
-            try:
-                now_ts = time.time()
-                if (now_ts - getattr(self, "_last_struct_err_log_ts", 0)) >= 60.0:
-                    self._last_struct_err_log_ts = now_ts
-                    self.log(f"⚠️ [Cấu trúc thị trường] Lỗi khi phân tích ({res['error']}) -> tạm coi là Cân bằng (bộ lọc cấu trúc không chặn lần này).")
-            except Exception:
-                pass
-        return res
-
-    def _fast_predict_scenarios(self, predictor, df_in: pd.DataFrame, x_timestamp: pd.Series, y_timestamp: pd.Series, pred_len: int = 6, num_scenarios: int = 8, T: float = 1.0, top_k: int = 0, top_p: float = 0.9):
-        """Sinh N kịch bản Kronos (lõi AI). Logic ở trading_modules/kronos_engine.py; hàm này chỉ truyền khóa suy luận và hàm dọn bộ nhớ."""
-        return fast_predict_scenarios(predictor, df_in, x_timestamp, y_timestamp, pred_len=pred_len, num_scenarios=num_scenarios,
-                                      T=T, top_k=top_k, top_p=top_p, inference_lock=self._ai_inference_lock,
-                                      cleanup=self._cleanup_memory_and_trim_workingset)
-
     def fetch_mt5_candles(self, symbol: str, timeframe_str: str, count: int, include_forming: bool = False):
         tf_map = {
             "M1": mt5.TIMEFRAME_M1,
@@ -20074,7 +9982,6 @@ class KronosDesktopApp:
         cfg_cur = self._get_profile_cfg(active_pk)
         symbol = symbol or str(cfg_cur.get("symbol", active_pk)).strip()
         tf_str = tf_str or str(cfg_cur.get("tf", "M5")).strip() or "M5"
-        ana_tf = self.analysis_tf_var.get().strip() or tf_str
         view_tf = getattr(self, "chart_view_tf_by_profile", {}).get(active_pk, tf_str)
         active_tf = view_tf
 
@@ -20090,28 +9997,12 @@ class KronosDesktopApp:
                 df_tail = self.fetch_mt5_candles(symbol, active_tf, 2, include_forming=True)
                 last_row = df_tail.iloc[-1]
                 last_ts = last_row["timestamps"]
-                show_ai_ov = bool(getattr(self, "show_ai_chart_overlay", True))
-                cur_key = (symbol, active_tf, show_ai_ov, last_ts)
-
-                open_positions = self._get_bot_positions(symbol, profile_key=active_pk) if MT5_AVAILABLE else None
+                cur_key = (symbol, active_tf, last_ts)
                 sel_sig = tuple(sorted(self._get_selected_tickets_for_profile(active_pk)))
-                pos_sig = (
-                    (tuple((p.ticket, round(p.sl, 2), round(p.tp, 2)) for p in open_positions) if open_positions else ()),
-                    sel_sig
-                )
-                pb_sig = (
-                    (self.pending_pullback_order["action"], round(self.pending_pullback_order["sl_price"], 2))
-                    if self.pending_pullback_order is not None else None
-                )
-                ai_sl_tp_sig = (
-                    round(float(self.cached_sl), 2) if getattr(self, "cached_sl", None) is not None else None,
-                    round(float(self.cached_tp), 2) if getattr(self, "cached_tp", None) is not None else None,
-                )
-
                 # Lệnh TAY/SIGNAL/lệnh chờ/lịch sử đổi -> vẽ lại cả biểu đồ (01/12/2026)
                 ex_now = self._chart_extra_orders(symbol)
                 ex_sig = self._chart_extra_sig(ex_now)
-                if cur_key == self._last_drawn_chart_key and (pos_sig, pb_sig, ai_sl_tp_sig, ex_sig) == self._last_drawn_pos_sig:
+                if cur_key == self._last_drawn_chart_key and (sel_sig, ex_sig) == self._last_drawn_pos_sig:
                     # Cập nhật số lãi/lỗ trên nhãn lệnh TAY/SIGNAL
                     try:
                         lbls = getattr(self, "_chart_extra_entry_lbls", {}) or {}
@@ -20151,29 +10042,6 @@ class KronosDesktopApp:
                         self._candle_countdown_annot.xy = (1.0, c)
                         self._candle_countdown_annot.set_text(f" {cd_str} ")
 
-                    # Cập nhật số Lãi/Lỗ ($) đang nhảy trên nhãn Entry của các lệnh đang mở (giữ nguyên nhãn lệnh chọn nếu có)
-                    if open_positions and self._pos_text_artists:
-                        eps_eq = self._get_symbol_tolerances(symbol)["eps_equal"]
-                        cfg_live = self._get_profile_cfg(self.active_profile_key)
-                        def_be_p = 5.0 if self.active_profile_key == "BTCUSD" else 0.2
-                        try:
-                            be_p_live = max(float(cfg_live.get("be_plus_price", def_be_p)), 0.0)
-                        except ValueError:
-                            be_p_live = def_be_p
-                        pos_by_idx = {i: p for i, p in enumerate(open_positions)}
-                        sel_tickets_live = self._get_selected_tickets_for_profile(self.active_profile_key)
-                        for txt_artist, col_idx in self._pos_text_artists:
-                            txt_str = txt_artist.get_text()
-                            if "Entry:" in txt_str and col_idx in pos_by_idx:
-                                p_obj = pos_by_idx[col_idx]
-                                is_b = (p_obj.type == mt5.POSITION_TYPE_BUY)
-                                be_t = (p_obj.price_open + be_p_live) if is_b else (p_obj.price_open - be_p_live)
-                                is_sl_be = (p_obj.sl > 0 and (abs(p_obj.sl - be_t) < eps_eq or abs(p_obj.sl - p_obj.price_open) < eps_eq))
-                                is_tp_be = (p_obj.tp > 0 and (abs(p_obj.tp - be_t) < eps_eq or abs(p_obj.tp - p_obj.price_open) < eps_eq))
-                                be_tag = f" [SL=Entry+{be_p_live:g}]" if (is_sl_be and be_p_live > 0) else (" [SL=0]" if is_sl_be else (" [Chờ Entry+]" if is_tp_be else ""))
-                                prefix = f"👉 [LỆNH #{p_obj.ticket}] " if p_obj.ticket in sel_tickets_live else ""
-                                txt_artist.set_text(f" {prefix}Entry: {p_obj.price_open:.2f} ({p_obj.profit:+.1f}$){be_tag} ")
-
                     # ── TỰ ĐỘNG KÉO TRỤC GIÁ Y THEO NẾN VÀ GIÁ LIVE KHI ĐÂM XUYÊN BIÊN ──
                     cur_y0, cur_y1 = self.ax.get_ylim()
                     span_y = max(cur_y1 - cur_y0, 1.0)
@@ -20200,12 +10068,8 @@ class KronosDesktopApp:
                             self.saved_ylim = (cur_y0 + shift, cur_y1 + shift)
                             self.ax.set_ylim(self.saved_ylim)
 
-                    mode_label = "BIỂU ĐỒ REAL-TIME & DỰ BÁO AI" if show_ai_ov else "BIỂU ĐỒ LỆNH REAL-TIME"
-                    if self._paper_on(self.active_profile_key):
-                        mode_label = "LỆNH ẢO - " + mode_label
+                    mode_label = "BIỂU ĐỒ LỆNH REAL-TIME"
                     zoom_hint = " [Nháy đúp để Reset]" if self.user_zoomed else ""
-                    if show_ai_ov and active_tf != ana_tf:
-                        zoom_hint = f" [💡 Bấm nút {ana_tf} để xem 6 nến dự báo AI]"
                     self.ax.set_title(
                         f"[{mode_label}] {symbol} ({active_tf}) — Giá Live: {c:.2f} ({cd_str}){zoom_hint}",
                         color=GOLD_ACCENT, fontsize=9, fontweight="bold"
@@ -20215,10 +10079,7 @@ class KronosDesktopApp:
             except Exception:
                 pass
 
-        try:
-            chart_bars = min(max(int(self.lookback_var.get() or 450), 400), 500)
-        except ValueError:
-            chart_bars = 450
+        chart_bars = 450
 
         # Nếu đang soi nến của một lệnh đã đóng, đảm bảo số nến tải về đủ dài để bao quát nến khớp lệnh
         sel_f_ticket = getattr(self, "_selected_deal_ticket_focus", None)
@@ -20232,1389 +10093,8 @@ class KronosDesktopApp:
                     chart_bars = min(5000, max(chart_bars, bars_needed))
 
         df_live = self.fetch_mt5_candles(symbol, active_tf, chart_bars, include_forming=True)
-        if active_tf == ana_tf:
-            self.cached_df_analysis = df_live
-        if active_tf == tf_str:
-            self.cached_df_hist = df_live
-        show_fan = (bool(getattr(self, "show_ai_chart_overlay", True)) and active_tf == ana_tf)
-        self._draw_candlestick_chart(
-            df_hist=df_live,
-            scenarios=self.cached_scenarios if show_fan else None,
-            mean_df=self.cached_mean_df if show_fan else None,
-            action=self.cached_action,
-            sl_price=self.cached_sl,
-            tp_price=self.cached_tp,
-            symbol=symbol,
-            tf=active_tf,
-            has_forming_candle=True
-        )
-
-    def calculate_atr(self, df: pd.DataFrame, period: int = 14) -> float:
-        return calculate_atr(df, period)
-
-    def execute_mt5_order(self, symbol: str, action: str, lot: float, sl_price: float, tp_price: float, max_positions: int, profile_key: str = None, sl_ai_price: float = None,
-                          sl_halved: bool = False):
-        pk = profile_key or self.active_profile_key
-        cfg = self._get_profile_cfg(pk)
-        ctx = self.profile_ctx[pk]
-
-        if hasattr(self, "lic_mgr") and self.lic_mgr is not None:
-            lic_st = self.lic_mgr.check_status()
-            if not lic_st.get("is_valid", False):
-                return False, str(lic_st.get('message', 'Bản quyền chưa kích hoạt hoặc đã hết hạn!'))
-
-        # Khóa chống vào đúp 2 lệnh trên cùng 1 mã trong cùng thời điểm
-        with self._order_guard_lock:
-            if self._order_in_flight.get(pk, False):
-                return False, f"⏳ [{pk}] Đang gửi lệnh trước đó, tự động chặn đúp lệnh."
-            if (time.monotonic() - self._last_order_open_mono.get(pk, 0.0)) < 3.0:
-                return False, f"⏳ [{pk}] Vừa khớp lệnh cách đây < 3.0s, tự động chặn đúp lệnh."
-            self._order_in_flight[pk] = True
-
-        try:
-            with self._mt5_lock:
-                if not self._mt5_initialize():
-                    self.log_error(f"OPEN_{action}_{pk}", extra_info="Chưa kết nối MT5", show_in_ui=False)
-                    return False, "Chưa kết nối MT5."
-                if self._is_daily_limit_locked(pk):
-                    reason = self.daily_limit_reason if pk == self.active_profile_key else ctx.get("daily_limit_reason", "")
-                    return False, f"Đã tự động dừng giao dịch hết hôm nay ({reason})."
-                if self._is_cooldown_active(pk, action=action):
-                    return False, f"{self._get_cooldown_remaining_str(pk)} — Chưa được phép vào lệnh mới."
-                if ctx.get("deals_unknown", False):
-                    # A10: không đọc được lịch sử deals -> không kiểm được lãi/lỗ ngày và chuỗi thua -> không mở lệnh mới
-                    return False, f"⛔ [{pk}] Không đọc được lịch sử giao dịch hôm nay từ MT5, tạm chặn mở lệnh mới (an toàn)."
-
-                mt5.symbol_select(symbol, True)
-                raw_positions = self._positions_get_checked(symbol=symbol)
-                if raw_positions is None:
-                    return False, "Không đọc được danh sách lệnh MT5, bỏ qua mở lệnh."
-                target_magic = self._get_profile_magic_number(pk)
-                positions = [p for p in raw_positions if getattr(p, "magic", 0) == target_magic]
-
-                tols = self._get_symbol_tolerances(symbol)
-                eps_eq = tols.get("eps_equal", 0.05)
-                # Loại bỏ các lệnh ĐÃ DỜI BE (Risk-Free) khỏi bộ đếm số lệnh tối đa
-                at_risk_positions = [p for p in positions if not self._is_pos_at_be(p, eps_eq)]
-                if len(at_risk_positions) >= max_positions:
-                    return False, f"Đã có {len(at_risk_positions)}/{max_positions} lệnh chưa dời BE đang mở (tổng {len(positions)} lệnh). Bỏ qua nhồi lệnh mới."
-
-                # Kiểm tra các quy tắc nhồi lệnh (Multi-Entry Guard) khi đã có ít nhất 1 lệnh đang chạy
-                if len(positions) > 0:
-                    # 1. Giới hạn 1 lệnh mỗi cây nến
-                    one_per_candle = bool(cfg.get("one_order_per_candle", True))
-                    last_c_time = ctx.get("last_candle_time")
-                    if one_per_candle and last_c_time is not None:
-                        if self._last_order_candle_ts.get(pk) == last_c_time:
-                            return False, f"🛡️ [{pk}] Đã có 1 lệnh mở trong nến {last_c_time}. Chờ nến tiếp theo mới xét nhồi lệnh."
-
-                    # 2. Khoảng cách nhồi lệnh tối thiểu (min_entry_spacing)
-                    default_spacing = 50.0 if pk == "BTCUSD" else 1.0
-                    try:
-                        min_spacing = max(float(cfg.get("min_entry_spacing", default_spacing)), 0.0)
-                    except ValueError:
-                        min_spacing = default_spacing
-                    # Lần phân tích bị siết 1/2 Max SL (RR < 2R) -> chia đôi luôn khoảng cách nhồi
-                    # (halve_spacing_with_sl, mặc định BẬT, người dùng chọn 20/11/2026)
-                    sp_tag = ""
-                    if sl_halved and min_spacing > 0.0 and str(cfg.get("halve_spacing_with_sl", True)).strip().lower() in ("1", "true", "yes", "on"):
-                        min_spacing = round(min_spacing / 2.0, 4)
-                        sp_tag = " (đã chia đôi do siết SL)"
-
-                    tick_check = mt5.symbol_info_tick(symbol)
-                    cur_chk_price = (tick_check.ask if action == "BUY" else tick_check.bid) if tick_check else 0.0
-                    if min_spacing > 0.0 and cur_chk_price > 0.0:
-                        for p in positions:
-                            dist = abs(cur_chk_price - p.price_open)
-                            if dist < (min_spacing - 1e-4):
-                                return False, f"⚠️ [{pk}] Giá hiện tại ({cur_chk_price:.2f}) quá sát lệnh #{p.ticket} (Entry {p.price_open:.2f}, cách {dist:.2f} < tối thiểu {min_spacing:.2f} giá{sp_tag}). Bỏ qua nhồi lệnh."
-
-                    # 3. Chế độ nhồi lệnh (entry_mode)
-                    entry_mode = str(cfg.get("entry_mode", "Chỉ nhồi khi đã khóa lãi lệnh trước (Risk-Free)")).strip()
-                    if "Risk-Free" in entry_mode:
-                        # Quy tắc Risk-Free Pyramiding: Lệnh trước cùng chiều PHẢI đã được dời SL về hòa vốn (BE+)
-                        for p in positions:
-                            is_p_buy = (p.type == mt5.POSITION_TYPE_BUY)
-                            if is_p_buy != (action == "BUY"):
-                                continue
-                            is_at_be = self._is_pos_at_be(p, eps_eq)
-                            if not is_at_be:
-                                dir_tag = "BUY" if is_p_buy else "SELL"
-                                return False, f"🛡️ [{pk} - Risk-Free] Lệnh #{p.ticket} ({dir_tag} @ {p.price_open:.2f}) chưa dời SL về hòa vốn BE (SL: {p.sl:.2f}). Chưa đủ điều kiện nhồi lệnh an toàn."
-
-                    elif "DCA" in entry_mode and cur_chk_price > 0.0:
-                        # Quy tắc DCA: Lệnh BUY mới phải thấp hơn lệnh BUY trước; Lệnh SELL mới phải cao hơn lệnh SELL trước
-                        # Lệnh đã dời BE chuyển sang khâu quản lý lệnh, không dùng làm mốc so giá DCA (giống bộ đếm max_pos)
-                        same_dir_pos = [p for p in positions if (p.type == mt5.POSITION_TYPE_BUY) == (action == "BUY") and not self._is_pos_at_be(p, eps_eq)]
-                        if same_dir_pos:
-                            if action == "BUY":
-                                best_price = min(p.price_open for p in same_dir_pos)
-                                if cur_chk_price > (best_price - min_spacing + 1e-4):
-                                    return False, f"⚠️ [{pk} - DCA] Giá BUY hiện tại ({cur_chk_price:.2f}) không thấp hơn lệnh BUY thấp nhất ({best_price:.2f}) ít nhất {min_spacing:.2f} giá{sp_tag}. Bỏ qua nhồi lệnh."
-                            else:
-                                best_price = max(p.price_open for p in same_dir_pos)
-                                if cur_chk_price < (best_price + min_spacing - 1e-4):
-                                    return False, f"⚠️ [{pk} - DCA] Giá SELL hiện tại ({cur_chk_price:.2f}) không cao hơn lệnh SELL cao nhất ({best_price:.2f}) ít nhất {min_spacing:.2f} giá{sp_tag}. Bỏ qua nhồi lệnh."
-
-                tick = mt5.symbol_info_tick(symbol)
-                sym_info = mt5.symbol_info(symbol)
-                if tick is None or sym_info is None:
-                    self.log_error(f"OPEN_{action}_{pk}", extra_info=f"Không đọc được giá Bid/Ask của {symbol}", show_in_ui=False)
-                    return False, f"Không đọc được giá Bid/Ask của {symbol}."
-
-                digits = sym_info.digits
-                order_type = mt5.ORDER_TYPE_BUY if action == "BUY" else mt5.ORDER_TYPE_SELL
-                price = tick.ask if action == "BUY" else tick.bid
-
-                # Chuẩn hóa khối lượng Lot theo volume_min / volume_max / volume_step của sàn
-                v_min = getattr(sym_info, "volume_min", 0.01) or 0.01
-                v_max = getattr(sym_info, "volume_max", 100.0) or 100.0
-                v_step = getattr(sym_info, "volume_step", 0.01) or 0.01
-                step_str = f"{v_step:.8f}".rstrip("0")
-                step_decimals = len(step_str.split(".")[1]) if "." in step_str else 0
-                if lot < v_min:
-                    return False, f"Khối lượng lot ({lot:.4f}) nhỏ hơn volume_min của sàn ({v_min:.4f})."
-                steps_cnt = math.floor((lot - v_min) / v_step + 1e-9)
-                norm_lot = v_min + steps_cnt * v_step
-                if norm_lot > v_max:
-                    norm_lot = v_max
-                norm_lot = round(norm_lot, step_decimals)
-                if norm_lot <= 0.0:
-                    return False, f"Khối lượng lot sau chuẩn hóa ({norm_lot}) không hợp lệ (<= 0)."
-
-                # Kiểm tra cứng điều kiện khoảng cách SL tối đa & tối ưu tỷ lệ RR >= 2R
-                try:
-                    max_sl_price = max(float(cfg.get("max_sl_price", 5.0)), 0.0)
-                except ValueError:
-                    max_sl_price = 5.0
-
-                tols = self._get_symbol_tolerances(symbol, tick)
-                actual_sl_dist = (price - sl_price) if action == "BUY" else (sl_price - price)
-                dist_tp = abs(tp_price - price)
-
-                # Kiểm tra SL sai phía hoặc quá sát giá hiện tại
-                min_stop_req = tols.get("min_stop_dist", 0.50)
-                if actual_sl_dist <= 0.0:
-                    return False, f"Mức SL ({sl_price:.2f}) sai phía so với giá vào lệnh {action} ({price:.2f}). Bỏ qua mở lệnh."
-                if actual_sl_dist < min_stop_req:
-                    return False, f"Khoảng cách SL ({actual_sl_dist:.2f} giá) quá sát mức tối thiểu sàn cho phép ({min_stop_req:.2f} giá). Bỏ qua mở lệnh."
-
-                # Khoảng cách tính SL tối đa / RR: theo SL AI gốc nếu có (Giá an toàn chỉ kéo SL thật xa thêm), không thì theo SL thật như cũ
-                if sl_ai_price is not None:
-                    rr_dist = (price - sl_ai_price) if action == "BUY" else (sl_ai_price - price)
-                    rr_anchor = sl_ai_price
-                else:
-                    rr_dist = actual_sl_dist
-                    rr_anchor = sl_price
-                if rr_dist <= 0.0:
-                    return False, f"Giá vào ({price:.2f}) đã nằm sau mức SL AI ({rr_anchor:.2f}). Chờ giá quay lại phía trên SL AI."
-
-                eff_max_sl = max_sl_price
-                if rr_dist > 0.001 and dist_tp < 2.0 * rr_dist:
-                    eff_max_sl = round(max_sl_price / 2.0, 2) if max_sl_price > 0.0 else round(rr_dist / 2.0, 2)
-
-                if eff_max_sl > 0.0 and rr_dist > eff_max_sl + tols["max_sl_tol"]:
-                    limit_entry = (rr_anchor + eff_max_sl) if action == "BUY" else (rr_anchor - eff_max_sl)
-                    reason_tag = " (Tự động giảm 1/2 Max SL do RR < 2R)" if eff_max_sl < max_sl_price else ""
-                    return (
-                        False,
-                        f"⏳ SL hiện tại cách {rr_dist:.2f} giá > SL tối đa ({eff_max_sl:.2f} giá{reason_tag}). "
-                        f"Phải chờ giá hồi về {'<=' if action == 'BUY' else '>='} {limit_entry:.2f} mới vào lệnh!"
-                    )
-
-                if rr_dist > 0.001 and dist_tp < 2.0 * rr_dist:
-                    min_2r_tp = round(rr_dist * 2.0, digits)
-                    tp_price = round(price + min_2r_tp, digits) if action == "BUY" else round(price - min_2r_tp, digits)
-
-                # RR thật tối thiểu (0 = tắt): đo từ giá vào tới TP cuối và SL THẬT (đã cộng Giá an toàn)
-                try:
-                    min_real_rr = max(float(cfg.get("min_real_rr", 0.0) or 0.0), 0.0)
-                except (ValueError, TypeError):
-                    min_real_rr = 0.0
-                if min_real_rr > 0.0:
-                    real_rr_sl = abs(tp_price - price) / actual_sl_dist
-                    if real_rr_sl < min_real_rr - (0.005 / actual_sl_dist):
-                        return (
-                            False,
-                            f"⏳ RR thật {real_rr_sl:.2f}R < {min_real_rr:.2f}R tối thiểu (TP cách {abs(tp_price - price):.2f}, "
-                            f"SL thật cách {actual_sl_dist:.2f} giá gồm Giá an toàn) -> chưa vào lệnh, tiếp tục canh vùng."
-                        )
-
-                spread = max(float(tick.ask - tick.bid), 0.0)
-                point = getattr(sym_info, "point", 0.01) or 0.01
-                dev_val = max(25, int(math.ceil(spread * 2.0 / point)))
-
-                magic_num = self._get_profile_magic_number(pk)
-                request = {
-                    "action": mt5.TRADE_ACTION_DEAL,
-                    "symbol": symbol,
-                    "volume": float(norm_lot),
-                    "type": order_type,
-                    "price": round(price, digits),
-                    "sl": round(sl_price, digits),
-                    "tp": round(tp_price, digits),
-                    "deviation": dev_val,
-                    "magic": magic_num,
-                    "comment": f"AI_{pk}",
-                    "type_time": mt5.ORDER_TIME_GTC,
-                    "type_filling": mt5.ORDER_FILLING_IOC,
-                }
-
-                # Gọi order_check trước khi gửi lệnh để phát hiện lỗi ký quỹ hoặc thông số không hợp lệ
-                # Duyệt qua các filling mode được hỗ trợ để tránh bị từ chối oan (retcode 10030)
-                invalid_fill_code = getattr(mt5, "TRADE_RETCODE_INVALID_FILL", 10030)
-                chk_done_codes = {getattr(mt5, "TRADE_RETCODE_DONE", 10009), 0}
-                filling_modes_chk = self._get_supported_filling_modes(sym_info)
-                chk_pass = False
-                chk_last_res = None
-                for chk_mode in filling_modes_chk:
-                    request["type_filling"] = chk_mode
-                    with self._mt5_lock:
-                        chk_res = mt5.order_check(request)
-                    if chk_res is None:
-                        self._write_file_log(f"[ORDER_CHECK_WARN - {pk}] MT5 order_check trả None cho mode {chk_mode}, bỏ qua và tiếp tục gửi.", is_error=True)
-                        chk_pass = True
-                        break
-                    chk_last_res = chk_res
-                    rc_chk = getattr(chk_res, "retcode", None)
-                    if rc_chk in chk_done_codes:
-                        chk_pass = True
-                        break
-                    if rc_chk == invalid_fill_code:
-                        continue
-                    break
-                if not chk_pass and chk_last_res is not None:
-                    return False, f"❌ [{pk}] MT5 order_check từ chối: {getattr(chk_last_res, 'comment', '')} (retcode={getattr(chk_last_res, 'retcode', None)})"
-
-                ok_send, result, err_detail = self._send_mt5_order_with_retry(
-                    request, symbol, context_tag=f"OPEN_{action}_{pk}", max_retries=3
-                )
-                if not ok_send:
-                    return False, f"❌ [{pk}] MT5 từ chối lệnh ({err_detail})"
-
-                self._last_order_open_mono[pk] = time.monotonic()
-                if ctx.get("last_candle_time") is not None:
-                    self._last_order_candle_ts[pk] = ctx.get("last_candle_time")
-                exec_price = float(getattr(result, "price", 0.0) or price)
-                ticket_id = getattr(result, "order", 0) or getattr(result, "deal", 0)
-                try:
-                    self._telegram_notify_order_opened(ticket_id, symbol, action, norm_lot, exec_price, sl_price, tp_price, pk)
-                except Exception:
-                    pass
-                return (
-                    True,
-                    f"[{pk}] ĐÃ KHỚP LỆNH #{ticket_id} ({action} {norm_lot} lot {symbol} @ {exec_price:.2f}) | "
-                    f"SL: {sl_price:.2f} (-{actual_sl_dist:.2f} giá) | TP: {tp_price:.2f} | Magic: {magic_num}"
-                )
-        finally:
-            with self._order_guard_lock:
-                self._order_in_flight[pk] = False
-
-    def _cancel_pending_for_new_scan(self, pk: str):
-        """Nến mới, AI bắt đầu phân tích lại: hủy lệnh chờ (canh vùng) của lần phân tích trước để lệnh cũ
-        không khớp trong lúc chờ kết quả mới. Lệnh đang gửi lên sàn (order_in_flight) thì không đụng."""
-        try:
-            ctx = self.profile_ctx[pk]
-            p = self.pending_pullback_order if pk == self.active_profile_key else ctx.get("pending_pullback_order")
-            if p is None:
-                p = ctx.get("pending_pullback_order")
-            if p is None or self._order_in_flight.get(pk, False):
-                return
-            ctx["pending_pullback_order"] = None
-            if pk == self.active_profile_key:
-                self.pending_pullback_order = None
-            self.log(f"🔁 [{pk}] Nến mới: hủy lệnh chờ {p.get('action', '?')} của lần phân tích trước, chờ AI phân tích lại.")
-        except Exception:
-            pass
-
-    def enqueue_ai_scan(self, profile_key: str = None, reason: str = "MANUAL", closed_candle_ts=None) -> bool:
-        """
-        Đưa yêu cầu phân tích AI của một mã (XAUUSD / BTCUSD) vào Hàng Đợi Tuần Tự (FIFO Queue):
-        - Nếu cả 2 mã đóng nến cùng lúc trên cùng khung thời gian (VD: cùng M5), mã thứ 2 sẽ xếp hàng chờ mã thứ 1 phân tích xong.
-        - Tuyệt đối không chạy chồng chéo hay trộn lẫn dữ liệu nến giữa XAUUSD và BTCUSD.
-        """
-        pk = profile_key or self.active_profile_key
-        if pk not in self.profile_ctx:
-            return False
-        # Cách vào lệnh = Buy Sell 2 đầu (08/12/2026): không chạy AI
-        if self._ss_mode_on(pk):
-            # Màn hình chờ lúc mở app chỉ đóng khi AI phân tích xong lần đầu -> không có AI thì đóng ngay (lỗi đứng 95%, 08/12/2026)
-            if getattr(self, "_is_initial_loading", False):
-                self._ui_after(0, self._finish_startup_loading)
-            now_m = time.monotonic()
-            if now_m - self.profile_ctx[pk].get("_ss_ai_skip_ts", -1e9) >= 300.0:
-                self.profile_ctx[pk]["_ss_ai_skip_ts"] = now_m
-                self.log(f"[{pk}] Cách vào lệnh đang là 'Buy Sell 2 đầu': không chạy phân tích AI.")
-            return False
-
-        with self._ai_queue_lock:
-            if pk in self._ai_queued_profiles or pk == self._ai_current_running_pk:
-                return False
-            self._ai_queued_profiles.add(pk)
-            self.profile_ctx[pk]["is_analyzing"] = True
-            self._cancel_pending_for_new_scan(pk)
-            running_other = self._ai_current_running_pk if (self._ai_current_running_pk and self._ai_current_running_pk != pk) else None
-
-            if pk == self.active_profile_key:
-                self.is_analyzing = True
-                self._ui_after(0, self._start_scan_progress_anim)
-
-            if running_other is not None:
-                wait_title = f"⏳ [{pk}] ĐANG XẾP HÀNG CHỜ AI PHÂN TÍCH XONG [{running_other}]..."
-                self.profile_ctx[pk]["_sig_title"] = wait_title
-                self.profile_ctx[pk]["_sig_color"] = GOLD_ACCENT
-                if pk == self.active_profile_key:
-                    self._sig_title = wait_title
-                    self._sig_color = GOLD_ACCENT
-                    self._ui_after(
-                        0,
-                        lambda t=wait_title: self.signal_title_lbl.config(text=t, fg=GOLD_ACCENT)
-                        if hasattr(self, "signal_title_lbl") and self.signal_title_lbl.winfo_exists()
-                        else None
-                    )
-                self.log(f"⏳ [HÀNG ĐỢI AI - {pk}] Cùng nhịp quét -> Đã xếp hàng chờ AI phân tích xong [{running_other}] trước (Tuần tự FIFO, không trộn dữ liệu)...")
-
-            self._ai_queue.put((pk, reason, closed_candle_ts, time.monotonic()))
-        return True
-
-    def _ai_queue_consumer_loop(self):
-        """Luồng duy nhất chuyên xử lý Hàng Đợi Phân Tích AI theo đúng thứ tự FIFO (First-In-First-Out)."""
-        while not getattr(self, "_app_closing", False):
-            try:
-                item = self._ai_queue.get(timeout=1.0)
-            except queue.Empty:
-                continue
-            if item is None:
-                break
-            pk, reason, closed_candle_ts, enq_mono = item
-            with self._ai_queue_lock:
-                self._ai_queued_profiles.discard(pk)
-                self._ai_current_running_pk = pk
-            try:
-                wait_sec = max(0.0, time.monotonic() - enq_mono)
-                if wait_sec >= 0.25:
-                    self.log(f"[HÀNG ĐỢI AI - {pk}] Tới lượt phân tích AI (sau {wait_sec:.1f}s xếp hàng)...")
-                self._run_analysis_worker(profile_key=pk, reason=reason, closed_candle_ts=closed_candle_ts)
-            except Exception as e:
-                self.log_error(f"AI_QUEUE_WORKER_{pk}", e)
-            finally:
-                with self._ai_queue_lock:
-                    if self._ai_current_running_pk == pk:
-                        self._ai_current_running_pk = None
-                try:
-                    self._ai_queue.task_done()
-                except Exception:
-                    pass
-
-    def trigger_single_scan(self, profile_key: str = None):
-        pk = profile_key or self.active_profile_key
-        if pk in self.profile_ctx:
-            self.profile_ctx[pk]["_last_ai_scan_config_sig"] = self._get_ai_scan_config_sig(pk)
-        self.enqueue_ai_scan(profile_key=pk, reason="AUTO_CANDLE")
-
-    def _update_bot_status_bar(self, profile_key: str = None):
-        """
-        Cập nhật thanh trạng thái dừng/nghỉ của Bot:
-        - Lỗi hoặc dính rủi ro cắt lỗ -> Chữ màu đỏ (RED_DOWN).
-        - Trạng thái dừng bình thường (tắt tự động, chốt chùm, lãi ngày) -> Chữ màu trắng (#ffffff).
-        - Khi Bot đang chạy bình thường (RUNNING) -> Không hiển thị (ẩn thanh trạng thái).
-        """
-        if not hasattr(self, "bot_status_frame") or not self.bot_status_frame.winfo_exists():
-            return
-        pk = profile_key or self.active_profile_key
-        ctx = self.profile_ctx.get(pk, {})
-        now = datetime.now()
-
-        is_running = self.auto_loop_running if pk == self.active_profile_key else bool(ctx.get("auto_loop_running", False))
-        cd = self.cooldown_until if pk == self.active_profile_key else ctx.get("cooldown_until")
-        bcd = ctx.get("basket_cooldown_until")
-        fscd = self.fast_sl_cooldown_until if pk == self.active_profile_key else ctx.get("fast_sl_cooldown_until")
-
-        status_text = ""
-        text_color = "#ffffff"
-        # Buy Sell 2 đầu (16/12/2026): các khóa nghỉ của chế độ AI (SL nhanh, chuỗi thua, chốt chùm, tự chấm AI) không chặn
-        # bot 2 đầu -> không hiện để khỏi hiểu nhầm bot đang nghỉ
-        ai_pauses = not self._ss_mode_on(pk)
-
-        # 1. Khóa do chạm giới hạn Lãi ngày / Cắt lỗ ngày
-        if self._is_daily_limit_locked(pk):
-            reason = self.daily_limit_reason if pk == self.active_profile_key else ctx.get("daily_limit_reason", "")
-            status_text = f"[{pk}] Tạm ngưng giao dịch do {reason} [Mở lại 00:00]"
-            text_color = "#ffffff" if "LÃI" in reason.upper() else RED_DOWN
-
-        # 2. Tạm nghỉ do lệnh dính SL nhanh (Lỗi / Cắt lỗ -> Màu đỏ)
-        elif ai_pauses and fscd is not None and now < fscd:
-            rem_sec = max(0, int((fscd - now).total_seconds()))
-            m, s = divmod(rem_sec, 60)
-            cfg = self._get_profile_cfg(pk)
-            ana_tf_str = str(cfg.get("analysis_tf", "M15")).strip()
-            status_text = f"[{pk}] Tạm ngưng do SL nhanh (< 1 nến {ana_tf_str}) [{m:02d}p:{s:02d}s]"
-            text_color = RED_DOWN
-
-        # 3. Tạm nghỉ sau chuỗi thua liên tiếp (Lỗi / Cắt lỗ -> Màu đỏ)
-        elif ai_pauses and cd is not None and now < cd:
-            losses = self.consec_loss_count if pk == self.active_profile_key else ctx.get("consec_loss_count", 0)
-            rem_sec = max(0, int((cd - now).total_seconds()))
-            m, s = divmod(rem_sec, 60)
-            status_text = f"[{pk}] Tạm ngưng giao dịch do chuỗi thua {losses} lệnh [{m:02d}p:{s:02d}s]"
-            text_color = RED_DOWN
-
-        # 4. Tạm nghỉ sau khi chốt lời chùm lệnh (Bình thường sau chốt lời -> Màu trắng)
-        elif ai_pauses and bcd is not None and now < bcd:
-            rem_sec = max(0, int((bcd - now).total_seconds()))
-            m, s = divmod(rem_sec, 60)
-            status_text = f"[{pk}] Tạm ngưng giao dịch do sau chốt chùm [{m:02d}p:{s:02d}s]"
-            text_color = "#ffffff"
-
-        # 4.5. Tự chấm điểm AI: AI gần đây đoán sai nhiều -> tạm nghỉ vào lệnh mới (Cảnh báo -> Màu cam)
-        elif ai_pauses and is_running and ctx.get("_ai_selfcheck_paused") and ctx.get("_ai_selfcheck_msg"):
-            status_text = f"[{pk}] {ctx.get('_ai_selfcheck_msg')}"
-            text_color = "#ff9800"
-
-        # 5. Bot AUTO đang TẮT (Thủ công / Dừng bình thường -> Màu trắng)
-        elif not is_running:
-            status_text = f"[{pk}] Tạm ngưng giao dịch (Tắt tự động)"
-            text_color = "#ffffff"
-
-        # 6. Bot đang chạy bình thường (is_running = True và không bị vi phạm/tạm ngưng) -> Ẩn thanh trạng thái
-        else:
-            status_text = ""
-
-        if not status_text:
-            self.bot_status_text_lbl.config(text="")
-            self.bot_status_frame.configure(highlightbackground="#121824")
-        else:
-            self.bot_status_frame.configure(highlightbackground="#222f44")
-            self.bot_status_text_lbl.config(text=status_text, fg=text_color)
-
-    def _get_live_bot_status_text(self, profile_key: str = None) -> str:
-        """Lấy chuỗi trạng thái thực tế của Bot theo đúng Tab để hiển thị đồng bộ trên thanh tín hiệu."""
-        pk = profile_key or self.active_profile_key
-        ctx = self.profile_ctx[pk]
-        if self._is_daily_limit_locked(pk):
-            reason = self.daily_limit_reason if pk == self.active_profile_key else ctx.get("daily_limit_reason", "")
-            return f"Tạm ngưng giao dịch do {reason} [Mở lại 00:00]"
-        if self._is_cooldown_active(pk):
-            return self._get_cooldown_remaining_str(pk)
-        is_running = self.auto_loop_running if pk == self.active_profile_key else bool(ctx.get("auto_loop_running", False))
-        if is_running:
-            return ""
-        return f"Bot {pk} tạm ngưng giao dịch (Tắt tự động)"
-
-    def _sync_signal_detail_status(self):
-        """Cập nhật ngay lập tức dòng trạng thái Bot trên thanh tín hiệu khi người dùng gạt công tắc AUTO."""
-        self._update_bot_status_bar(self.active_profile_key)
-
-    def toggle_bot_start_stop(self):
-        """Gộp chung START và STOP trên 1 công tắc gạt thay đổi trạng thái riêng cho Tab đang mở."""
-        if self.auto_loop_running:
-            self.stop_auto_scan()
-        else:
-            self.start_auto_scan()
-
-    def start_auto_scan(self, profile_key: str = None):
-        pk = profile_key or self.active_profile_key
-        if self.profile_ctx[pk].get("auto_loop_running", False):
-            return
-        if hasattr(self, "lic_mgr") and self.lic_mgr is not None:
-            lic_st = self.lic_mgr.check_status(force_refresh=False)
-            if not lic_st.get("is_valid", False):
-                self.show_toast("Bản quyền chưa kích hoạt hoặc đã hết hạn!", is_error=True, duration_ms=3000)
-                self._open_license_dialog()
-                return
-
-        self.profile_ctx[pk]["auto_loop_running"] = True
-        self._auto_worker_token[pk] = self._auto_worker_token.get(pk, 0) + 1
-        worker_token = self._auto_worker_token[pk]
-
-        if pk == self.active_profile_key:
-            self.auto_loop_running = True
-            self.auto_trade_var.set(True)
-            # Bắt đầu animation trượt mượt mà ngay lập tức (0ms phản hồi tức thì)
-            self._animate_toggle_switch(target_on=True)
-            self._sync_signal_detail_status()
-
-        cfg = self._get_profile_cfg(pk)
-        sym = str(cfg.get("symbol", pk)).strip()
-        tf_val = str(cfg.get("tf", "M5")).strip()
-        ana_tf_val = str(cfg.get("analysis_tf", tf_val)).strip() or tf_val
-        mode_desc = f"AI phân tích đóng nến {ana_tf_val} -> Python canh vùng giá {tf_val}/Tick" if ana_tf_val != tf_val else f"Canh đóng nến {tf_val} & bám sát vùng giá AI"
-        if self._ss_mode_on(pk):
-            mode_desc = "Buy Sell 2 đầu: mỗi nến đóng đặt BUY STOP + SELL STOP theo Mục 8, không chạy AI"
-        self.log(f"[{pk} - {sym}] Đã BẬT công tắc AUTO ({mode_desc})...")
-        if self.profile_ctx[pk].get("cached_mean_df") is None and not self.profile_ctx[pk].get("is_analyzing", False):
-            self.enqueue_ai_scan(profile_key=pk, reason="AUTO_CANDLE")
-        threading.Thread(target=self._auto_loop_worker, args=(pk, worker_token), daemon=True).start()
-
-    def stop_auto_scan(self, profile_key: str = None):
-        pk = profile_key or self.active_profile_key
-        self.profile_ctx[pk]["auto_loop_running"] = False
-        self._auto_worker_token[pk] = self._auto_worker_token.get(pk, 0) + 1
-        self.pending_pullback_order = None
-        self.profile_ctx[pk]["pending_pullback_order"] = None
-
-        if pk == self.active_profile_key:
-            self.auto_loop_running = False
-            self.auto_trade_var.set(False)
-            # Bắt đầu animation trượt mượt mà ngay lập tức (0ms phản hồi tức thì)
-            self._animate_toggle_switch(target_on=False)
-            self._sync_signal_detail_status()
-
-        cfg = self._get_profile_cfg(pk)
-        sym = str(cfg.get("symbol", pk)).strip()
-        # Hủy cặp lệnh chờ bot 'Buy Sell 2 đầu' chưa khớp (lệnh đã khớp vẫn được quản lý)
-        threading.Thread(target=self._ss_auto_cleanup, args=(pk, sym), daemon=True).start()
-        self.log(f"⏹️ [{pk} - {sym}] Đã TẮT công tắc AUTO (Ngừng canh nến & tắt tự động vào lệnh).")
-
-    def _auto_loop_worker(self, profile_key: str = None, worker_token: int = None):
-        pk = profile_key or self.active_profile_key
-        if worker_token is None:
-            worker_token = self._auto_worker_token.get(pk, 0)
-        conn_err_logged = False
-        while (
-            not getattr(self, "_app_closing", False)
-            and self.profile_ctx[pk].get("auto_loop_running", False)
-            and self._auto_worker_token.get(pk, 0) == worker_token
-        ):
-            sleep_chunks = 4
-            try:
-                cfg = self._get_profile_cfg(pk)
-                ctx = self.profile_ctx[pk]
-                symbol = str(cfg.get("symbol", "")).strip()
-                scalp_tf = str(cfg.get("tf", "M5")).strip() or "M5"
-                ana_tf = str(cfg.get("analysis_tf", scalp_tf)).strip() or scalp_tf
-                # Cách vào lệnh = Buy Sell 2 đầu (08/12/2026): đặt BUY STOP + SELL STOP, không AI
-                ss_on = self._ss_mode_on(pk)
-                skip_candle_poll = False
-                if ss_on:
-                    self._ss_auto_step(pk, symbol, scalp_tf)
-                    if str(cfg.get("ssb_mode", self.SS_MODE_SCALP)).strip() == self.SS_MODE_SCALP:
-                        sleep_chunks = 1  # Siêu Scalp 2 đầu: chu kỳ 0.5 giây để kéo lệnh chờ & đặt lại tức thì
-                    # Chế độ 2 đầu không dùng AI (16/12/2026, người dùng yêu cầu giảm tải CPU): không đọc nến cho AI mỗi vòng,
-                    # nhả mô hình AI khỏi RAM; dọn bộ nhớ mỗi 60 giây như trước
-                    skip_candle_poll = True
-                    self._ss_release_ai_model()
-                    now_cl = time.monotonic()
-                    if now_cl - ctx.setdefault("_ss_clean_ts", now_cl) >= 60.0:
-                        ctx["_ss_clean_ts"] = now_cl
-                        self._cleanup_memory_and_trim_workingset()
-                else:
-                    self._ss_auto_cleanup(pk, symbol)
-
-                if not skip_candle_poll:
-                    # 1. Cập nhật mốc thời gian nến Khung Vào Lệnh (scalp_tf, VD: M1) để quản lý giới hạn tối đa 1 lệnh/nến M1
-                    df_scalp_chk = self.fetch_mt5_candles(symbol, scalp_tf, 2, include_forming=False)
-                    if len(df_scalp_chk) > 0:
-                        latest_scalp_ts = df_scalp_chk["timestamps"].iloc[-1]
-                        ctx["last_candle_time"] = latest_scalp_ts
-                        if pk == self.active_profile_key:
-                            self.last_candle_time = latest_scalp_ts
-
-                    # 2. Chỉ kích hoạt phân tích AI khi đóng nến Khung Phân Tích (ana_tf, VD: M5 — 5 phút/lần)
-                    # Trong suốt chu kỳ 5 phút đó, Python giữ cố định vùng Entry/SL/TP của AI và canh giá Tick/M1 để khớp lệnh tức thì!
-                    df_check = df_scalp_chk if ana_tf == scalp_tf else self.fetch_mt5_candles(symbol, ana_tf, 3, include_forming=False)
-                    if (
-                        not self.profile_ctx[pk].get("auto_loop_running", False)
-                        or self._auto_worker_token.get(pk, 0) != worker_token
-                    ):
-                        break
-
-                    if conn_err_logged:
-                        conn_err_logged = False
-                        self.log(f"🟢 [{pk} - {symbol}] Đã kết nối lại thành công với MT5 Exness! Tiếp tục tự động canh nến.")
-
-                    latest_ana_time = df_check["timestamps"].iloc[-1]
-                    last_ana_ct = ctx.get("last_ana_candle_time")
-                    is_ana = ctx.get("is_analyzing", False)
-                    if last_ana_ct != latest_ana_time and not is_ana and not ss_on:
-                        ctx["last_ana_candle_time"] = latest_ana_time
-                        tf_msg = f"{ana_tf} (Canh vùng {scalp_tf})" if ana_tf != scalp_tf else ana_tf
-                        self.log(f"🔔 [{pk} - {symbol}] Nến phân tích {tf_msg} mới vừa đóng ({latest_ana_time}). Đưa vào hàng đợi phân tích AI...")
-                        self.enqueue_ai_scan(profile_key=pk, reason="AUTO_CANDLE", closed_candle_ts=latest_ana_time)
-
-                    # Định kỳ xả bộ nhớ đệm RAM mỗi 30 nhịp lặp để chống đầy RAM
-                    ctx["_auto_clean_cnt"] = ctx.get("_auto_clean_cnt", 0) + 1
-                    if ctx["_auto_clean_cnt"] >= 30:
-                        ctx["_auto_clean_cnt"] = 0
-                        self._cleanup_memory_and_trim_workingset()
-            except Exception as e:
-                if not conn_err_logged:
-                    conn_err_logged = True
-                    self.log(f"⚠️ [{pk}] Đang chờ kết nối MT5 Exness (Máy chủ sàn đang bảo trì hoặc mất kết nối: {e}). Bot sẽ tự kết nối lại ngay khi sàn mở lại...")
-                    self.log_error(f"AUTO_CANDLE_WATCH_{pk}", e, show_in_ui=False)
-                else:
-                    self.log_error(f"AUTO_CANDLE_WATCH_{pk}", e, show_in_ui=False)
-                sleep_chunks = 10  # Khi mất kết nối: giãn cách 5 giây (10 * 0.5s) thay vì 2s để tránh nghẽn CPU
-            for _ in range(sleep_chunks):
-                if (
-                    getattr(self, "_app_closing", False)
-                    or not self.profile_ctx[pk].get("auto_loop_running", False)
-                    or self._auto_worker_token.get(pk, 0) != worker_token
-                ):
-                    return
-                time.sleep(0.5)
-
-    def _run_analysis_worker(self, profile_key: str = None, reason: str = "MANUAL", closed_candle_ts=None):
-        pk = profile_key or self.active_profile_key
-        self.profile_ctx[pk]["is_analyzing"] = True
-        if pk == self.active_profile_key:
-            self.is_analyzing = True
-            self._ui_after(0, self._start_scan_progress_anim)
-        try:
-            with self._ai_scan_lock:
-                # Chụp bản sao cấu hình độc lập của đúng hồ sơ pk (XAUUSD hoặc BTCUSD) tại thời điểm bắt đầu phân tích
-                cfg = dict(self._get_profile_cfg(pk))
-                ctx = self.profile_ctx[pk]
-                ctx["_last_ai_scan_config_sig"] = self._get_ai_scan_config_sig(pk)
-
-                # Kiểm tra Khung giờ cấm giao dịch (Trading Window Blocked - UTC+7): Không mở zone mới
-                is_win_blocked, win_block_reason = is_trading_window_blocked(cfg=cfg)
-                if is_win_blocked:
-                    ctx["pending_pullback_order"] = None
-                    if pk == self.active_profile_key:
-                        self.pending_pullback_order = None
-                    if bool(cfg.get("debug_trace", False)):
-                        self._write_trace(pk, {"event": "window_blocked", "reason": win_block_reason})
-                    self.log(f"⏸️ [{pk}] {win_block_reason} -> Tạm dừng phân tích, không mở zone mới.")
-                    ctx["_sig_title"] = f"⚪ [{pk}] ĐỨNG NGOÀI (GIỜ CẤM GIAO DỊCH) — {win_block_reason}"
-                    ctx["_sig_color"] = "#ffffff"
-                    if pk == self.active_profile_key:
-                        self._sig_title = ctx["_sig_title"]
-                        self._sig_color = ctx["_sig_color"]
-                        self._update_bot_status_bar(pk)
-                    return
-                default_sym = DEFAULT_PROFILE_SETTINGS.get(pk, {}).get("symbol", "XAUUSDm")
-                symbol = str(cfg.get("symbol", default_sym)).strip() or default_sym
-                scalp_tf = str(cfg.get("tf", "M5")).strip() or "M5"
-                analysis_tf = str(cfg.get("analysis_tf", scalp_tf)).strip() or scalp_tf
-                tf = scalp_tf
-                tf_label = scalp_tf if analysis_tf == scalp_tf else f"AI:{analysis_tf} -> Scalp:{scalp_tf}"
-                lookback = int(cfg.get("lookback", 450))
-                pred_len = int(cfg.get("pred_len", 6))
-                num_scenarios = int(cfg.get("scenarios", 8))
-                min_consensus = float(cfg.get("consensus", 75.0))
-                max_dispersion = float(cfg.get("max_dispersion", 2.5))
-                min_move = float(cfg.get("min_move", 1.2))
-                try:
-                    rev_consensus = float(cfg.get("rev_consensus", min_consensus))
-                except ValueError:
-                    rev_consensus = min_consensus
-                try:
-                    rev_min_move = max(float(cfg.get("rev_min_move", 0.0)), 0.0)
-                except ValueError:
-                    rev_min_move = 0.0
-                default_be_plus = 5.0 if pk == "BTCUSD" else 0.2
-                try:
-                    be_plus_price = max(float(cfg.get("be_plus_price", default_be_plus)), 0.0)
-                except ValueError:
-                    be_plus_price = default_be_plus
-                max_spread = float(cfg.get("max_spread", 0.35))
-                lot = float(cfg.get("lot", 0.01))
-                sl_atr = float(cfg.get("sl_atr", 1.5))
-                sl_buffer = max(float(cfg.get("sl_buffer", 0.5)), 0.0)
-                max_sl_price = max(float(cfg.get("max_sl_price", 5.0)), 0.0)
-                rr = max(float(cfg.get("rr", 2.0)), 0.0)
-                max_pos = int(cfg.get("max_pos", 3))
-                auto_rev_close = bool(cfg.get("auto_rev_close", True))
-                model_choice = str(cfg.get("model", "AI-base (102.3M - Mạnh nhất)"))
-                engine_mode = str(cfg.get("engine", "Chạy trực tiếp máy Local"))
-                hf_space = str(cfg.get("hf_space", "")).strip()
-                hf_token = str(cfg.get("hf_token", "")).strip()
-
-                # 1. Lấy dữ liệu nến của Khung Phân Tích AI (analysis_tf) riêng cho mã symbol của pk
-                if pk == self.active_profile_key:
-                    self._set_loading_stage(28.0, f"Đang tải dữ liệu nến {symbol} ({analysis_tf}) từ MT5...")
-                chart_bars = max(lookback, 450)
-                df_with_forming = self.fetch_mt5_candles(symbol, analysis_tf, chart_bars + 1, include_forming=True)
-                with self._mt5_lock:
-                    tick = mt5.symbol_info_tick(symbol)
-                tols = self._get_symbol_tolerances(symbol, tick)
-
-                # Luôn phân tích trên các cây nến ĐÃ ĐÓNG của Khung Phân Tích AI (analysis_tf)
-                # và lưu chính xác mốc thời gian nến đã đóng vào last_ana_candle_time để đồng bộ 100% với _auto_loop_worker
-                if len(df_with_forming) > 35:
-                    df = df_with_forming.iloc[:-1].reset_index(drop=True)
-                else:
-                    df = df_with_forming.iloc[-chart_bars:].reset_index(drop=True)
-
-                ai_lookback = min(max(lookback, 50), 500)
-                # Sao chép độc lập (Deep Copy) bảng dữ liệu nến đưa vào AI để không bao giờ bị tham chiếu chéo
-                df_ai = df.iloc[-ai_lookback:][["timestamps", "open", "high", "low", "close", "volume"]].copy(deep=True).reset_index(drop=True)
-                last_close = float(df_ai["close"].iloc[-1])
-
-                # 2. Lấy nến Khung Scalping để canh thời điểm đóng nến & kết hợp ATR đa khung
-                if analysis_tf == scalp_tf:
-                    df_scalp = self.fetch_mt5_candles(symbol, scalp_tf, 60, include_forming=False)
-                else:
-                    if pk == self.active_profile_key:
-                        self._set_loading_stage(40.0, f"Đang đồng bộ khung vào lệnh Scalping ({scalp_tf})...")
-                    df_scalp = self.fetch_mt5_candles(symbol, scalp_tf, 60, include_forming=False)
-
-                last_time = df_scalp["timestamps"].iloc[-1]
-                ana_closed_time = df["timestamps"].iloc[-1]
-                ctx["last_candle_time"] = last_time
-                ctx["last_ana_candle_time"] = ana_closed_time
-                if pk == self.active_profile_key:
-                    self.last_candle_time = last_time
-                    self.last_ana_candle_time = ana_closed_time
-                atr_scalp = self.calculate_atr(df_scalp, 14)
-                atr_ana = self.calculate_atr(df, 14) if analysis_tf != scalp_tf else atr_scalp
-                atr = max(atr_scalp, atr_ana * 0.65)
-                try:
-                    self.__dict__.setdefault("_hint_atr", {})[pk] = float(atr)
-                    self._ui_after(0, self._refresh_all_price_hints)
-                except Exception:
-                    pass
-
-                spread_usd = (tick.ask - tick.bid) if tick else 0.0
-
-                x_timestamp = df_ai["timestamps"].copy(deep=True).reset_index(drop=True)
-                delta = x_timestamp.iloc[-1] - x_timestamp.iloc[-2] if len(x_timestamp) >= 2 else pd.Timedelta(minutes=5)
-                future_dates = [x_timestamp.iloc[-1] + delta * (i + 1) for i in range(pred_len)]
-                y_timestamp = pd.Series(pd.to_datetime(future_dates))
-
-                scenarios = None
-                used_engine = "GTX 1650 Local" if torch.cuda.is_available() else "CPU Local (KV-Cache)"
-                dyn_t, dyn_top_p, regime_tag = self._compute_adaptive_sampling_params(df_ai, analysis_tf)
-                dyn_t, regime_tag = self._apply_ai_temperature(cfg, dyn_t, regime_tag)
-                macro_ctx = self._analyze_scalping_micro_macro_context(df, df_scalp, atr, profile_key=pk)
-
-                if engine_mode.startswith("Ưu tiên Hugging Face") and HF_CLIENT_AVAILABLE and hf_space:
-                    try:
-                        if pk == self.active_profile_key:
-                            self._set_loading_stage(55.0, f"Đang gọi Hugging Face Space ({hf_space})...")
-                        self.log(f"[{pk}] Đang gọi Hugging Face Space ({hf_space})...")
-
-                        # TỰ ĐỘNG ĐÁNH THỨC SPACE NẾU ĐANG NGỦ (AUTO-WAKE SPACE)
-                        if hf_token:
-                            try:
-                                from huggingface_hub import HfApi
-                                hf_api = HfApi(token=hf_token)
-                                runtime = hf_api.get_space_runtime(hf_space)
-                                if runtime and getattr(runtime, "stage", None) in ("PAUSED", "SLEEPING", "STOPPED"):
-                                    self.log(f"🔔 [{pk}] Phát hiện HF Space đang ngủ ({runtime.stage}) -> Đã gửi lệnh tự động đánh thức!")
-                                    hf_api.restart_space(hf_space)
-                                    self.log(f"⏳ [{pk}] Máy chủ HF đang khởi động (ước tính 30-45s)... Tạm chuyển sang Local CPU để không lỡ nhịp nến!")
-                                    raise RuntimeError(f"HF Space đang được đánh thức ({runtime.stage}), tạm chuyển Local")
-                            except Exception as wake_err:
-                                if "đang được đánh thức" in str(wake_err):
-                                    raise
-
-                        client_kwargs = {}
-                        if hf_token:
-                            try:
-                                import inspect
-                                params = inspect.signature(Client.__init__).parameters
-                                if "token" in params:
-                                    client_kwargs["token"] = hf_token
-                                elif "hf_token" in params:
-                                    client_kwargs["hf_token"] = hf_token
-                                else:
-                                    client_kwargs["headers"] = {"Authorization": f"Bearer {hf_token}"}
-                            except Exception:
-                                client_kwargs["token"] = hf_token
-                        client = Client(hf_space, **client_kwargs)
-                        payload = df_ai.copy(deep=True)
-                        payload["timestamps"] = payload["timestamps"].dt.strftime("%Y-%m-%d %H:%M:%S")
-                        hf_model_arg = model_choice.replace("AI-", "Kronos-", 1) if model_choice.startswith("AI-") else model_choice
-                        res_json = client.predict(
-                            candles_json=payload.to_json(orient="records"),
-                            model_choice=hf_model_arg,
-                            pred_len=pred_len,
-                            num_scenarios=num_scenarios,
-                            temperature=dyn_t,
-                            top_p=dyn_top_p,
-                            api_name="/scalping_m5"
-                        )
-                        data = json.loads(res_json)
-                        scenarios = []
-                        for s_rec in data["scenarios"]:
-                            s_df = pd.DataFrame(s_rec)
-                            s_df["timestamps"] = pd.to_datetime(s_df["timestamps"])
-                            scenarios.append(s_df)
-                        used_engine = "Hugging Face A100"
-                    except Exception as e:
-                        err_str = str(e)
-                        if "401" in err_str or "Repository Not Found" in err_str:
-                            self.log(f"⚠️ [{pk}] Space '{hf_space}' là Private nhưng chưa nhập HF Token -> Chuyển sang chạy Local máy nhà")
-                        elif "đang được đánh thức" in err_str:
-                            pass
-                        else:
-                            self.log(f"⚠️ [{pk}] Chuyển sang chạy trực tiếp trên máy nhà ({err_str})")
-
-                if scenarios is None:
-                    if pk == self.active_profile_key:
-                        self._set_loading_stage(62.0, f"Đang nạp mô hình {model_choice}...")
-                    predictor = self.get_local_predictor(model_choice)
-                    if pk == self.active_profile_key:
-                        self._set_loading_stage(82.0, f"Đang phân tích {num_scenarios} kịch bản xu hướng AI ({symbol} | T={dyn_t:.2f})...")
-                    # Ô 'Số luồng AI': 2 máy đặt cùng số luồng -> kết quả AI giống nhau (khác số luồng: sai số làm tròn khác)
-                    try:
-                        _req_thr = cfg.get("ai_threads", "Auto")
-                        _n_thr, _clamped = resolve_ai_threads(_req_thr)
-                        if torch.get_num_threads() != _n_thr:
-                            torch.set_num_threads(_n_thr)
-                        if _clamped and getattr(self, "_ai_threads_warned", None) != str(_req_thr):
-                            self._ai_threads_warned = str(_req_thr)
-                            self.log(f"⚠️ [{pk}] Số luồng AI chọn {_req_thr} vượt mức an toàn của máy này -> dùng {_n_thr} luồng (chống quá tải/sập nguồn).")
-                    except Exception:
-                        pass
-                    scenarios = self._fast_predict_scenarios(
-                        predictor=predictor,
-                        df_in=df_ai,
-                        x_timestamp=x_timestamp,
-                        y_timestamp=y_timestamp,
-                        pred_len=pred_len,
-                        num_scenarios=num_scenarios,
-                        T=dyn_t,
-                        top_k=0,
-                        top_p=dyn_top_p
-                    )
-
-                # Log chẩn đoán (mỗi lần phân tích 1 dòng): dấu vân tay dữ liệu đầu vào để so sánh 2 máy có cùng kết quả hay không
-                try:
-                    _lr = df_ai.iloc[-1]
-                    _vol_sum = float(df_ai["volume"].sum()) if "volume" in df_ai.columns else -1.0
-                    _thr = torch.get_num_threads()
-                    self.log(
-                        f"🧬 [{pk}] Dấu vân tay AI: engine={locals().get('used_engine', 'Local CPU')} | nến={len(df_ai)} | "
-                        f"cuối O/H/L/C={float(_lr['open']):.2f}/{float(_lr['high']):.2f}/{float(_lr['low']):.2f}/{float(_lr['close']):.2f} | "
-                        f"tổng Vol={_vol_sum:.0f} | kịch bản={num_scenarios} T={dyn_t:.2f} top_p={dyn_top_p:.2f} | luồng torch={_thr}"
-                    )
-                except Exception:
-                    pass
-
-                # Chấm điểm kịch bản (dùng chung với backtest): module trading_modules/scenario_scoring.py
-                sc = score_scenarios(scenarios, last_close, atr, macro_ctx)
-                bull_count, bear_count, total = sc["bull_count"], sc["bear_count"], sc["total"]
-                bull_pct, bear_pct = sc["bull_pct"], sc["bear_pct"]
-                avg_end_close, scenario_std, dispersion_r = sc["avg_end_close"], sc["scenario_std"], sc["dispersion_r"]
-                best_idx = sc["best_idx"]
-                mean_df = scenarios[best_idx][["timestamps", "open", "high", "low", "close"]].copy(deep=True)
-                dir_pct, ai_dom_dir, confidence_pct = sc["dir_pct"], sc["ai_dom_dir"], sc["confidence_pct"]
-                is_high_uncertainty = (max_dispersion > 0.0 and dispersion_r > max_dispersion)
-
-                expected_move = avg_end_close - last_close
-                ai_pred_high = float(mean_df["high"].max())
-                ai_pred_low = float(mean_df["low"].min())
-                ai_swing_low_dist = max(last_close - ai_pred_low, 0.0)
-                ai_swing_high_dist = max(ai_pred_high - last_close, 0.0)
-                base_atr_sl = max(atr * sl_atr, tols["min_atr_sl_floor"])
-
-                ai_tp_dist_up = max(ai_pred_high - last_close, abs(expected_move), tols["min_tp_floor"])
-                ai_tp_dist_down = max(last_close - ai_pred_low, abs(expected_move), tols["min_tp_floor"])
-
-                trend_filter_on = bool(cfg.get("trend_filter", True))
-                macro_dir = macro_ctx.get("macro_dir", 0)
-
-                is_btc_sym = tols.get("is_btc", False)
-                slippage_est = max(spread_usd * 0.5, 1.0 if is_btc_sym else 0.05)
-                try:
-                    expected_move_k = float(cfg.get("expected_move_k", 3.0))
-                except (ValueError, TypeError):
-                    expected_move_k = 3.0
-                min_effective_move = max(min_move, expected_move_k * (spread_usd + slippage_est))
-
-                use_confidence_gate = bool(cfg.get("use_confidence_gate", False))
-                # Khi bật use_confidence_gate: yêu cầu confidence_pct >= min_consensus thay vì chỉ xét bull_pct / bear_pct
-                is_bull_consensus = (confidence_pct >= min_consensus and bull_pct > bear_pct) if use_confidence_gate else (bull_pct >= min_consensus)
-                is_bear_consensus = (confidence_pct >= min_consensus and bear_pct > bull_pct) if use_confidence_gate else (bear_pct >= min_consensus)
-                # Nhận định cấu trúc đỉnh/đáy xoay (khóa structure_direction, mặc định TẮT). Khi bật: hướng vào lệnh
-                # do cấu trúc quyết định (không có tín hiệu cấu trúc thì không vào lệnh); AI vẫn xác nhận biên độ dự báo.
-                struct_sig, struct_reason = None, ""
-                if bool(cfg.get("structure_direction", False)):
-                    try:
-                        _sw = analyze_swing_structure(df["open"].values, df["high"].values, df["low"].values,
-                                                      df["close"].values, atr)
-                        struct_sig, struct_reason = _sw["signal"], _sw["reason"]
-                    except Exception:
-                        struct_sig, struct_reason = None, "lỗi nhận định cấu trúc"
-                    is_bull_consensus = (struct_sig == "BUY")
-                    is_bear_consensus = (struct_sig == "SELL")
-
-                action = None
-                sig_color = "#ffffff"  # Chờ/Đứng ngoài: chữ trắng
-                ref_tag = ""
-                if is_bull_consensus and expected_move >= min_effective_move:
-                    if is_high_uncertainty:
-                        action = None
-                        sig_color = "#ffffff"  # Chờ/Đứng ngoài: chữ trắng
-                        sig_title = f"⚪ [{pk} - {symbol}] ĐỨNG NGOÀI (BẤT ĐỊNH CAO) — Đồng thuận: Tăng {bull_pct:.0f}% | Giảm {bear_pct:.0f}% | Phân tán: {dispersion_r:.2f}x ATR > {max_dispersion:.1f}x | Tin cậy: {confidence_pct:.0f}%"
-                    elif trend_filter_on and macro_dir == -1:
-                        action = None
-                        sig_color = "#ff9800"  # Cảnh báo vàng cam: chặn ngược cấu trúc
-                        struct_desc = macro_ctx.get("structure_reason", "Cấu trúc Giảm / Đổ đèo")
-                        sig_title = f"🛡️ [{pk} - {symbol}] ĐỨNG NGOÀI (CHẶN BẮT ĐÁY) — AI gợi ý BUY ({bull_pct:.0f}%) nhưng Cấu Trúc Thị Trường đang GIẢM ({struct_desc}). Bảo toàn vốn!"
-                        self.log(
-                            f"🛡️ [{pk} - Chặn Bắt Đáy Ngược Cấu Trúc] Kịch bản AI có đồng thuận BUY ({bull_pct:.0f}%, {bull_count}/{total}), "
-                            f"nhưng Cấu Trúc Thị Trường Không Độ Trễ đang GIẢM ({struct_desc} | {macro_ctx.get('summary_tag', 'CấuTrúc:Giảm')}). "
-                            f"Bộ lọc Cấu Trúc Zero-Lag đã CHẶN mở lệnh BUY để bảo toàn vốn!"
-                        )
-                    else:
-                        action = "BUY"
-                        sig_color = GREEN_UP
-                        sig_title = f"🟢 TÍN HIỆU [{pk}]: BUY {symbol} ({tf_label}) — Đồng thuận {bull_pct:.0f}% ({bull_count}/{total}, cần ≥ {min_consensus:.0f}%) | Tin cậy: {confidence_pct:.0f}% (Phân tán: {dispersion_r:.2f}x ATR)"
-                    entry_ref = round(last_close, 2)
-                    sl_ai_raw_dist = max(base_atr_sl, ai_swing_low_dist)
-                    if str(cfg.get("sl_swing", "0")) in ("1", "true", "True"):  # THỬ NGHIỆM (mặc định tắt): SL dưới đáy swing gần nhất
-                        _swd = nearest_swing_dist(df, "BUY", entry_ref)
-                        if _swd is not None:
-                            sl_ai_raw_dist = max(tols["min_atr_sl_floor"], _swd)
-                    total_sl_dist = sl_ai_raw_dist + sl_buffer
-                    sl_price = round(entry_ref - total_sl_dist, 2)
-                    sl_ai_price = round(entry_ref - sl_ai_raw_dist, 2)  # SL AI gốc (chưa cộng Giá an toàn): neo vùng vào
-                    eff_entry = min(entry_ref, round(sl_ai_price + max_sl_price, 2)) if max_sl_price > 0.0 else entry_ref
-                    if rr > 0.0:
-                        tp_price = round(eff_entry + (eff_entry - sl_price) * rr, 2)
-                    else:
-                        tp_price = round(max(ai_pred_high, eff_entry + ai_tp_dist_up), 2)
-                elif is_bear_consensus and (-expected_move) >= min_effective_move:
-                    if is_high_uncertainty:
-                        action = None
-                        sig_color = "#ffffff"  # Chờ/Đứng ngoài: chữ trắng
-                        sig_title = f"⚪ [{pk} - {symbol}] ĐỨNG NGOÀI (BẤT ĐỊNH CAO) — Đồng thuận: Tăng {bull_pct:.0f}% | Giảm {bear_pct:.0f}% | Phân tán: {dispersion_r:.2f}x ATR > {max_dispersion:.1f}x | Tin cậy: {confidence_pct:.0f}%"
-                    elif trend_filter_on and macro_dir == 1:
-                        action = None
-                        sig_color = "#ff9800"  # Cảnh báo vàng cam: chặn ngược cấu trúc
-                        struct_desc = macro_ctx.get("structure_reason", "Cấu trúc Tăng / Dựng cột")
-                        sig_title = f"🛡️ [{pk} - {symbol}] ĐỨNG NGOÀI (CHẶN BẮT ĐỈNH) — AI gợi ý SELL ({bear_pct:.0f}%) nhưng Cấu Trúc Thị Trường đang TĂNG ({struct_desc}). Bảo toàn vốn!"
-                        self.log(
-                            f"🛡️ [{pk} - Chặn Bắt Đỉnh Ngược Cấu Trúc] Kịch bản AI có đồng thuận SELL ({bear_pct:.0f}%, {bear_count}/{total}), "
-                            f"nhưng Cấu Trúc Thị Trường Không Độ Trễ đang TĂNG ({struct_desc} | {macro_ctx.get('summary_tag', 'CấuTrúc:Tăng')}). "
-                            f"Bộ lọc Cấu Trúc Zero-Lag đã CHẶN mở lệnh SELL để bảo toàn vốn!"
-                        )
-                    else:
-                        action = "SELL"
-                        sig_color = RED_DOWN
-                        sig_title = f"🔴 TÍN HIỆU [{pk}]: SELL {symbol} ({tf_label}) — Đồng thuận {bear_pct:.0f}% ({bear_count}/{total}, cần ≥ {min_consensus:.0f}%) | Tin cậy: {confidence_pct:.0f}% (Phân tán: {dispersion_r:.2f}x ATR)"
-                    entry_ref = round(last_close, 2)
-                    sl_ai_raw_dist = max(base_atr_sl, ai_swing_high_dist)
-                    if str(cfg.get("sl_swing", "0")) in ("1", "true", "True"):  # THỬ NGHIỆM (mặc định tắt): SL trên đỉnh swing gần nhất
-                        _swd = nearest_swing_dist(df, "SELL", entry_ref)
-                        if _swd is not None:
-                            sl_ai_raw_dist = max(tols["min_atr_sl_floor"], _swd)
-                    total_sl_dist = sl_ai_raw_dist + sl_buffer
-                    sl_price = round(entry_ref + total_sl_dist, 2)
-                    sl_ai_price = round(entry_ref + sl_ai_raw_dist, 2)  # SL AI gốc (chưa cộng Giá an toàn): neo vùng vào
-                    eff_entry = max(entry_ref, round(sl_ai_price - max_sl_price, 2)) if max_sl_price > 0.0 else entry_ref
-                    if rr > 0.0:
-                        tp_price = round(eff_entry - (sl_price - eff_entry) * rr, 2)
-                    else:
-                        tp_price = round(min(ai_pred_low, eff_entry - ai_tp_dist_down), 2)
-                else:
-                    action = None
-                    ctx["pending_pullback_order"] = None
-                    entry_ref = last_close
-                    is_bear_bias = (bear_pct > bull_pct) or (bear_pct == bull_pct and expected_move < 0)
-                    if is_bear_bias:
-                        ref_tag = " (Tham khảo SELL)"
-                        sl_ai_raw_dist = max(base_atr_sl, ai_swing_high_dist)
-                        total_sl_dist = sl_ai_raw_dist + sl_buffer
-                        eff_sl_for_tp = min(total_sl_dist, max_sl_price) if max_sl_price > 0.0 else total_sl_dist
-                        tp_dist = (eff_sl_for_tp * rr) if rr > 0.0 else ai_tp_dist_down
-                        sl_price = round(last_close + total_sl_dist, 2)
-                        sl_ai_price = round(last_close + sl_ai_raw_dist, 2)
-                        tp_price = round(last_close - tp_dist, 2)
-                    else:
-                        ref_tag = " (Tham khảo BUY)"
-                        sl_ai_raw_dist = max(base_atr_sl, ai_swing_low_dist)
-                        total_sl_dist = sl_ai_raw_dist + sl_buffer
-                        eff_sl_for_tp = min(total_sl_dist, max_sl_price) if max_sl_price > 0.0 else total_sl_dist
-                        tp_dist = (eff_sl_for_tp * rr) if rr > 0.0 else ai_tp_dist_up
-                        sl_price = round(last_close - total_sl_dist, 2)
-                        sl_ai_price = round(last_close - sl_ai_raw_dist, 2)
-                        tp_price = round(last_close + tp_dist, 2)
-
-                    if use_confidence_gate and (bull_pct > bear_pct and confidence_pct < min_consensus):
-                        sig_title = f"⚪ [{pk} - {symbol}] ĐỨNG NGOÀI (ĐỘ TIN CẬY AI THẤP) — Tin cậy {confidence_pct:.0f}% < {min_consensus:.0f}% (Đồng thuận: Tăng {bull_pct:.0f}%). Bảo toàn vốn!"
-                        self.log(f"🛡️ [{pk}] Chặn mở lệnh BUY: Độ tin cậy AI tổng hợp ({confidence_pct:.0f}%) chưa đạt ngưỡng tối thiểu ({min_consensus:.0f}%).")
-                    elif use_confidence_gate and (bear_pct > bull_pct and confidence_pct < min_consensus):
-                        sig_title = f"⚪ [{pk} - {symbol}] ĐỨNG NGOÀI (ĐỘ TIN CẬY AI THẤP) — Tin cậy {confidence_pct:.0f}% < {min_consensus:.0f}% (Đồng thuận: Giảm {bear_pct:.0f}%). Bảo toàn vốn!"
-                        self.log(f"🛡️ [{pk}] Chặn mở lệnh SELL: Độ tin cậy AI tổng hợp ({confidence_pct:.0f}%) chưa đạt ngưỡng tối thiểu ({min_consensus:.0f}%).")
-                    elif bull_pct >= min_consensus and expected_move >= min_move and expected_move < min_effective_move:
-                        cost_barrier = expected_move_k * (spread_usd + slippage_est)
-                        sig_title = f"⚪ [{pk} - {symbol}] ĐỨNG NGOÀI (BIÊN ĐỘ BÙ PHÍ THẤP) — AI dự báo +{expected_move:.2f}$ < ngưỡng an toàn ({min_effective_move:.2f}$ = {expected_move_k:g}x chi phí). Tránh rủi ro phí sàn!"
-                        self.log(f"🛡️ [{pk}] Biên độ dự báo AI (+{expected_move:.2f}$) không đủ bù chi phí giao dịch (Cần ≥ {min_effective_move:.2f}$ = max(min_move={min_move:.2f}$, k={expected_move_k:g}*(spread={spread_usd:.2f}$+slip={slippage_est:.2f}$))).")
-                    elif bear_pct >= min_consensus and (-expected_move) >= min_move and (-expected_move) < min_effective_move:
-                        cost_barrier = expected_move_k * (spread_usd + slippage_est)
-                        sig_title = f"⚪ [{pk} - {symbol}] ĐỨNG NGOÀI (BIÊN ĐỘ BÙ PHÍ THẤP) — AI dự báo {expected_move:.2f}$ < ngưỡng an toàn ({min_effective_move:.2f}$ = {expected_move_k:g}x chi phí). Tránh rủi ro phí sàn!"
-                        self.log(f"🛡️ [{pk}] Biên độ dự báo AI ({expected_move:.2f}$) không đủ bù chi phí giao dịch (Cần ≥ {min_effective_move:.2f}$ = max(min_move={min_move:.2f}$, k={expected_move_k:g}*(spread={spread_usd:.2f}$+slip={slippage_est:.2f}$))).")
-                    # Đồng thuận ĐẠT nhưng AI dự báo giá đi chưa tới "Biên độ dự báo tối thiểu" (min_move): ghi rõ lý do
-                    # (trước đây chỉ hiện dòng đồng thuận chung, người dùng 19/11 thấy "Giảm 100%" mà không hiểu vì sao đứng ngoài). Chỉ đổi chữ.
-                    elif not bool(cfg.get("structure_direction", False)) and bull_pct >= min_consensus and expected_move < min_move:
-                        sig_title = f"⚪ [{pk} - {symbol}] ĐỨNG NGOÀI (BIÊN ĐỘ NHỎ) — Đồng thuận Tăng {bull_pct:.0f}% (đạt ≥ {min_consensus:.0f}%) nhưng AI chỉ dự báo {expected_move:+.2f}$ < Biên độ tối thiểu {min_move:.2f}$ | Tin cậy: {confidence_pct:.0f}%"
-                    elif not bool(cfg.get("structure_direction", False)) and bear_pct >= min_consensus and (-expected_move) < min_move:
-                        sig_title = f"⚪ [{pk} - {symbol}] ĐỨNG NGOÀI (BIÊN ĐỘ NHỎ) — Đồng thuận Giảm {bear_pct:.0f}% (đạt ≥ {min_consensus:.0f}%) nhưng AI chỉ dự báo {expected_move:+.2f}$ < Biên độ tối thiểu {min_move:.2f}$ | Tin cậy: {confidence_pct:.0f}%"
-                    elif is_bear_bias:
-                        sig_title = f"⚪ [{pk} - {symbol}] ĐỨNG NGOÀI ({tf_label}) — Đồng thuận: Tăng {bull_pct:.0f}% | Giảm {bear_pct:.0f}% (cần ≥ {min_consensus:.0f}%) | Phân tán: {dispersion_r:.2f}x ATR | Tin cậy: {confidence_pct:.0f}%"
-                    else:
-                        sig_title = f"⚪ [{pk} - {symbol}] ĐỨNG NGOÀI ({tf_label}) — Đồng thuận: Tăng {bull_pct:.0f}% | Giảm {bear_pct:.0f}% (cần ≥ {min_consensus:.0f}%) | Phân tán: {dispersion_r:.2f}x ATR | Tin cậy: {confidence_pct:.0f}%"
-
-                tp_dist = abs(tp_price - entry_ref)
-                ctx["last_recommendation"] = {"sl_dist": sl_ai_raw_dist, "tp_dist": tp_dist}
-                ctx["cached_scenarios"] = scenarios
-                ctx["cached_mean_df"] = mean_df
-                ctx["cached_action"] = action
-                ctx["cached_sl"] = sl_price
-                ctx["cached_tp"] = tp_price
-                ctx["_sig_title"] = sig_title
-                ctx["_sig_color"] = sig_color
-                # Telegram (tin vào lệnh + nút '🧠 Phân tích AI'): đồng thuận thật và giờ của lần phân tích này. Chỉ hiển thị.
-                try:
-                    ctx["cached_consensus"] = f"{float(dir_pct):.0f}"
-                    ctx["_tg_ai_info"] = {"ts": datetime.now(tz=VN_TZ).strftime("%H:%M:%S"), "tf": str(analysis_tf)}
-                except Exception:
-                    pass
-
-                # XỬ LÝ 3 QUY TẮC BẢO VỆ KHI AI BÁO ĐẢO CHIỀU NGƯỢC LỆNH ĐANG GIỮ
-                # Phân tầng thông minh: Lệnh CHƯA DỜI BE áp dụng rev_consensus (Mục 3), Lệnh ĐÃ DỜI BE áp dụng rev_be_consensus (mặc định 90%, 0=Tắt)
-                has_losing_opposite_pos = False
-                if auto_rev_close:
-                    open_positions = self._get_bot_positions(symbol, profile_key=pk)
-                    sym_info = None
-                    if open_positions:
-                        with self._mt5_lock:
-                            sym_info = mt5.symbol_info(symbol)
-                    if open_positions:
-                        digits = sym_info.digits if sym_info else 2
-                        eps_eq = tols["eps_equal"]
-                        try:
-                            rev_be_consensus = float(cfg.get("rev_be_consensus", 90.0))
-                        except ValueError:
-                            rev_be_consensus = 90.0
-
-                        for pos in open_positions:
-                            is_buy_pos = (pos.type == mt5.POSITION_TYPE_BUY)
-                            opp_action = "SELL" if is_buy_pos else "BUY"
-                            opp_pct = bear_pct if is_buy_pos else bull_pct
-                            opp_move = (-expected_move) if is_buy_pos else expected_move
-
-                            is_at_be = self._is_pos_at_be(pos, eps_eq)
-                            if is_at_be:
-                                # Lệnh ĐÃ DỜI BE: Phải đạt ngưỡng Đồng thuận đảo chiều 2 (rev_be_consensus, mặc định 90%, = 0 là TẮT)
-                                if rev_be_consensus <= 0.0:
-                                    continue
-                                is_rev_triggered = (not is_high_uncertainty) and (opp_pct >= rev_be_consensus) and (rev_min_move <= 0.0 or opp_move >= rev_min_move)
-                                rev_tag = f"Lệnh đã BE - Cần ≥ {rev_be_consensus:g}% [Đạt {opp_pct:.0f}%]"
-                            else:
-                                # Lệnh CHƯA DỜI BE: Áp dụng ngưỡng Đồng thuận đảo chiều 1 (rev_consensus, mặc định 75%) hoặc Tín hiệu chính AI
-                                is_rev_triggered = (action == opp_action) or (
-                                    (not is_high_uncertainty) and (opp_pct >= rev_consensus) and (rev_min_move <= 0.0 or opp_move >= rev_min_move)
-                                )
-                                rev_tag = f"Lệnh chưa BE - Cần ≥ {rev_consensus:g}% [Đạt {opp_pct:.0f}%]"
-
-                            if not is_rev_triggered:
-                                continue
-
-                            # QUY TẮC 1: Lệnh ngược chiều đang CÓ LÃI (> 0$) -> Chốt lời ngay để đảo chiều
-                            if pos.profit > 0.0:
-                                ok_c, msg_c = self._close_single_pos(pos, "REV")
-                                self.pending_be_exit_tickets.discard(pos.ticket)
-                                self.log(f"🔄 [{pk} - Quy tắc 1 - AI Đảo Chiều sang {opp_action} ({rev_tag})] Lệnh #{pos.ticket} đang lãi -> {msg_c}")
-                            else:
-                                # QUY TẮC 2 & 3: Lệnh ngược chiều đang ÂM (<= 0$)
-                                rev_loss_mode = str(cfg.get("rev_loss_mode", "wait_be")).strip().lower()
-                                opp_dir = -1 if is_buy_pos else 1
-                                is_opp_choch = (macro_ctx.get("break_type") == "CHOCH" and macro_ctx.get("macro_dir") == opp_dir)
-
-                                if rev_loss_mode == "close_if_strong" and opp_pct >= rev_be_consensus and is_opp_choch:
-                                    ok_c, msg_c = self._close_single_pos(pos, "REVCUT")
-                                    self.pending_be_exit_tickets.discard(pos.ticket)
-                                    self.log(
-                                        f"✂️ [{pk} - Cắt Lỗ Chủ Động (close_if_strong)] Lệnh #{pos.ticket} ({pos.profit:+.2f}$) gặp đảo chiều mạnh "
-                                        f"(Đồng thuận {opp_pct:.0f}% ≥ {rev_be_consensus:g}% + CHoCH {opp_action}) -> {msg_c}"
-                                    )
-                                elif rev_loss_mode == "tighten_sl":
-                                    has_losing_opposite_pos = True
-                                    # A39: lấy tick MỚI ngay trước khi tính SL (tick đầu lượt phân tích đã cũ sau khi chạy AI)
-                                    fresh_tick = self._get_fresh_tick(pos.symbol)
-                                    curr_sl = float(pos.sl) if pos.sl > 0 else (pos.price_open - (atr * sl_atr) if is_buy_pos else pos.price_open + (atr * sl_atr))
-                                    min_step = tols.get("min_trail_step", 0.40)
-                                    if fresh_tick is None:
-                                        self.log(f"⚠️ [{pk} - tighten_sl] Tick {pos.symbol} thiếu/quá cũ (> {self.TICK_MAX_AGE_SEC:g}s) -> bỏ lượt siết SL #{pos.ticket}.")
-                                        new_sl = curr_sl
-                                        is_tighter = False
-                                    else:
-                                        cur_p = fresh_tick.bid if is_buy_pos else fresh_tick.ask
-                                        cur_sl_dist = abs(cur_p - curr_sl)
-                                        new_sl = round(cur_p - (cur_sl_dist * 0.5), digits) if is_buy_pos else round(cur_p + (cur_sl_dist * 0.5), digits)
-                                        # Đảm bảo new_sl siết chặt hơn SL cũ
-                                        is_tighter = (new_sl > curr_sl) if is_buy_pos else (new_sl < curr_sl)
-                                    be_target_price = round((pos.price_open + be_plus_price) if is_buy_pos else (pos.price_open - be_plus_price), digits)
-                                    be_label_tag = f"Entry+{be_plus_price:g}" if be_plus_price > 0 else "Entry"
-                                    self.pending_be_exit_tickets.add(pos.ticket)
-                                    if is_tighter and abs(new_sl - curr_sl) >= min_step:
-                                        if self._modify_position_sltp(pos, new_sl, be_target_price):
-                                            self.log(
-                                                f"🛡️ [{pk} - Siết Cắt Lỗ 50% (tighten_sl)] Lệnh #{pos.ticket} ({pos.profit:+.2f}$) gặp đảo chiều {opp_action} ({rev_tag}) "
-                                                f"-> Đã kéo SL từ {curr_sl:.2f} về {new_sl:.2f} (giảm 50% rủi ro) & TP về {be_label_tag} ({be_target_price:.2f})!"
-                                            )
-                                        else:
-                                            self._modify_position_sltp(pos, pos.sl, be_target_price)
-                                    else:
-                                        self._modify_position_sltp(pos, pos.sl, be_target_price)
-                                else:
-                                    # "wait_be" (mặc định, giữ như cũ): Chờ hồi về Entry + khoản lãi nhỏ (be_plus_price) để thoát có lãi nhẹ
-                                    has_losing_opposite_pos = True
-                                    be_target_price = round((pos.price_open + be_plus_price) if is_buy_pos else (pos.price_open - be_plus_price), digits)
-                                    be_label_tag = f"Entry+{be_plus_price:g}" if be_plus_price > 0 else "Entry"
-                                    self.pending_be_exit_tickets.add(pos.ticket)
-                                    if abs(pos.tp - be_target_price) >= eps_eq:
-                                        if self._modify_position_sltp(pos, pos.sl, be_target_price):
-                                            self.log(
-                                                f"⏳ [{pk} - Quy tắc 2 & 3 - AI Đảo Chiều sang {opp_action} ({rev_tag})] Giữ lệnh #{pos.ticket} ({pos.profit:+.2f}$), "
-                                                f"đã kéo điểm thoát về {be_label_tag} ({be_target_price:.2f}) chờ hồi thoát có lãi nhẹ!"
-                                            )
-                                        else:
-                                            self.log(
-                                                f"⏳ [{pk} - Quy tắc 2 & 3 - AI Đảo Chiều sang {opp_action} ({rev_tag})] Đã đánh dấu lệnh #{pos.ticket} ({pos.profit:+.2f}$) "
-                                                f"tự động thoát ngay khi giá hồi về {be_label_tag} ({be_target_price:.2f})!"
-                                            )
-
-                # KIỂM TRA ĐIỀU KIỆN KHOẢNG CÁCH TỐI ĐA SL & TỶ LỆ REWARD/RISK >= 2R
-                cur_sl_dist = abs(entry_ref - sl_price)
-                dist_tp = abs(tp_price - entry_ref)
-
-                effective_max_sl = max_sl_price
-                sl_tightened_for_2r = False
-                if action in ("BUY", "SELL") and cur_sl_dist > 0.001:
-                    # Kiểm tra RR >= 2R tại điểm vào dự kiến (SL ± Max SL), không đo từ giá hiện tại (xem calc_effective_max_sl)
-                    effective_max_sl, sl_tightened_for_2r = calc_effective_max_sl_ai(action, entry_ref, sl_ai_price, tp_price, max_sl_price)
-                    if sl_tightened_for_2r:
-                        base_sl_cap = max_sl_price if max_sl_price > 0.0 else cur_sl_dist
-                        self.log(
-                            f"⚖️ [{pk} - Tối Ưu RR ≥ 2R] Khoảng cách TP ({dist_tp:.2f}$) < 2R của SL AI ({abs(entry_ref - sl_ai_price):.2f}$, SL thật {cur_sl_dist:.2f}$) -> "
-                            f"Tự động giảm SL tối đa: {base_sl_cap:.2f}$ ÷ 2 = {effective_max_sl:.2f}$ để thu gọn khoảng cách & tối ưu RR ≥ 2R!"
-                        )
-
-                limit_entry_price = round((sl_ai_price + effective_max_sl) if action == "BUY" else (sl_ai_price - effective_max_sl), 2) if effective_max_sl > 0.0 else entry_ref
-                # Debug trace (tắt mặc định): số liệu AI và quyết định của nến này, để truy vết sau
-                if bool(cfg.get("debug_trace", False)):
-                    try:
-                        self._write_trace(pk, {
-                            "event": "analysis", "symbol": symbol, "candle": str(ana_closed_time), "scalp_candle": str(last_time),
-                            "cfg_sig": ctx.get("_last_ai_scan_config_sig"),
-                            "market": {"last_close": last_close, "bid": tick.bid if tick else None, "ask": tick.ask if tick else None,
-                                       "spread": spread_usd, "atr": atr, "atr_scalp": atr_scalp, "atr_ana": atr_ana},
-                            "ai": {"engine": used_engine, "model": model_choice, "scenarios": num_scenarios, "pred_len": pred_len,
-                                   "dyn_t": dyn_t, "dyn_top_p": dyn_top_p, "regime": regime_tag,
-                                   "bull_pct": bull_pct, "bear_pct": bear_pct, "dir_pct": dir_pct, "ai_dom_dir": ai_dom_dir,
-                                   "confidence_pct": confidence_pct, "dispersion_r": dispersion_r, "scenario_std": scenario_std,
-                                   "avg_end_close": avg_end_close, "bull_count": bull_count, "bear_count": bear_count, "total": total,
-                                   "expected_move": expected_move, "pred_high": ai_pred_high, "pred_low": ai_pred_low,
-                                   "structure": macro_ctx.get("summary_tag") if isinstance(macro_ctx, dict) else None},
-                            "decision": {"action": action, "is_bull_consensus": is_bull_consensus, "is_bear_consensus": is_bear_consensus,
-                                         "is_high_uncertainty": is_high_uncertainty, "min_consensus": min_consensus,
-                                         "struct_sig": struct_sig, "struct_reason": struct_reason,
-                                         "min_effective_move": min_effective_move, "use_confidence_gate": use_confidence_gate,
-                                         "entry_ref": entry_ref, "sl_ai": sl_ai_price, "tp": tp_price,
-                                         "effective_max_sl": effective_max_sl, "sl_tightened_for_2r": sl_tightened_for_2r,
-                                         "limit_entry": limit_entry_price},
-                            "text": sig_title,
-                        })
-                    except Exception:
-                        pass
-                is_auto_on = self.auto_loop_running if pk == self.active_profile_key else bool(ctx.get("auto_loop_running", False))
-                # Tự chấm điểm AI (ai_selfcheck_n > 0 mới chặn, mặc định TẮT): chấm tín hiệu cũ + ghi tín hiệu lần này
-                selfcheck = self._ai_selfcheck_update(pk, cfg, ana_closed_time, last_close, action, analysis_tf)
-
-                trade_msg = self._get_live_bot_status_text(pk)
-                if action is not None:
-                    # Khởi tạo cấu trúc Vùng Canh Giá AI (Zone Watch) cố định cho suốt chu kỳ nến phân tích (VD: 5 phút của M5)
-                    zone_watch_order = {
-                        "symbol": symbol,
-                        "action": action,
-                        "sl_price": sl_price,
-                        "sl_ai_price": sl_ai_price,
-                        "manual_queued": False,
-                        "zone_watch": True,
-                        "effective_max_sl": effective_max_sl,
-                        "sl_tightened_for_2r": sl_tightened_for_2r,
-                        "target_tp_price": tp_price,
-                        "atr": atr,
-                    }
-                    if tick is not None:  # biểu đồ vẽ ngay sau phân tích (trước vòng tick đầu) cũng trừ được spread
-                        self.__dict__.setdefault("_zone_spread", {})[pk] = max(float(tick.ask - tick.bid), 0.0)
-                    _zl = self._zone_entry_limit(zone_watch_order, pk, tick)  # chỉ hiển thị: mức vào thật (giống đường Vùng canh trên biểu đồ)
-                    zone_show = _zl["line"] if _zl else limit_entry_price
-                    if self._is_daily_limit_locked(pk):
-                        ctx["pending_pullback_order"] = None
-                        reason_lk = self.daily_limit_reason if pk == self.active_profile_key else ctx.get("daily_limit_reason", "")
-                        trade_msg = f"Đã dừng giao dịch hôm nay ({reason_lk})"
-                        self.log(f"[{pk}] {trade_msg}")
-                    elif self._is_cooldown_active(pk, action=action):
-                        ctx["pending_pullback_order"] = None
-                        trade_msg = self._get_cooldown_remaining_str(pk)
-                        self.log(f"[{pk}] {trade_msg}")
-                    elif selfcheck is not None and selfcheck.get("paused"):
-                        ctx["pending_pullback_order"] = None
-                        trade_msg = ctx.get("_ai_selfcheck_msg") or "Tạm nghỉ do AI gần đây đoán sai nhiều"
-                        self.log(f"[{pk} - Tự chấm điểm AI] Bỏ qua tín hiệu {action}: {trade_msg}")
-                    elif has_losing_opposite_pos and not self._cfg_flag(cfg, "allow_opposite_entry"):
-                        ctx["pending_pullback_order"] = zone_watch_order
-                        trade_msg = f"⏳ Chờ lệnh ngược chiều hồi về Entry thoát (Canh vùng {action} <= {zone_show:.2f})"
-                        self.log(f"⏳ [{pk} - Quy tắc 2] Đang có lệnh ngược chiều chờ về Entry hòa vốn -> Tạm ngưng mở lệnh {action} mới.")
-                    elif effective_max_sl > 0.0 and abs(entry_ref - sl_ai_price) > effective_max_sl + tols["max_sl_tol"]:
-                        ctx["pending_pullback_order"] = zone_watch_order
-                        cond_op = "<=" if action == "BUY" else ">="
-                        tight_tag = " [Siết 1/2 Max SL do RR < 2R]" if sl_tightened_for_2r else ""
-                        trade_msg = (
-                            f"🎯 AI {analysis_tf} đã chốt vùng {action} -> Python đang canh giá về {cond_op} {zone_show:.2f} "
-                            f"(SL: {sl_price:.2f} [Max {effective_max_sl:.2f}${tight_tag}], TP: {tp_price:.2f})"
-                        )
-                        self.log(
-                            f"🎯 [{pk} - Canh Vùng Giá AI {analysis_tf}{tight_tag}] AI báo {action} (SL: {sl_price:.2f}, TP: {tp_price:.2f}, cách SL {cur_sl_dist:.2f}$ > Max {effective_max_sl:.2f}$). "
-                            f"Python đang canh giá {scalp_tf}/Tick về vùng {cond_op} {zone_show:.2f} để tự động vào lệnh!"
-                        )
-                    elif spread_usd > max_spread:
-                        ctx["pending_pullback_order"] = zone_watch_order
-                        trade_msg = f"⚠️ Spread hiện tại cao ({spread_usd:.2f}$ > {max_spread}$) — Đang canh Spread hạ trong vùng {action} @ {zone_show:.2f}"
-                        self.log(f"[{pk}] {trade_msg}")
-                    elif is_auto_on and self._last_order_candle_ts.get(pk) == last_time:
-                        ctx["pending_pullback_order"] = zone_watch_order
-                        trade_msg = f"🛡️ Đã vào lệnh trên nến {last_time} — Python tiếp tục canh vùng {action} cho nến {scalp_tf} kế tiếp"
-                        self.log(f"🛡️ [{pk}] Đã mở lệnh trên cây nến {last_time}, giữ vùng canh giá {action} cho cây nến {scalp_tf} tiếp theo.")
-                    elif is_auto_on:
-                        confirm_pa_on = bool(cfg.get("confirm_entry_pa", True))
-                        pa_ok = True
-                        pa_msg = ""
-                        if confirm_pa_on:
-                            pa_ok, pa_msg = self._check_price_action_entry_confirmation(symbol, action, scalp_tf, atr=atr, profile_key=pk)
-                        if not pa_ok:
-                            ctx["pending_pullback_order"] = zone_watch_order
-                            trade_msg = f"⏳ Giá trong vùng {action} ({last_close:.2f}) -> Đang chờ xác nhận Price Action ({pa_msg})"
-                            self.log(f"⏳ [{pk} - Chờ Xác Nhận PA] Giá đã trong vùng {action} nhưng {pa_msg} -> Chuyển sang Vùng Canh Giá để chờ lực đỡ/lực xả an toàn!")
-                        else:
-                            # Giá hiện tại đã nằm ngay trong vùng Entry hợp lệ (SL <= Max SL & RR >= 2R) và có xác nhận PA -> Khớp lệnh ngay
-                            if sl_tightened_for_2r and dist_tp < 2.0 * cur_sl_dist:
-                                min_tp_dist = round(cur_sl_dist * 2.0, 2)
-                                tp_price = round(entry_ref + min_tp_dist, 2) if action == "BUY" else round(entry_ref - min_tp_dist, 2)
-                                dist_tp = min_tp_dist
-                                zone_watch_order["target_tp_price"] = tp_price
-                            ctx["pending_pullback_order"] = None
-                            ok_ord, ord_msg = self.execute_mt5_order(symbol, action, lot, sl_price, tp_price, max_pos, profile_key=pk, sl_ai_price=sl_ai_price,
-                                                                     sl_halved=bool(sl_tightened_for_2r))
-                            if ok_ord:
-                                self._last_order_candle_ts[pk] = last_time
-                            # Duy trì vùng canh giá trong suốt chu kỳ AI (VD: 5 phút M5) để nếu có nhịp hồi tiếp theo (và thỏa mãn Risk-Free/DCA + qua nến M1 mới) thì Python tự xử lý mà không cần gọi lại AI
-                            ctx["pending_pullback_order"] = zone_watch_order
-                            trade_msg = ord_msg
-                            self.log(ord_msg)
-                    else:
-                        ctx["pending_pullback_order"] = zone_watch_order
-                        self.log(f"[{pk}] Có vùng tín hiệu {action} {symbol} @ {zone_show:.2f} (SL: {sl_price:.2f} [-{cur_sl_dist:.2f} giá], TP: {tp_price:.2f}) — Gạt công tắc AUTO sang RUNNING để Python tự canh giá vào lệnh.")
-                else:
-                    ctx["pending_pullback_order"] = None
-                    if is_high_uncertainty:
-                        trade_msg = f"⚠️ Chặn mở lệnh: Độ phân tán kịch bản AI cao ({dispersion_r:.2f}x ATR > {max_dispersion:.1f}x ATR) — Bất định cao, tránh bẫy giá"
-                        self.log(f"⚠️ [{pk}] Độ phân tán kịch bản AI cao ({dispersion_r:.2f}x ATR > {max_dispersion:.1f}x ATR, độ lệch {scenario_std:.2f}$). Tự động chặn vào lệnh mới để tránh bẫy giá bất định.")
-                    else:
-                        self.log(f"[{pk} - {symbol}] Phân tích xong nến {analysis_tf} ({ana_closed_time}): Chưa đủ điều kiện vào lệnh.")
-
-                max_sl_str = f"Max: {effective_max_sl:.2f} giá" if effective_max_sl > 0.0 else "Theo AI"
-                if sl_tightened_for_2r:
-                    max_sl_str += " (RR<2R)"
-                actual_rr = (dist_tp / cur_sl_dist) if cur_sl_dist > 0.001 else 0.0
-                rr_str = f"1:{actual_rr:.2f}R" if actual_rr > 0 else "---"
-                ctx_summary_str = macro_ctx.get("summary_tag", "Cân bằng")
-                detail_prefix = (
-                    f"Giá đóng nến: {last_close:.2f}  |  Dự báo {pred_len} nến: {avg_end_close:.2f} ({expected_move:+.2f}$)  |  Phân tán: {dispersion_r:.2f}x ATR ({scenario_std:.2f}$)  |  Tin cậy AI: {confidence_pct:.0f}% [{regime_tag}: T={dyn_t:.2f} | {ctx_summary_str}]\n"
-                    f"Gợi ý AI{ref_tag} ->  Entry: {entry_ref:.2f}   |   SL: {sl_price:.2f} (SL AI: {cur_sl_dist:.2f} giá [{max_sl_str}])   |   TP: {tp_price:.2f} (Cách {dist_tp:.2f} giá)   |   Tỷ lệ: {rr_str}"
-                )
-                ctx["_last_detail_prefix"] = detail_prefix
-                detail_text = detail_prefix
-
-                if pk == self.active_profile_key:
-                    self._set_loading_stage(96.0, f"Đang dựng biểu đồ nến Real-Time ({symbol})...")
-                chart_bars = min(max(lookback, 450), 500)
-                df_live_scalp = self.fetch_mt5_candles(symbol, scalp_tf, chart_bars, include_forming=True)
-                df_live_ana = df_live_scalp if analysis_tf == scalp_tf else self.fetch_mt5_candles(symbol, analysis_tf, chart_bars, include_forming=True)
-                ctx["cached_df_hist"] = df_live_scalp
-                ctx["cached_df_analysis"] = df_live_ana
-
-                if pk == self.active_profile_key:
-                    for attr in (
-                        "last_recommendation", "pending_pullback_order", "cached_scenarios",
-                        "cached_mean_df", "cached_action", "cached_sl", "cached_tp",
-                        "cached_df_hist", "cached_df_analysis", "_last_detail_prefix",
-                        "_sig_title", "_sig_color"
-                    ):
-                        setattr(self, attr, ctx[attr])
-
-                self._ui_after(
-                    0, self._update_ui_results, pk, df_live_scalp, df_live_ana,
-                    scenarios, mean_df, sig_title, sig_color, detail_text,
-                    action, sl_price, tp_price, symbol, scalp_tf, analysis_tf
-                )
-        except Exception as e:
-            self.log_error(f"ANALYSIS_WORKER_{pk}", e)
-            if self._is_initial_loading:
-                self._ui_after(0, self._finish_startup_loading)
-        finally:
-            self.profile_ctx[pk]["is_analyzing"] = False
-            if pk == self.active_profile_key:
-                self.is_analyzing = False
-                self._ui_after(0, self._finish_scan_progress_anim)
-            self._cleanup_memory_and_trim_workingset()
-
-    def _update_ui_results(self, profile_key, df_live_scalp, df_live_ana, scenarios, mean_df, sig_title, sig_color, detail_text, action, sl_price, tp_price, symbol, scalp_tf, analysis_tf):
-        # Luôn cập nhật bảng 6 nến dự báo AI riêng của đúng Tab đó (ngay cả khi đang chạy ngầm)
-        pred_tree = getattr(self, "pred_tree_by_profile", {}).get(profile_key)
-        if pred_tree is not None and mean_df is not None:
-            try:
-                for row in pred_tree.get_children():
-                    pred_tree.delete(row)
-                for _, r in mean_df.iterrows():
-                    ts_str = r["timestamps"].strftime("%Y-%m-%d %H:%M")
-                    pred_tree.insert("", tk.END, values=(ts_str, f"{r['open']:.2f}", f"{r['high']:.2f}", f"{r['low']:.2f}", f"{r['close']:.2f}"))
-            except Exception:
-                pass
-
-        # Chỉ cập nhật lên giao diện chính nếu kết quả thuộc về đúng Tab mà người dùng đang mở!
-        if profile_key == self.active_profile_key:
-            for attr in (
-                "last_recommendation", "pending_pullback_order", "cached_scenarios",
-                "cached_mean_df", "cached_action", "cached_sl", "cached_tp",
-                "cached_df_hist", "cached_df_analysis", "_last_detail_prefix",
-                "_sig_title", "_sig_color"
-            ):
-                setattr(self, attr, self.profile_ctx[profile_key].get(attr))
-            self._update_forecast_tab_header()
-            self.signal_title_lbl.config(text=sig_title, fg=sig_color)
-            self.signal_detail_lbl.config(text=detail_text)
-            self._update_bot_status_bar(profile_key)
-
-            view_tf = getattr(self, "chart_view_tf_by_profile", {}).get(profile_key, scalp_tf)
-            if view_tf == scalp_tf:
-                chart_df = df_live_scalp
-                chart_tf = scalp_tf
-            elif view_tf == analysis_tf:
-                chart_df = df_live_ana
-                chart_tf = analysis_tf
-            else:
-                try:
-                    chart_bars = min(max(int(self.lookback_var.get() or 450), 400), 500)
-                except ValueError:
-                    chart_bars = 450
-                chart_df = self.fetch_mt5_candles(symbol, view_tf, chart_bars, include_forming=True)
-                chart_tf = view_tf
-
-            show_fan = (bool(getattr(self, "show_ai_chart_overlay", True)) and chart_tf == analysis_tf)
-            self._highlight_active_tf_btn(chart_tf)
-            self._draw_candlestick_chart(
-                chart_df,
-                scenarios if show_fan else None,
-                mean_df if show_fan else None,
-                action,
-                sl_price,
-                tp_price,
-                symbol,
-                chart_tf,
-                has_forming_candle=True
-            )
-
-        if self._is_initial_loading:
-            self._finish_startup_loading()
+        if df_live is not None:
+            self._draw_candlestick_chart(df_hist=df_live, symbol=symbol, tf=active_tf, has_forming_candle=True)
 
     # =========================================================================
     # VẼ BIỂU ĐỒ HỢP NHẤT REAL-TIME & DỰ BÁO AI (400 NẾN LỊCH SỬ + CROSSHAIR TRADINGVIEW)
@@ -21622,11 +10102,11 @@ class KronosDesktopApp:
     # ── Biểu đồ lệnh (người dùng yêu cầu 01/12/2026): thay dự báo AI bằng lệnh TAY (Magic 0), SIGNAL (copy kèo),
     # lệnh chờ, mức Entry/SL/TP/dời BE, ghi rõ nguồn lệnh. Lệnh ĐÃ ĐÓNG không vẽ (người dùng chỉ xem ở tab Lịch sử).
     # Chỉ đọc MT5, không sửa lệnh.
-    CHART_SRC_COLORS = {"BOT": "#ffd54f", "TAY": "#40c4ff", "SIGNAL": "#e040fb"}
+    CHART_SRC_COLORS = {"TAY": "#40c4ff", "SIGNAL": "#e040fb"}
     CHART_ORDER_TYPES = {2: "BUY LIMIT", 3: "SELL LIMIT", 4: "BUY STOP", 5: "SELL STOP", 6: "BUY STOP LIMIT", 7: "SELL STOP LIMIT"}
 
     def _chart_src_of_magic(self, magic) -> str:
-        """Nguồn lệnh theo Magic: 0 = TAY, SIGCOPY_MAGIC = SIGNAL, Magic hồ sơ đang mở = BOT; Magic khác -> '' (không vẽ)."""
+        """Nguồn lệnh theo Magic: 0 = TAY, SIGCOPY_MAGIC = SIGNAL; Magic khác -> '' (không vẽ)."""
         try:
             m = int(magic)
         except (TypeError, ValueError):
@@ -21635,27 +10115,17 @@ class KronosDesktopApp:
             return "TAY"
         if m == self.SIGCOPY_MAGIC:
             return "SIGNAL"
-        if m in self._ss_magic_set():
-            return "BOT"
-        try:
-            if m == int(self._get_profile_magic_number(self.active_profile_key)):
-                return "BOT"
-        except Exception:
-            pass
         return ""
 
     def _chart_extra_orders(self, symbol: str) -> dict:
-        """Lệnh đang mở TAY/SIGNAL (lệnh BOT đang mở vẽ ở phần cũ), lệnh chờ BOT/TAY/SIGNAL của symbol.
+        """Lệnh đang mở TAY/SIGNAL, lệnh chờ TAY/SIGNAL của symbol.
         Lỗi đọc -> phần đó rỗng."""
         out = {"pos": [], "ord": []}
         if not MT5_AVAILABLE or not symbol:
             return out
         try:
             raw = self._positions_get_checked(symbol=symbol) or []
-            # Lệnh bot 2 đầu đang chạy cũng vẽ ở đây (phần vẽ BOT cũ chỉ có Magic hồ sơ; lỗi không thấy lệnh 08/12/2026)
-            ss_m = self._ss_magic_set()
-            out["pos"] = [p for p in raw if self._chart_src_of_magic(getattr(p, "magic", -1)) in ("TAY", "SIGNAL")
-                          or getattr(p, "magic", -1) in ss_m]
+            out["pos"] = [p for p in raw if self._chart_src_of_magic(getattr(p, "magic", -1)) in ("TAY", "SIGNAL")]
         except Exception:
             pass
         try:
@@ -21757,9 +10227,6 @@ class KronosDesktopApp:
                     elif src == "SIGNAL" and snap.get("be_mode") == "1r":
                         one_r = sig_r.get(p.ticket) or (abs(p.price_open - sl) if sl > 0 else 0.0)
                         trig = (p.price_open + one_r) if (one_r and is_buy) else ((p.price_open - one_r) if one_r else 0.0)
-                    elif getattr(p, "magic", -1) in self._ss_magic_set():
-                        d = float(self._ss_mgr_cfg(self.active_profile_key, symbol + "|ss").get("be_price", 0.0) or 0.0)
-                        trig = (p.price_open + d) if (d > 0 and is_buy) else ((p.price_open - d) if d > 0 else 0.0)
                     elif src == "TAY" and man_on:
                         one_r = man_r.get(p.ticket) or (abs(p.price_open - sl) if sl > 0 else 0.0)
                         d = float(man_trig) if self._mm_trig_price(self.active_profile_key) else one_r * float(man_trig)
@@ -21800,7 +10267,7 @@ class KronosDesktopApp:
                            fontsize=6.8, va="center", clip_on=True, zorder=17)
             self._pos_text_artists.append((t_lv, lv["col"] % 5))
 
-    def _draw_candlestick_chart(self, df_hist, scenarios, mean_df, action, sl_price, tp_price, symbol, tf, has_forming_candle=True):
+    def _draw_candlestick_chart(self, df_hist, symbol, tf, has_forming_candle=True):
         self.ax.clear()
         self._style_axes()
         self._highlight_active_tf_btn(tf)
@@ -21810,15 +10277,10 @@ class KronosDesktopApp:
         max_hist_bars = 450
         hist = df_hist.iloc[-max_hist_bars:].reset_index(drop=True)
         n_hist = len(hist)
-        show_ai_ov = bool(getattr(self, "show_ai_chart_overlay", True))
-        # Hiển thị phần nến dự báo AI ngay trên biểu đồ hợp nhất khi bật lớp phủ Dự Báo AI và đang ở khung phân tích
-        # Tách cụm 6 nến dự báo AI cách xa cây nến đang chạy một khoảng đệm 3 nến (pred_gap = 3) để dễ quan sát và phân biệt rõ ràng
-        n_pred = (len(mean_df) if mean_df is not None else 0) if show_ai_ov else 0
-        pred_gap = 3 if n_pred > 0 else 0
-        total_x = n_hist + pred_gap + n_pred
-
+        pred_gap = 0
+        total_x = n_hist
         self._chart_hist_df = hist
-        self._chart_mean_df = mean_df if show_ai_ov else None
+        self._chart_mean_df = None
         self._chart_n_hist = n_hist
         self._chart_pred_gap = pred_gap
         self._chart_total_x = total_x
@@ -21923,162 +10385,14 @@ class KronosDesktopApp:
         base_label_x = view_xlim[0] + span_x * 0.018
         col_step_x = span_x * 0.18
 
-        # 2. Luôn hiển thị nhãn Entry, SL, TP kèm cả Mức Giá & Số Lãi/Lỗ ($) của các lệnh đang mở
-        open_positions = None
+        # Lệnh đã đóng đang soi (nháy đúp ở tab Lịch sử)
         sel_tickets = self._get_selected_tickets_for_profile(self.active_profile_key)
-        has_sel = len(sel_tickets) > 0
-        if MT5_AVAILABLE:
-            open_positions = self._get_bot_positions(symbol, profile_key=self.active_profile_key)
-            if open_positions:
-                eps_eq = self._get_symbol_tolerances(symbol)["eps_equal"]
-                cfg_chart = self._get_profile_cfg(self.active_profile_key)
-                def_be_p = 5.0 if self.active_profile_key == "BTCUSD" else 0.2
-                try:
-                    be_p_chart = max(float(cfg_chart.get("be_plus_price", def_be_p)), 0.0)
-                except ValueError:
-                    be_p_chart = def_be_p
-                for idx_p, pos in enumerate(open_positions):
-                    is_buy = (pos.type == mt5.POSITION_TYPE_BUY)
-                    is_sel = (pos.ticket in sel_tickets)
-                    be_target_c = (pos.price_open + be_p_chart) if is_buy else (pos.price_open - be_p_chart)
-                    is_sl_at_entry = (pos.sl > 0 and abs(pos.sl - pos.price_open) < eps_eq)
-                    is_tp_at_entry = (pos.tp > 0 and abs(pos.tp - pos.price_open) < eps_eq)
-                    is_sl_at_be_plus = (pos.sl > 0 and abs(pos.sl - be_target_c) < eps_eq)
-                    is_tp_at_be_plus = (pos.tp > 0 and abs(pos.tp - be_target_c) < eps_eq)
-                    be_tag = (
-                        f" [SL=Entry+{be_p_chart:g}]" if (is_sl_at_be_plus and be_p_chart > 0)
-                        else (" [SL=0]" if is_sl_at_entry else (" [Chờ Entry+]" if (is_tp_at_be_plus or is_tp_at_entry) else ""))
-                    )
-                    offset_x = base_label_x + (idx_p * col_step_x)
-
-                    # Tính toán trước số Lãi/Lỗ ($) dự kiến khi chạm SL hoặc TP
-                    sl_pnl = self._calc_target_pnl(pos, pos.sl) if pos.sl > 0 else 0.0
-                    tp_pnl = self._calc_target_pnl(pos, pos.tp) if pos.tp > 0 else 0.0
-                    is_profit_sl = (sl_pnl >= 0)
-
-                    # Tùy biến màu sắc, độ dày nét và nhãn khi người dùng chọn lệnh trong danh sách
-                    if is_sel:
-                        # 1. LỆNH ĐƯỢC CHỌN TRONG BẢNG: Nổi bật vừa phải, đường kẻ thanh mảnh
-                        entry_col = "#00e5ff"  # Neon Cyan
-                        entry_w = 1.15
-                        entry_ls = "-"
-                        entry_alpha = 0.95
-                        entry_bg = "#00e5ff"
-                        entry_fg = "#000000"
-                        entry_txt = f" 👉 [#{pos.ticket}] Entry: {pos.price_open:.2f} ({pos.profit:+.1f}$){be_tag} "
-                        entry_fs = 7.5
-                        z_line, z_badge = 28, 32
-
-                        sl_col = "#ffea00" if is_profit_sl else "#ff1744"  # Neon Amber nếu khóa lãi, Neon Red nếu cắt lỗ
-                        sl_w = 1.0
-                        sl_ls = "--"
-                        sl_alpha = 0.95
-                        sl_bg = "#ffea00" if is_profit_sl else "#ff1744"
-                        sl_fg = "#000000" if is_profit_sl else "#ffffff"
-                        sl_txt = f" 👉 [#{pos.ticket}] SL: {pos.sl:.2f} ({sl_pnl:+.1f}$) "
-                        sl_fs = 7.2
-
-                        tp_col = "#00e676"  # Neon Green
-                        tp_w = 1.0
-                        tp_ls = "--"
-                        tp_alpha = 0.95
-                        tp_bg = "#00e676"
-                        tp_fg = "#000000"
-                        tp_txt = f" 👉 [#{pos.ticket}] TP: {pos.tp:.2f} ({tp_pnl:+.1f}$) "
-                        tp_fs = 7.2
-                    elif has_sel:
-                        # 2. CÁC LỆNH KHÁC KHI ĐANG CÓ LỆNH ĐƯỢC CHỌN: Làm mờ nhẹ để mắt người dùng tập trung vào lệnh chọn
-                        entry_col = "#00e676" if is_buy else "#ff5252"
-                        entry_w = 0.8
-                        entry_ls = ":"
-                        entry_alpha = 0.40
-                        entry_bg = "#0f3923" if is_buy else "#451a1a"
-                        entry_fg = "#7ec89e" if is_buy else "#c87e7e"
-                        entry_txt = f" Entry: {pos.price_open:.2f} ({pos.profit:+.1f}$){be_tag} "
-                        entry_fs = 6.8
-                        z_line, z_badge = 10, 12
-
-                        sl_col = "#cca000" if is_profit_sl else "#8a2a35"
-                        sl_w = 0.75
-                        sl_ls = ":"
-                        sl_alpha = 0.35
-                        sl_bg = "#3a2c10" if is_profit_sl else "#301317"
-                        sl_fg = "#b39860" if is_profit_sl else "#9c6068"
-                        sl_txt = f" SL: {pos.sl:.2f} ({sl_pnl:+.1f}$) "
-                        sl_fs = 6.8
-
-                        tp_col = "#2a6644"
-                        tp_w = 0.75
-                        tp_ls = ":"
-                        tp_alpha = 0.35
-                        tp_bg = "#112e1e"
-                        tp_fg = "#699e7d"
-                        tp_txt = f" TP: {pos.tp:.2f} ({tp_pnl:+.1f}$) "
-                        tp_fs = 6.8
-                    else:
-                        # 3. KHÔNG CÓ LỆNH NÀO ĐƯỢC CHỌN: Hiển thị giao diện tiêu chuẩn cân bằng
-                        entry_col = "#00e676" if is_buy else "#ff5252"
-                        entry_w = 0.9
-                        entry_ls = "--"
-                        entry_alpha = 0.85
-                        entry_bg = "#00e676" if is_buy else "#ff5252"
-                        entry_fg = "#000000" if is_buy else "#ffffff"
-                        entry_txt = f" Entry: {pos.price_open:.2f} ({pos.profit:+.1f}$){be_tag} "
-                        entry_fs = 7.2
-                        z_line, z_badge = 15, 18
-
-                        sl_col = GOLD_ACCENT if is_profit_sl else "#ff5252"
-                        sl_w = 0.85
-                        sl_ls = ":"
-                        sl_alpha = 0.80
-                        sl_bg = GOLD_ACCENT if is_profit_sl else "#6e1b26"
-                        sl_fg = "#000000" if is_profit_sl else "#ffffff"
-                        sl_txt = f" SL: {pos.sl:.2f} ({sl_pnl:+.1f}$) "
-                        sl_fs = 7.0
-
-                        tp_col = "#69f0ae"
-                        tp_w = 0.85
-                        tp_ls = ":"
-                        tp_alpha = 0.80
-                        tp_bg = "#69f0ae"
-                        tp_fg = "#000000"
-                        tp_txt = f" TP: {pos.tp:.2f} ({tp_pnl:+.1f}$) "
-                        tp_fs = 7.0
-
-                    # Đường Entry kèm mức giá & số lãi/lỗ hiện tại
-                    self.ax.axhline(y=pos.price_open, color=entry_col, linestyle=entry_ls, linewidth=entry_w, alpha=entry_alpha, zorder=z_line)
-                    t_ent = self.ax.text(
-                        offset_x, pos.price_open, entry_txt,
-                        color=entry_fg, backgroundcolor=entry_bg,
-                        fontsize=entry_fs, fontweight="bold", va="center", clip_on=True, zorder=z_badge
-                    )
-                    self._pos_text_artists.append((t_ent, idx_p))
-
-                    # Đường SL kèm mức giá SL & số lỗ/lãi dự kiến
-                    if pos.sl > 0 and not is_sl_at_entry:
-                        self.ax.axhline(y=pos.sl, color=sl_col, linestyle=sl_ls, linewidth=sl_w, alpha=sl_alpha, zorder=z_line)
-                        t_sl = self.ax.text(
-                            offset_x, pos.sl, sl_txt,
-                            color=sl_fg, backgroundcolor=sl_bg,
-                            fontsize=sl_fs, fontweight="bold", va="center", clip_on=True, zorder=z_badge
-                        )
-                        self._pos_text_artists.append((t_sl, idx_p))
-
-                    # Đường TP kèm mức giá TP & số lãi dự kiến
-                    if pos.tp > 0 and not is_tp_at_entry:
-                        self.ax.axhline(y=pos.tp, color=tp_col, linestyle=tp_ls, linewidth=tp_w, alpha=tp_alpha, zorder=z_line)
-                        t_tp = self.ax.text(
-                            offset_x, pos.tp, tp_txt,
-                            color=tp_fg, backgroundcolor=tp_bg,
-                            fontsize=tp_fs, fontweight="bold", va="center", clip_on=True, zorder=z_badge
-                        )
-                        self._pos_text_artists.append((t_tp, idx_p))
 
         # 2a. Lệnh TAY / SIGNAL (copy kèo), lệnh chờ, mức dời BE (01/12/2026)
         self._chart_extra_sig_drawn = None
         self._chart_extra_entry_lbls = {}
         try:
-            self._draw_chart_extra_orders(symbol, hist, tf, base_label_x, col_step_x, len(open_positions) if open_positions else 0)
+            self._draw_chart_extra_orders(symbol, hist, tf, base_label_x, col_step_x, 0)
         except Exception as _ex_err:
             if time.monotonic() - float(self.__dict__.get("_chart_extra_err_t", -1e9)) > 60.0:
                 self.__dict__["_chart_extra_err_t"] = time.monotonic()
@@ -22231,106 +10545,7 @@ class KronosDesktopApp:
                 )
                 self._pos_text_artists.append((t_closed_exit, 1))
 
-        # Vẽ đường Canh Vùng Giá AI <= SL Tối Đa (nếu đang có vùng canh giá hoạt động)
-        if self.pending_pullback_order is not None:
-            p = self.pending_pullback_order
-            try:
-                max_sl_p = float(p.get("effective_max_sl") or self.max_sl_price_var.get())
-            except (ValueError, TypeError):
-                max_sl_p = 5.0
-            lim_entry = (float(p.get("sl_ai_price") or p["sl_price"]) + max_sl_p) if p["action"] == "BUY" else (float(p.get("sl_ai_price") or p["sl_price"]) - max_sl_p)  # neo SL AI gốc như cổng canh vùng
-            zone_why = f"SL≤{max_sl_p:.2f}$"
-            _zl = self._zone_entry_limit(p, self.active_profile_key)
-            if _zl:  # mức vào THẬT: qua cả cổng SL tối đa + RR, BUY đã trừ spread (biểu đồ theo Bid)
-                lim_entry = _zl["line"]
-                zone_why = (_zl["why"] + (", đã trừ spread" if p["action"] == "BUY" and _zl.get("spread", 0) > 0 else "")) if _zl["ok"] else f"KHÔNG vào được: {_zl['why']}"
-            op_sign = "<=" if p["action"] == "BUY" else ">="
-            self.ax.axhline(y=lim_entry, color=GOLD_ACCENT, linestyle="--", linewidth=0.85, alpha=0.80)
-            # Đáy vùng = SL gốc AI (chỉ hiển thị): giá vượt qua mức này thì bot KHÔNG vào (nến khung vào lệnh đóng qua SL THẬT = SL gốc + Giá an toàn -> hủy vùng).
-            # Tô dải giữa đáy và mức vào để thấy vùng vào lệnh có 2 đầu, không phải "cứ dưới đường vàng là vào".
-            try:
-                sl_root = float(p.get("sl_ai_price") or 0.0)
-                if sl_root > 0.0 and _zl and _zl["ok"]:
-                    self.ax.axhspan(min(sl_root, lim_entry), max(sl_root, lim_entry), color=GOLD_ACCENT, alpha=0.07, zorder=1)
-                    self.ax.axhline(y=sl_root, color=GOLD_ACCENT, linestyle=":", linewidth=0.8, alpha=0.70)
-                    t_floor = self.ax.text(
-                        base_label_x, sl_root,
-                        f" Mép vùng {sl_root:.2f} (SL gốc AI): giá qua mức này bot không vào ",
-                        color=GOLD_ACCENT,
-                        bbox=dict(boxstyle="square,pad=0.18", facecolor="#131722", edgecolor=GOLD_ACCENT, lw=0.6, alpha=0.85),
-                        fontsize=6.8, va="center", clip_on=True
-                    )
-                    self._pos_text_artists.append((t_floor, 1))
-            except Exception:
-                pass
-            tight_tag = " (RR≥2R)" if p.get("sl_tightened_for_2r") else ""
-            t_wait = self.ax.text(
-                base_label_x, lim_entry,
-                f" 🎯 Vùng canh {p['action']}{tight_tag} {op_sign} {lim_entry:.2f} ({zone_why}) ",
-                color=GOLD_ACCENT,
-                bbox=dict(boxstyle="square,pad=0.18", facecolor="#131722", edgecolor=GOLD_ACCENT, lw=0.8, alpha=0.88),
-                fontsize=7.2, fontweight="bold", va="center", clip_on=True
-            )
-            self._pos_text_artists.append((t_wait, 0))
-
-        # 3. Cụm Dự báo Kronos AI (Tách cách xa cây nến đang chạy pred_gap = 3 nhịp, chỉ vẽ 6 Nến Dự Báo AI gọn gàng, ẩn các đường kịch bản tơ nhện)
         all_times = list(hist["timestamps"].dt.strftime("%H:%M"))
-        if show_ai_ov and mean_df is not None:
-            pred_start_x = n_hist + pred_gap
-            sep_x = n_hist + (pred_gap * 0.5) - 0.5
-
-            for j in range(n_pred):
-                idx_x = pred_start_x + j
-                o, h, l, c = mean_df.loc[j, ["open", "high", "low", "close"]]
-                color = "#ffd54f" if c >= o else "#ff8a65"
-                self.ax.plot([idx_x, idx_x], [l, h], color=color, linewidth=1.25)
-                bottom = min(o, c)
-                height = max(abs(c - o), 0.05)
-                self.ax.add_patch(Rectangle((idx_x - 0.30, bottom), 0.60, height, facecolor=color, edgecolor=color, label="Nến Dự báo AI" if j == 0 else ""))
-
-            self.ax.axvline(x=sep_x, color=GOLD_ACCENT, linestyle="--", linewidth=0.95, alpha=0.75)
-            all_times += [""] * pred_gap + list(mean_df["timestamps"].dt.strftime("%H:%M"))
-
-        # Luôn hiển thị đường & nhãn SL/TP Đề Xuất của AI với nét mảnh thanh thoát trên mọi khung giờ (M1/M5/M15/H1) và kể cả khi đang có lệnh mở
-        if show_ai_ov and sl_price is not None and tp_price is not None:
-            try:
-                lot_val = float(self.lot_var.get())
-            except ValueError:
-                lot_val = 0.01
-            with self._mt5_lock:
-                sym_info = mt5.symbol_info(symbol) if MT5_AVAILABLE else None
-            contract_sz = float(sym_info.trade_contract_size) if (sym_info and sym_info.trade_contract_size > 0) else (1.0 if "BTC" in str(symbol).upper() else 100.0)
-            # Cố định số tiền USD ước tính theo khoảng cách từ Entry đóng nến đến SL/TP (không tính theo live_price để nhãn text đứng yên tuyệt đối)
-            entry_anchor = float(hist["close"].iloc[-2]) if (has_forming_candle and len(hist) >= 2) else float(hist["close"].iloc[-1])
-            est_sl_usd = -abs(entry_anchor - sl_price) * lot_val * contract_sz
-            est_tp_usd = abs(tp_price - entry_anchor) * lot_val * contract_sz
-            ai_col_idx = max(len(open_positions) if open_positions else 0, 1 if self.pending_pullback_order is not None else 0)
-            ai_label_x = base_label_x + (ai_col_idx * col_step_x)
-
-            self.ax.axhline(
-                y=sl_price, color="#ff6b81", linestyle=(0, (4, 3)), linewidth=0.75, alpha=0.80, zorder=14,
-                label=f"SL đề xuất AI: {sl_price:.2f} ({est_sl_usd:+.1f}$)"
-            )
-            t_ai_sl = self.ax.text(
-                ai_label_x, sl_price,
-                f" SL AI: {sl_price:.2f} ({est_sl_usd:+.1f}$) ",
-                color="#ffcdd2", backgroundcolor="#3b1219",
-                fontsize=7.0, va="center", clip_on=True, zorder=17
-            )
-            self._pos_text_artists.append((t_ai_sl, ai_col_idx))
-
-            self.ax.axhline(
-                y=tp_price, color="#69f0ae", linestyle=(0, (4, 3)), linewidth=0.75, alpha=0.80, zorder=14,
-                label=f"TP đề xuất AI: {tp_price:.2f} ({est_tp_usd:+.1f}$)"
-            )
-            t_ai_tp = self.ax.text(
-                ai_label_x, tp_price,
-                f" TP AI: {tp_price:.2f} ({est_tp_usd:+.1f}$) ",
-                color="#b9f6ca", backgroundcolor="#0d2e1e",
-                fontsize=7.0, va="center", clip_on=True, zorder=17
-            )
-            self._pos_text_artists.append((t_ai_tp, ai_col_idx))
-
         self._chart_all_times = all_times
 
         # 4. Khởi tạo bộ Crosshair nét đứt + Nhãn giá tối bên phải kiểu TradingView (Ảnh 1)
@@ -22369,13 +10584,8 @@ class KronosDesktopApp:
             zorder=25
         )
 
-        mode_label = "BIỂU ĐỒ REAL-TIME & DỰ BÁO AI" if show_ai_ov else "BIỂU ĐỒ LỆNH REAL-TIME"
-        if self._paper_on(self.active_profile_key):
-            mode_label = "LỆNH ẢO - " + mode_label
+        mode_label = "BIỂU ĐỒ LỆNH REAL-TIME"
         zoom_hint = " [Nháy đúp để Reset]" if self.user_zoomed else ""
-        ana_tf_hint = self.analysis_tf_var.get().strip()
-        if show_ai_ov and tf != ana_tf_hint:
-            zoom_hint = f" [💡 Bấm nút {ana_tf_hint} để xem 6 nến dự báo AI]"
         if sel_closed_deal is not None:
             cd = sel_closed_deal
             open_p_str = f"{float(cd.get('open_price') or 0.0):.2f}"
@@ -22430,20 +10640,8 @@ class KronosDesktopApp:
             self._apply_crosshair_xy(self._last_hover_xy[0], self._last_hover_xy[1])
 
         sel_sig = tuple(sorted(self._get_selected_tickets_for_profile(self.active_profile_key)))
-        pos_sig = (
-            (tuple((p.ticket, round(p.sl, 2), round(p.tp, 2)) for p in open_positions) if open_positions else ()),
-            sel_sig
-        )
-        pb_sig = (
-            (self.pending_pullback_order["action"], round(self.pending_pullback_order["sl_price"], 2))
-            if self.pending_pullback_order is not None else None
-        )
-        ai_sl_tp_sig = (
-            round(float(sl_price), 2) if sl_price is not None else None,
-            round(float(tp_price), 2) if tp_price is not None else None,
-        )
-        self._last_drawn_chart_key = (symbol, tf, show_ai_ov, hist["timestamps"].iloc[-1])
-        self._last_drawn_pos_sig = (pos_sig, pb_sig, ai_sl_tp_sig, getattr(self, "_chart_extra_sig_drawn", None))
+        self._last_drawn_chart_key = (symbol, tf, hist["timestamps"].iloc[-1])
+        self._last_drawn_pos_sig = (sel_sig, getattr(self, "_chart_extra_sig_drawn", None))
 
         # Lề theo điểm ảnh (02/12/2026, người dùng thấy biểu đồ hẹp): tiêu đề ~26px, nhãn giờ ~24px, khung nến được phần còn lại
         try:
@@ -22479,24 +10677,6 @@ def run_first_time_setup():
             pass
 
     work_dir = os.path.dirname(os.path.abspath(__file__))
-    weights_root = os.path.join(work_dir, "model", "weights")
-    os.makedirs(weights_root, exist_ok=True)
-    for repo_id, cls in [
-        ("NeoQuasar/Kronos-Tokenizer-base", KronosTokenizer),
-        ("NeoQuasar/Kronos-Tokenizer-2k", KronosTokenizer),
-        ("NeoQuasar/Kronos-base", Kronos),
-        ("NeoQuasar/Kronos-small", Kronos),
-        ("NeoQuasar/Kronos-mini", Kronos),
-    ]:
-        w_name = repo_id.split("/")[-1]
-        w_dir = os.path.join(weights_root, w_name)
-        if not os.path.exists(os.path.join(w_dir, "model.safetensors")):
-            try:
-                obj = cls.from_pretrained(repo_id)
-                obj.save_pretrained(w_dir)
-            except Exception:
-                pass
-
     bot_py = os.path.abspath(__file__)
     py_dir = os.path.dirname(sys.executable)
     pyw_exe = os.path.join(py_dir, "pythonw.exe")
@@ -22755,57 +10935,6 @@ def ensure_single_app_instance():
         except Exception:
             pass
         sys.exit(0)
-
-
-def _run_packed_replay_job_from_env():
-    """Tiến trình con do tab Backtest khởi chạy (biến môi trường KRONOS_REPLAY_JOB, bản .exe / launcher + core_engine.bin):
-    chạy 1 lượt backtest bằng CODE LIVE rồi THOÁT ngay (không mở giao diện, không đụng bot live đang chạy ở tiến trình khác)."""
-    job = os.environ.pop("KRONOS_REPLAY_JOB", "")
-    if not job:
-        return
-    for _s in (sys.stdout, sys.stderr):  # stdout/stderr con là cp1252 -> chữ Việt lỗi; ép UTF-8
-        try:
-            _s.reconfigure(encoding="utf-8", errors="replace")
-        except Exception:
-            pass
-    code = 1
-    try:
-        raw = getattr(sys.modules.get("__main__"), "_CONTAINER_RAW_DICT", None)
-        if raw:
-            import marshal
-            try:
-                import argparse  # noqa: F401 (chỉ dùng khi chạy dòng lệnh)
-            except ImportError:
-                sys.modules["argparse"] = types.ModuleType("argparse")
-            for name in ("bt_ai_cache", "run_backtest", "live_replay"):
-                if name not in raw:
-                    raise RuntimeError(f"core_engine.bin thiếu module {name} (cần đóng gói lại bằng tools/binary_packer.py)")
-                m = sys.modules.get(name)
-                if m is None:
-                    m = types.ModuleType(name)
-                    sys.modules[name] = m
-                if not getattr(m, "_packed_loaded", False):
-                    m.__dict__.setdefault("__file__", os.path.join(os.getcwd(), "tools", name + ".py"))
-                    exec(marshal.loads(raw[name]), m.__dict__)
-                    m._packed_loaded = True
-        else:
-            tools_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tools")
-            if tools_dir not in sys.path:
-                sys.path.insert(0, tools_dir)
-        import live_replay
-        code = int(live_replay.run_replay_job(job))
-    except BaseException as e:  # noqa: BLE001 - báo lỗi về app qua file tiến độ
-        try:
-            with open(os.path.join(os.path.dirname(job), "progress.jsonl"), "a", encoding="utf-8") as f:
-                f.write(json.dumps({"type": "error", "msg": f"{type(e).__name__}: {e}", "tb": traceback.format_exc()[-3000:]},
-                                   ensure_ascii=False) + "\n")
-        except Exception:
-            pass
-    finally:
-        os._exit(code)
-
-
-_run_packed_replay_job_from_env()
 
 
 if __name__ == "__main__":

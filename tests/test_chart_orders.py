@@ -54,7 +54,7 @@ class TestChartOrders(unittest.TestCase):
     def test_nguon_lenh_theo_magic(self):
         app = make_app()
         self.assertEqual([app._chart_src_of_magic(m) for m in (0, b.KronosDesktopApp.SIGCOPY_MAGIC, BOT_MAGIC, 999)],
-                         ["TAY", "SIGNAL", "BOT", ""])
+                         ["TAY", "SIGNAL", "", ""])  # 18/12/2026: không còn lệnh BOT
 
     def test_ve_lenh_tay_signal_lenh_cho(self):
         cm = b.KronosDesktopApp.SIGCOPY_MAGIC
@@ -82,23 +82,6 @@ class TestChartOrders(unittest.TestCase):
         self.assertEqual(app.ax.lines and [l for l in app.ax.lines if l.get_marker() in ("^", "v", "x")], [])
         self.assertIsNotNone(app._chart_extra_sig_drawn)
         self.assertIn(11, app._chart_extra_entry_lbls)
-
-    def test_ve_lenh_bot_2_dau_dang_chay(self):
-        ss = b.KronosDesktopApp.SS_MAGIC
-        app = make_app([pos(31, ss, tp=0.0)])
-        app._ss_mgr_cfg = mock.Mock(return_value={"be_price": 3.0})
-        hist = pd.DataFrame({"timestamps": pd.to_datetime([1_700_000_000 + 60 * i for i in range(10)], unit="s"),
-                             "open": 3620.0, "high": 3621.0, "low": 3619.0, "close": 3620.5})
-        with mock.patch.object(b, "mt5", fake_mt5()):
-            app._draw_chart_extra_orders(SYM, hist, "M1", 0.0, 10.0, 1)
-        joined = "\n".join(t.get_text() for t in app.ax.texts)
-        self.assertIn("BOT #31 BUY 0.01 vào 3620.00", joined)
-        self.assertIn("dời BE khi tới 3623.00", joined)
-
-    def test_mac_dinh_tat_du_bao_ai(self):
-        with open(b.__file__, encoding="utf-8") as f:
-            src = f.read()
-        self.assertIn("self.show_ai_chart_overlay = False", src)
 
 
 if __name__ == "__main__":
