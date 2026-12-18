@@ -60,24 +60,6 @@ class TestAutoHidePanels(unittest.TestCase):
         self.assertTrue(app.live_sig_box.winfo_manager())
         self.assertTrue(app.bottom_notebook.winfo_manager())
 
-    def test_man_hinh_backtest_khong_dung_khung_tin_hieu(self):
-        app = self.app
-        app.live_sig_box.pack_forget()
-        app.bt_ws_frame = tk.Frame(app.chart_holder)
-        app.bt_ws_frame.pack()
-        self.root.update()
-        app._apply_panels_visibility()
-        self.assertFalse(app.live_sig_box.winfo_manager())
-
-    def test_roi_backtest_khi_bo_tick_khong_hien_lai(self):
-        app = self.app
-        app.show_panels_var.set(False)
-        app._apply_panels_visibility()
-        app.live_chart_frame = tk.Frame(app.chart_holder)
-        app.bt_ws_frame = None
-        app._bt_set_workspace_visible(False)
-        self.assertFalse(app.live_sig_box.winfo_manager())
-
 
 if __name__ == "__main__":
     unittest.main()

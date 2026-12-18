@@ -13,12 +13,18 @@ def make_app():
     app = object.__new__(b.KronosDesktopApp)
     app.__dict__.update(
         root=types.SimpleNamespace(after=lambda ms, fn=None: fn() if fn else None),
-        start_auto_scan=mock.Mock(), stop_auto_scan=mock.Mock(),
+        _ui_after=mock.Mock(), _sigcopy_set_enabled=mock.Mock(), _sigcopy_snap={},
         _telegram_api_call=mock.Mock(),
         _get_telegram_inline_keyboard=mock.Mock(return_value={}),
         _generate_telegram_stats_report=mock.Mock(return_value="report"),
     )
     return app
+
+
+def copy_onoff(app):
+    """(số lần bật, số lần tắt) copy kèo qua _ui_after (18/12/2026: lệnh điều khiển còn lại là bật/tắt copy kèo)."""
+    calls = [c.args for c in app._ui_after.call_args_list if len(c.args) >= 3 and c.args[1] is app._sigcopy_set_enabled]
+    return sum(1 for c in calls if c[2]), sum(1 for c in calls if not c[2])
 
 
 class TestTelegramCommand(unittest.TestCase):
@@ -28,17 +34,16 @@ class TestTelegramCommand(unittest.TestCase):
         return app
 
     def assert_action(self, app, run=0, stop=0, stats=0):
-        self.assertEqual(app.start_auto_scan.call_count, run)
-        self.assertEqual(app.stop_auto_scan.call_count, stop)
+        self.assertEqual(copy_onoff(app), (run, stop))
         self.assertEqual(app._generate_telegram_stats_report.call_count, stats)
 
     def test_lenh_bat(self):
-        for t in ("/resume", "/run", "/start_bot", "bật bot", "chạy"):
-            self.assert_action(self.run_cmd(t), run=2)
+        for t in ("/copy_on", "bật copy"):
+            self.assert_action(self.run_cmd(t), run=1)
 
     def test_lenh_tat(self):
-        for t in ("/pause", "/stop", "tạm dừng"):
-            self.assert_action(self.run_cmd(t), stop=2)
+        for t in ("/copy_off", "tắt copy"):
+            self.assert_action(self.run_cmd(t), stop=1)
 
     def test_lenh_thong_ke(self):
         for t in ("/stats", "/status", "thống kê"):
@@ -65,9 +70,9 @@ class TestTelegramCommand(unittest.TestCase):
             self.assertIn("Lệnh hợp lệ", app._telegram_api_call.call_args[0][2]["text"])
 
     def test_hoa_thuong_khoang_trang_va_ten_bot(self):
-        self.assert_action(self.run_cmd("  CHẠY \n"), run=2)
-        self.assert_action(self.run_cmd("/Resume@MyBot"), run=2)
-        self.assert_action(self.run_cmd("/PAUSE"), stop=2)
+        self.assert_action(self.run_cmd("  BẬT COPY \n"), run=1)
+        self.assert_action(self.run_cmd("/Copy_On@MyBot"), run=1)
+        self.assert_action(self.run_cmd("/COPY_OFF"), stop=1)
         self.assert_action(self.run_cmd(" Thống Kê "), stats=1)
 
     def test_chat_id_la_bi_bo_qua(self):
@@ -78,8 +83,8 @@ class TestTelegramCommand(unittest.TestCase):
         app.telegram_chat_id_var = types.SimpleNamespace(get=lambda: "1")
         app.log = mock.Mock()
         upd = {"ok": True, "result": [
-            {"update_id": 1, "message": {"chat": {"id": 999}, "text": "/resume"}},    # chat lạ
-            {"update_id": 2, "message": {"chat": {"id": 1}, "text": "/pause"}},       # đúng chat
+            {"update_id": 1, "message": {"chat": {"id": 999}, "text": "/copy_on"}},   # chat lạ
+            {"update_id": 2, "message": {"chat": {"id": 1}, "text": "/copy_off"}},    # đúng chat
         ]}
 
         def api(token, method, payload=None, timeout=0):
@@ -91,12 +96,11 @@ class TestTelegramCommand(unittest.TestCase):
         with mock.patch.object(b.time, "sleep", side_effect=lambda *_: setattr(app, "_app_closing", True)), \
                 mock.patch.object(b.tk, "StringVar", mock.Mock()):
             app._telegram_polling_worker()
-        self.assertEqual(app.start_auto_scan.call_count, 0)
-        self.assertEqual(app.stop_auto_scan.call_count, 2)
+        self.assertEqual(copy_onoff(app), (0, 1))
 
 
 class TestOwnerOnlyControl(unittest.TestCase):
-    """19/11/2026: chỉ chủ bot (ô 'ID người điều khiển') được bật/tắt; nhóm có nhiều bot; nút bấm trong nhóm."""
+    """19/11/2026: chỉ chủ bot (ô 'ID người điều khiển') được ra lệnh; nhóm có nhiều bot; nút bấm trong nhóm."""
     GROUP = "-5282444977"
     OWNER = "111"
 
@@ -109,12 +113,12 @@ class TestOwnerOnlyControl(unittest.TestCase):
 
     def test_nhom_chi_chu_bot_tat_duoc(self):
         a = self.app()
-        a._handle_telegram_command("/pause", self.GROUP, "T", from_id="222", in_group=True)
-        a.stop_auto_scan.assert_not_called()
+        a._handle_telegram_command("/copy_off", self.GROUP, "T", from_id="222", in_group=True)
+        self.assertEqual(copy_onoff(a), (0, 0))
         self.assertIn("Chỉ chủ bot", a._telegram_api_call.call_args[0][2]["text"])
         a = self.app()
-        a._handle_telegram_command("/pause", self.GROUP, "T", from_id=self.OWNER, in_group=True)
-        self.assertEqual(a.stop_auto_scan.call_count, 2)
+        a._handle_telegram_command("/copy_off", self.GROUP, "T", from_id=self.OWNER, in_group=True)
+        self.assertEqual(copy_onoff(a), (0, 1))
 
     def test_nguoi_khac_van_xem_bao_cao(self):
         a = self.app()
@@ -123,22 +127,22 @@ class TestOwnerOnlyControl(unittest.TestCase):
 
     def test_nhom_chua_dien_id_thi_khong_ai_bat_tat(self):
         a = self.app(admins="")
-        a._handle_telegram_command("/resume", self.GROUP, "T", from_id=self.OWNER, in_group=True)
-        a.start_auto_scan.assert_not_called()
+        a._handle_telegram_command("/copy_on", self.GROUP, "T", from_id=self.OWNER, in_group=True)
+        self.assertEqual(copy_onoff(a), (0, 0))
         self.assertIn("Chưa điền", a._telegram_api_call.call_args[0][2]["text"])
 
     def test_chat_rieng_chua_dien_id_nhu_cu(self):
         a = self.app(admins="")
-        a._handle_telegram_command("/resume", "555", "T", from_id="555")
-        self.assertEqual(a.start_auto_scan.call_count, 2)
+        a._handle_telegram_command("/copy_on", "555", "T", from_id="555")
+        self.assertEqual(copy_onoff(a), (1, 0))
 
     def test_lenh_gui_bot_khac_bi_bo_qua(self):
         a = self.app()
-        a._handle_telegram_command("/pause@bot_may2", self.GROUP, "T", from_id=self.OWNER, in_group=True)
-        a.stop_auto_scan.assert_not_called()
+        a._handle_telegram_command("/copy_off@bot_may2", self.GROUP, "T", from_id=self.OWNER, in_group=True)
+        self.assertEqual(copy_onoff(a), (0, 0))
         a._telegram_api_call.assert_not_called()
-        a._handle_telegram_command("/pause@Bot_May1", self.GROUP, "T", from_id=self.OWNER, in_group=True)
-        self.assertEqual(a.stop_auto_scan.call_count, 2)
+        a._handle_telegram_command("/copy_off@Bot_May1", self.GROUP, "T", from_id=self.OWNER, in_group=True)
+        self.assertEqual(copy_onoff(a), (0, 1))
 
     def test_nhom_khong_goi_y_khi_tin_thuong(self):
         a = self.app()
@@ -147,15 +151,13 @@ class TestOwnerOnlyControl(unittest.TestCase):
 
     def test_nut_bat_tat_trong_nhom(self):
         cq = {"id": "c", "data": "tg_stop_all", "from": {"id": 222}, "message": {"message_id": 5, "chat": {"id": int(self.GROUP)}}}
-        a = self.app()
-        a._handle_telegram_callback(cq, self.GROUP, "T")
-        a.stop_auto_scan.assert_not_called()
-        self.assertTrue(a._telegram_api_call.call_args[0][2]["show_alert"])
-        cq["from"]["id"] = int(self.OWNER)
-        a = self.app()
-        with mock.patch.object(b.time, "sleep"):
+        # 18/12/2026: bot tự động đã bỏ -> nút bật/tắt bot trên tin cũ chỉ báo đã bỏ, không làm gì
+        for who in (222, int(self.OWNER)):
+            cq["from"]["id"] = who
+            a = self.app()
             a._handle_telegram_callback(cq, self.GROUP, "T")
-        self.assertEqual(a.stop_auto_scan.call_count, 2)
+            self.assertIn("đã bỏ", a._telegram_api_call.call_args[0][2]["text"])
+            a._ui_after.assert_not_called()
 
     def test_id_nhom_trong_thi_gui_rieng_nguoi_dieu_khien(self):
         a = self.app(admins="111, 333")
@@ -207,8 +209,8 @@ class TestOwnerOnlyControl(unittest.TestCase):
         a.log = mock.Mock()
         g = int(self.GROUP)
         upd = {"ok": True, "result": [
-            {"update_id": 1, "message": {"chat": {"id": g}, "from": {"id": 222}, "text": "/pause"}},
-            {"update_id": 2, "message": {"chat": {"id": g}, "from": {"id": 111}, "text": "/resume@bot_may1"}},
+            {"update_id": 1, "message": {"chat": {"id": g}, "from": {"id": 222}, "text": "/copy_off"}},
+            {"update_id": 2, "message": {"chat": {"id": g}, "from": {"id": 111}, "text": "/copy_on@bot_may1"}},
         ]}
 
         def api(token, method, payload=None, timeout=0):
@@ -222,8 +224,7 @@ class TestOwnerOnlyControl(unittest.TestCase):
         with mock.patch.object(b.time, "sleep", side_effect=lambda *_: setattr(a, "_app_closing", True)), \
                 mock.patch.object(b.tk, "StringVar", mock.Mock()):
             a._telegram_polling_worker()
-        a.stop_auto_scan.assert_not_called()
-        self.assertEqual(a.start_auto_scan.call_count, 2)
+        self.assertEqual(copy_onoff(a), (1, 0))
 
 
 if __name__ == "__main__":

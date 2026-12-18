@@ -130,20 +130,6 @@ class TestKhongKetKhoaMt5(unittest.TestCase):
             t.join(2.0)
 
 
-class TestTelegramMoLenh(unittest.TestCase):
-    def test_luong_nen_khong_doc_o_tk(self):
-        app = _app()
-        app.telegram_enabled_var = mock.Mock()
-        app.telegram_enabled_var.get.return_value = False
-        app.telegram_notify_open_var = mock.Mock()
-        app._telegram_queue = queue.SimpleQueue()
-        args = (123, "XAUUSDm", "BUY", 0.02, 3600.0, 3595.0, 3610.0, "XAUUSD")
-        _run_in_thread(lambda: app._telegram_notify_order_opened(*args)).join(2.0)
-        app.telegram_enabled_var.get.assert_not_called()
-        app._ui_queue_pump()
-        app.telegram_enabled_var.get.assert_called_once()
-
-
 class TestUiWatchdog(unittest.TestCase):
     def test_ghi_ngan_xep_mot_lan_va_bao_hoi_phuc(self):
         app = _app()

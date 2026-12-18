@@ -496,7 +496,6 @@ class TestRoute(unittest.TestCase):
         app = make_app()
         with mock.patch.object(b.urllib.request, "urlopen") as uo:
             self.assertIsNone(app._telegram_api_call("T", "sendMessage", {"chat_id": GID, "text": "x"}))
-            self.assertIsNone(app._telegram_send_photo("T", GID, b"png"))
             uo.assert_not_called()
 
 
@@ -698,7 +697,7 @@ class TestButtons(unittest.TestCase):
         a._handle_telegram_callback({"id": "q6", "data": "tg_stop_all", "from": {"id": 555}, "message": {}}, "-100777", "T")
         deny = [c for c in a._telegram_api_call.call_args_list
                 if c.args[1] == "answerCallbackQuery" and c.args[2].get("callback_query_id") == "q6"]
-        self.assertTrue(deny and deny[0].args[2].get("show_alert"))  # admin nhóm KHÔNG được tắt/bật bot
+        self.assertTrue(deny and "đã bỏ" in deny[0].args[2].get("text", ""))  # nút bot cũ: chỉ báo đã bỏ (18/12/2026)
 
     def test_moi_thanh_vien_nhom_bam_duoc_3_nut_copy(self):
         a = make_app({"all_buttons": False})
@@ -717,7 +716,7 @@ class TestButtons(unittest.TestCase):
         a._handle_telegram_callback({"id": "m4", "data": "tg_stop_all", "from": {"id": 888}, "message": grp}, "-100777", "T")
         deny = [c for c in a._telegram_api_call.call_args_list
                 if c.args[1] == "answerCallbackQuery" and c.args[2].get("callback_query_id") == "m4"]
-        self.assertTrue(deny and deny[0].args[2].get("show_alert"))  # thành viên KHÔNG được tắt/bật bot
+        self.assertTrue(deny and "đã bỏ" in deny[0].args[2].get("text", ""))  # nút bot cũ: chỉ báo đã bỏ (18/12/2026)
 
 
 class TestRemoteToggle(unittest.TestCase):

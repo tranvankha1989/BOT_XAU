@@ -28,10 +28,9 @@ class TestParamsLock(unittest.TestCase):
 
         app = object.__new__(b.KronosDesktopApp)
         self.vars = {
-            "rr": tk.StringVar(master=self.root, value="2"),
-            "auto_be": tk.BooleanVar(master=self.root, value=True),
-            "be_trigger_r": tk.StringVar(master=self.root, value="1.0"),
-            "magic_number": tk.StringVar(master=self.root, value="777"),
+            "chart_view_bars": tk.StringVar(master=self.root, value="110"),
+            "realtime_chart": tk.BooleanVar(master=self.root, value=True),
+            "mt5_path": tk.StringVar(master=self.root, value="C:/mt5/terminal64.exe"),
         }
         rows = {}
         for k, v in self.vars.items():
@@ -53,24 +52,20 @@ class TestParamsLock(unittest.TestCase):
 
     def test_lock_and_unlock(self):
         a = self.app
-        a._bind_param_children(self.vars["auto_be"], [self.vars["be_trigger_r"]])
         a._apply_params_lock()
         for _row, w in self.rows.values():
             self.assertEqual(str(w.cget("state")), "disabled")
         self.assertTrue(a.params_lock_btn.find_withtag("locked"))
         self.assertFalse(a.params_lock_btn.find_withtag("unlocked"))
         # đặt giá trị bằng code khi đang khóa vẫn được
-        self.vars["rr"].set("3")
-        self.assertEqual(self.vars["rr"].get(), "3")
+        self.vars["chart_view_bars"].set("90")
+        self.assertEqual(self.vars["chart_view_bars"].get(), "90")
         a.toggle_params_lock()
         self.assertFalse(a._params_locked)
-        for k in ("rr", "auto_be", "be_trigger_r"):
+        for k in ("chart_view_bars", "realtime_chart", "mt5_path"):
             self.assertEqual(str(self.rows[str(self.vars[k])][1].cget("state")), "normal", k)
         self.assertTrue(a.params_lock_btn.find_withtag("unlocked"))
         self.assertFalse(a.params_lock_btn.find_withtag("locked"))
-        # cha tắt -> con vẫn mờ sau khi mở khóa
-        self.vars["auto_be"].set(False)
-        self.assertEqual(str(self.rows[str(self.vars["be_trigger_r"])][1].cget("state")), "disabled")
         a.toggle_params_lock()
         self.assertTrue(a._params_locked)
 
@@ -78,9 +73,9 @@ class TestParamsLock(unittest.TestCase):
         a = self.app
         a.save_user_settings = mock.Mock()
         a.apply_live_settings_and_rescan = mock.Mock()
-        self.vars["rr"].set("9")
-        a.reset_section_settings(2)
-        self.assertEqual(self.vars["rr"].get(), "9")
+        self.vars["chart_view_bars"].set("99")
+        a.reset_section_settings(1)
+        self.assertEqual(self.vars["chart_view_bars"].get(), "99")
         a.save_user_settings.assert_not_called()
 
     def test_save_defaults_and_reset_uses_them(self):
@@ -93,20 +88,20 @@ class TestParamsLock(unittest.TestCase):
         path = os.path.join(self.tmp.name, b.KronosDesktopApp.USER_DEFAULTS_FILE_NAME)
         self.assertFalse(os.path.exists(path))
         a._params_locked = False
-        self.vars["rr"].set("2.5")
+        self.vars["chart_view_bars"].set("80")
         with mock.patch.object(b.messagebox, "askyesno", return_value=True):
             a.save_current_as_defaults()
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
-        self.assertEqual(data["XAUUSD"]["rr"], "2.5")
-        self.assertNotIn("magic_number", data["XAUUSD"])  # khóa riêng máy không lưu
+        self.assertEqual(data["XAUUSD"]["chart_view_bars"], "80")
+        self.assertNotIn("mt5_path", data["XAUUSD"])  # khóa riêng máy không lưu
         d = a._get_effective_defaults("XAUUSD")
-        self.assertEqual(d["rr"], "2.5")
-        self.assertEqual(d["magic_number"], b.DEFAULT_PROFILE_SETTINGS["XAUUSD"]["magic_number"])
-        # khôi phục Mục 2 -> về mặc định riêng (rr nằm ở Mục 2)
-        self.vars["rr"].set("9")
-        a.reset_section_settings(2)
-        self.assertEqual(self.vars["rr"].get(), "2.5")
+        self.assertEqual(d["chart_view_bars"], "80")
+        self.assertEqual(d["mt5_path"], b.DEFAULT_PROFILE_SETTINGS["XAUUSD"]["mt5_path"])
+        # khôi phục Mục 1 -> về mặc định riêng (chart_view_bars nằm ở Mục 1)
+        self.vars["chart_view_bars"].set("99")
+        a.reset_section_settings(1)
+        self.assertEqual(self.vars["chart_view_bars"].get(), "80")
 
     def test_defaults_file_corrupt_falls_back(self):
         with open(os.path.join(self.tmp.name, b.KronosDesktopApp.USER_DEFAULTS_FILE_NAME), "w") as f:

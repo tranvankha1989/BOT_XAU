@@ -1,4 +1,4 @@
-"""Xuất / Nhập file cấu hình KHÔNG chép thông số riêng từng máy (Magic, đường dẫn MT5, số luồng AI, toàn bộ Mục 5 Telegram)
+"""Xuất / Nhập file cấu hình KHÔNG chép thông số riêng từng máy (đường dẫn MT5, toàn bộ Mục 5 Telegram)
 và trạng thái riêng máy (tab đang mở, chiều cao bảng dưới, bot đang chạy tự động). Mock, không Tk thật, không MT5."""
 import copy
 import json
@@ -13,10 +13,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import mt5_scalping_bot as b
 
 A = b.KronosDesktopApp
-TG_A = {"telegram_enabled": True, "telegram_bot_token": "TOKEN_A", "telegram_chat_id": "CHAT_A",
-        "telegram_notify_open": True, "telegram_notify_close": False}
-TG_B = {"telegram_enabled": False, "telegram_bot_token": "TOKEN_B", "telegram_chat_id": "CHAT_B",
-        "telegram_notify_open": False, "telegram_notify_close": True}
+TG_A = {"telegram_enabled": True, "telegram_bot_token": "TOKEN_A", "telegram_chat_id": "CHAT_A"}
+TG_B = {"telegram_enabled": False, "telegram_bot_token": "TOKEN_B", "telegram_chat_id": "CHAT_B"}
 LOCAL = {
     "rr": "2", "magic_number": "111", "mt5_path": "C:/MT5_A/terminal64.exe", "ai_threads": "2", **TG_A,
     "last_active_tab": "XAUUSD", "bottom_panel_height": 240, "auto_running_profiles": ["XAUUSD"],
@@ -39,7 +37,7 @@ MACHINE = set(A.MACHINE_LOCAL_KEYS) | set(A.MACHINE_LOCAL_STATE_KEYS)
 class TestPure(unittest.TestCase):
     def test_section5_telegram_is_machine_local(self):
         self.assertTrue(set(A.SETTINGS_SECTION_MAP[5][1]) <= set(A.MACHINE_LOCAL_KEYS))
-        self.assertTrue({"magic_number", "mt5_path", "ai_threads"} <= set(A.MACHINE_LOCAL_KEYS))
+        self.assertTrue({"mt5_path"} <= set(A.MACHINE_LOCAL_KEYS))
 
     def test_strip_removes_machine_keys_without_mutating(self):
         src = copy.deepcopy(OTHER)
@@ -53,17 +51,16 @@ class TestPure(unittest.TestCase):
 
     def test_merge_keeps_this_machine(self):
         out = A._merge_machine_local(copy.deepcopy(OTHER), copy.deepcopy(LOCAL))
-        self.assertEqual(out["profiles"]["XAUUSD"]["magic_number"], "111")
-        self.assertEqual(out["profiles"]["BTCUSD"]["magic_number"], "112")
         self.assertEqual(out["profiles"]["XAUUSD"]["mt5_path"], "C:/MT5_A/terminal64.exe")
-        self.assertEqual(out["profiles"]["BTCUSD"]["ai_threads"], "2")
+        self.assertEqual(out["profiles"]["BTCUSD"]["mt5_path"], "C:/MT5_A/terminal64.exe")
+        self.assertEqual(out["profiles"]["BTCUSD"]["telegram_bot_token"], "TOKEN_A")
         self.assertEqual(out["profiles"]["XAUUSD"]["rr"], "3")  # thông số chiến lược lấy theo file
         self.assertEqual((out["last_active_tab"], out["bottom_panel_height"], out["auto_running_profiles"]),
                          ("XAUUSD", 240, ["XAUUSD"]))
         # máy mới chưa có cài đặt -> bỏ khóa (nạp dùng mặc định), không lấy giá trị máy khác
         fresh = A._merge_machine_local(copy.deepcopy(OTHER), {})
         self.assertFalse(MACHINE & set(fresh))
-        self.assertNotIn("magic_number", fresh["profiles"]["XAUUSD"])
+        self.assertNotIn("mt5_path", fresh["profiles"]["XAUUSD"])
         # file lạ: profiles không phải dict -> không lỗi
         self.assertEqual(A._merge_machine_local({"profiles": [1]}, LOCAL)["profiles"], [1])
 
@@ -111,12 +108,12 @@ class TestExportImport(unittest.TestCase):
         self.write(self.sf, LOCAL)
         self.app.active_profile_key = "BTCUSD"
         src = os.path.join(self.tmp, "BTC_settings_x.json")
-        self.write(src, {"profile": "BTCUSD", "profiles": {"BTCUSD": {"rr": "3", "magic_number": "998", **TG_B}}})
+        self.write(src, {"profile": "BTCUSD", "profiles": {"BTCUSD": {"rr": "3", "mt5_path": "D:/Other/terminal64.exe", **TG_B}}})
         with mock.patch.object(b.filedialog, "askopenfilename", return_value=src):
             self.app.import_settings_file()
         data = self.read(self.sf)
         self.assertEqual(data["profiles"]["BTCUSD"]["rr"], "3")
-        self.assertEqual(data["profiles"]["BTCUSD"]["magic_number"], "112")  # Magic giữ của máy này
+        self.assertEqual(data["profiles"]["BTCUSD"]["mt5_path"], "C:/MT5_A/terminal64.exe")  # đường dẫn MT5 giữ của máy này
         self.assertEqual({k: data["profiles"]["BTCUSD"][k] for k in TG_A}, TG_A)  # Telegram giữ của máy này
         self.assertEqual(data["profiles"]["XAUUSD"], LOCAL["profiles"]["XAUUSD"])  # tab Vàng không đổi
         self.app.load_user_settings.assert_called_once()
@@ -146,9 +143,9 @@ class TestExportImport(unittest.TestCase):
         data = self.read(self.sf)
         self.assertEqual(data["profiles"]["XAUUSD"]["rr"], "3")
         self.assertEqual(data["profiles"]["XAUUSD"]["be_trigger_r"], "1.2")
-        self.assertEqual(data["profiles"]["XAUUSD"]["magic_number"], "111")
+        self.assertEqual(data["profiles"]["XAUUSD"]["mt5_path"], "C:/MT5_A/terminal64.exe")
         self.assertEqual(data["profiles"]["BTCUSD"], LOCAL["profiles"]["BTCUSD"])  # tab BTC không đổi
-        self.assertEqual((data["magic_number"], data["last_active_tab"], data["auto_running_profiles"]), ("111", "XAUUSD", ["XAUUSD"]))
+        self.assertEqual((data["mt5_path"], data["last_active_tab"]), ("C:/MT5_A/terminal64.exe", "XAUUSD"))
 
     def test_import_on_fresh_machine_uses_defaults(self):
         src = os.path.join(self.tmp, "may_khac.json")
@@ -157,7 +154,7 @@ class TestExportImport(unittest.TestCase):
             self.app.import_settings_file()
         data = self.read(self.sf)
         self.assertFalse(MACHINE & set(data))
-        self.assertNotIn("magic_number", data["profiles"]["XAUUSD"])
+        self.assertNotIn("mt5_path", data["profiles"]["XAUUSD"])
         self.assertEqual(data["profiles"]["XAUUSD"]["rr"], "3")
         self.assertNotIn("BTCUSD", data["profiles"])  # không chép tab BTC của máy khác
 
