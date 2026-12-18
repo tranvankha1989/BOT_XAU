@@ -1,6 +1,6 @@
 {
-  "version": "1.4.33",
+  "version": "1.5.0",
   "name": "Trading AI PRO by Kha Tran Design",
-  "release_date": "2026-12-17",
-  "description": "Phiên bản v1.4.33 (Siêu Scalp: ô mới 'Tách 2 lệnh'):\n- Bật ô 'Tách 2 lệnh' (Mục 8, nhóm GỒNG LỆNH VÀ TRƯỢT SL): mỗi bên đặt 2 lệnh chờ cùng giá, mỗi lệnh nửa lot (0.05 = A 0.02 + B 0.03).\n- Lệnh A: không TP, giữ SL ban đầu tới khi lãi đủ 1R, rồi trượt SL bám giá theo ô 'Trượt SL bám giá': giá đi xa thì lãi thêm.\n- Lệnh B: không trượt SL, lãi đủ N R (ô 'Lãi đủ N R thì SL về Entry + BE+', mặc định 2R) thì SL về Entry + BE+, chờ chạm TP (ô TP) hoặc SL.\n- Bên này khớp thì hủy 2 lệnh chờ bên kia. Lệnh A đã khóa SL từ Entry (hoặc đã đóng) thì vào cặp mới.\n- Cần lot từ 0.02 và ô trượt SL > 0, nếu không bot đặt 1 lệnh mỗi bên như cũ. Bật ô thì ô 'Chốt 50% tại 1R' và các ô không dùng bị làm mờ."
+  "release_date": "2026-12-18",
+  "description": "Phiên bản v1.5.0 (BỎ BOT TỰ ĐỘNG, chỉ còn quản lý lệnh tay và copy kèo Telegram):\n- Đã xóa bot AI Kronos, Buy Sell 2 đầu / Siêu Scalp, tab Backtest và lệnh ảo (cả giao diện lẫn code).\n- Còn lại: Mục 1 cơ bản, Mục 5 Telegram, Mục 6 Lệnh tay, Mục 7 Copy kèo, biểu đồ, Lịch sử + Excel, Báo cáo và cảnh báo giá Telegram.\n- Bảng dưới: LỆNH TAY | COPY KÈO | LỊCH SỬ | NHẬT KÝ. Đổi biểu đồ Vàng / BTC bằng nút trên thanh biểu đồ.\n- Lịch sử luôn hiện mọi lệnh tay và lệnh copy. Telegram chỉ còn nút Báo cáo (+ nút copy kèo khi bật).\n- Lệnh bot cũ còn mở trên MT5 sẽ không được quản lý nữa: hãy tự đóng hoặc tự đặt SL/TP trước khi cập nhật."
 }
