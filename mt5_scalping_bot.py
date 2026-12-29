@@ -151,7 +151,7 @@ PARAM_HELP_GUIDE = {
     },
     "manual_pip": {
         "title": "1 pip = ? giá",
-        "what_is_it": "Cỡ 1 pip của mã này tính theo giá. Các ô Mục 6, Mục 7 (Copy kèo dùng cỡ pip của Vàng) và Mục 8 gõ theo PIP, bot đổi ra giá theo ô này. Chữ nhỏ '=... giá' cạnh mỗi ô là giá trị bot dùng thật.\n- Đổi ô này thì số pip trên các ô hiện lại theo cỡ mới, mức giá bot dùng KHÔNG đổi.",
+        "what_is_it": "Cỡ 1 pip của mã này tính theo giá. Các ô Mục 3, Mục 4 (Copy kèo dùng cỡ pip của Vàng) gõ theo PIP, bot đổi ra giá theo ô này. Chữ nhỏ '=... giá' cạnh mỗi ô là giá trị bot dùng thật.\n- Đổi ô này thì số pip trên các ô hiện lại theo cỡ mới, mức giá bot dùng KHÔNG đổi.",
         "how_to_set": "- Vàng 0.1 (1 giá = 10 pip), BTC 1, Dầu 0.01 (Mặc định).\n- Sàn tính pip khác thì sửa theo sàn."
     },
     "manual_be_plus": {
@@ -176,12 +176,12 @@ PARAM_HELP_GUIDE = {
     },
     "sigcopy_enabled": {
         "title": "Copy kèo từ nhóm Telegram",
-        "what_is_it": "Bot đọc tin bắn kèo của admin trong một nhóm Telegram (vd 'Sell / Entry 3621 3623 / SL 3633 / TP 3610 - 3566') và tự vào lệnh Vàng (mã tab XAUUSD) theo tin đó.\n- Bot KHÔNG BAO GIỜ gửi tin vào nhóm bắn kèo; mọi thông báo gửi vào 'ID nhóm chat' của bạn (Mục 5) hoặc chat riêng.\n- Chỉ vào khi đọc rõ chiều BUY/SELL, giá vào và SL đúng phía. TP nằm sai phía bị bỏ.\n- Lệnh copy có Magic riêng (20261201): bot AI và tab LỆNH TAY không đụng tới.\n- Chạy cả khi bot AI đang dừng, chỉ cần app mở, Telegram bật (Mục 5) và kết nối MT5.",
+        "what_is_it": "Bot đọc tin bắn kèo của admin trong một nhóm Telegram (vd 'Sell / Entry 3621 3623 / SL 3633 / TP 3610 - 3566') và tự vào lệnh Vàng (mã tab XAUUSD) theo tin đó.\n- Bot KHÔNG BAO GIỜ gửi tin vào nhóm bắn kèo; mọi thông báo gửi vào 'ID nhóm chat' của bạn (Mục 2) hoặc chat riêng.\n- Chỉ vào khi đọc rõ chiều BUY/SELL, giá vào và SL đúng phía. TP nằm sai phía bị bỏ.\n- Lệnh copy có Magic riêng (20261201): bot AI và tab LỆNH TAY không đụng tới.\n- Chạy cả khi bot AI đang dừng, chỉ cần app mở, Telegram bật (Mục 2) và kết nối MT5.",
         "how_to_set": "- Trước tiên: @BotFather -> /setprivacy -> chọn bot -> Disable, rồi xóa bot khỏi nhóm và thêm lại.\n- Thử trên tài khoản DEMO vài ngày, xem bot đọc tin có đúng không rồi mới dùng tài khoản thật.\n- Mặc định TẮT."
     },
     "sigcopy_group_id": {
         "title": "ID nhóm bắn kèo",
-        "what_is_it": "ID của nhóm Telegram có admin bắn kèo (số âm, dạng -100...). Khác với 'ID nhóm chat' ở Mục 5 (nhóm riêng của bạn nhận thông báo).",
+        "what_is_it": "ID của nhóm Telegram có admin bắn kèo (số âm, dạng -100...). Khác với 'ID nhóm chat' ở Mục 2 (nhóm riêng của bạn nhận thông báo).",
         "how_to_set": "- Để trống rồi bật Telegram: khi có tin trong nhóm, nhật ký app ghi dòng '[Copy kèo] Bot đang ở nhóm ... ID -100...' -> chép số đó dán vào đây.\n- KHÔNG dùng @getidsbot trong nhóm người khác (bot đó sẽ nhắn vào nhóm)."
     },
     "sigcopy_sender_ids": {
@@ -236,12 +236,12 @@ PARAM_HELP_GUIDE = {
     },
     "sigcopy_admin_buttons": {
         "title": "Cho admin nhóm bấm nút copy kèo",
-        "what_is_it": "Bật: admin trong nhóm Telegram của bạn (ô 'ID nhóm chat' Mục 5) bấm được các nút Dời BE / Chốt 50% / Đóng hết / Đóng/Hủy BUY / Đóng/Hủy SELL (Đóng hết đóng cả lệnh copy kèo + lệnh tay Vàng và hủy lệnh chờ; Đóng/Hủy BUY, SELL chỉ làm với lệnh và lệnh chờ đúng chiều đó). Tin báo kết quả ghi tên người bấm. Tắt: chỉ người có ID ở ô 'ID người điều khiển' Mục 5 bấm được. Bật/tắt bot và các lệnh khác luôn chỉ người có ID.",
+        "what_is_it": "Bật: admin trong nhóm Telegram của bạn (ô 'ID nhóm chat' Mục 2) bấm được các nút Dời BE / Chốt 50% / Đóng hết / Đóng/Hủy BUY / Đóng/Hủy SELL (Đóng hết đóng cả lệnh copy kèo + lệnh tay Vàng và hủy lệnh chờ; Đóng/Hủy BUY, SELL chỉ làm với lệnh và lệnh chờ đúng chiều đó). Tin báo kết quả ghi tên người bấm. Tắt: chỉ người có ID ở ô 'ID người điều khiển' Mục 2 bấm được. Bật/tắt bot và các lệnh khác luôn chỉ người có ID.",
         "how_to_set": "- Tắt (Mặc định)."
     },
     "sigcopy_all_buttons": {
         "title": "Cho MỌI thành viên nhóm bấm nút copy kèo",
-        "what_is_it": "Bật: BẤT KỲ ai trong nhóm Telegram của bạn (ô 'ID nhóm chat' Mục 5) bấm được các nút Dời BE / Chốt 50% / Đóng hết / Đóng/Hủy BUY / Đóng/Hủy SELL dưới tin bot gửi trong nhóm đó, không cần là admin. Đóng hết đóng cả lệnh copy kèo + lệnh tay Vàng và hủy lệnh chờ; Đóng/Hủy BUY, SELL chỉ làm với chiều đó. Tin báo kết quả ghi tên người bấm. Bật/tắt bot và các lệnh khác vẫn chỉ người có ID ở ô 'ID người điều khiển'.",
+        "what_is_it": "Bật: BẤT KỲ ai trong nhóm Telegram của bạn (ô 'ID nhóm chat' Mục 2) bấm được các nút Dời BE / Chốt 50% / Đóng hết / Đóng/Hủy BUY / Đóng/Hủy SELL dưới tin bot gửi trong nhóm đó, không cần là admin. Đóng hết đóng cả lệnh copy kèo + lệnh tay Vàng và hủy lệnh chờ; Đóng/Hủy BUY, SELL chỉ làm với chiều đó. Tin báo kết quả ghi tên người bấm. Bật/tắt bot và các lệnh khác vẫn chỉ người có ID ở ô 'ID người điều khiển'.",
         "how_to_set": "- Tắt (Mặc định). Chỉ bật khi nhóm toàn người tin cậy: thành viên mới vào nhóm cũng bấm Đóng hết được."
     },
     "sigcopy_follow_be_msg": {
@@ -843,6 +843,8 @@ class KronosDesktopApp:
         self.root.after(2000, self._check_update_on_startup)
         # Bơm hàng đợi giao diện của luồng nền + luồng canh treo giao diện (chỉ ghi log chẩn đoán)
         self.root.after(30, self._ui_queue_pump)
+        # Chụp ô Telegram Mục 2 mỗi giây cho luồng nghe lệnh / gửi tin (không bắt luồng nền chờ giao diện, 29/12/2026)
+        self.root.after(20, self._tg_cfg_pump)
         threading.Thread(target=self._ui_freeze_watchdog_loop, daemon=True).start()
 
     def _create_empty_profile_ctx(self, profile_key: str) -> dict:
@@ -1941,11 +1943,11 @@ class KronosDesktopApp:
             command=lambda: self.reset_section_settings(1)
         ).pack(fill=tk.X, pady=(6, 2))
 
-        # Mục 5: 5. Thông báo & Điều khiển Telegram (Mặc định thu gọn)
+        # Mục 2: 5. Thông báo & Điều khiển Telegram (Mặc định thu gọn)
         sec5 = CollapsibleSection(
-            menu_body, "5. Thông báo Telegram", initially_open=False,
+            menu_body, "2. Thông báo Telegram", initially_open=False,
             group_list=self.accordion_sections,
-            on_reset=lambda: self.reset_section_settings(5)
+            on_reset=lambda: self.reset_section_settings(2)
         )
         self.telegram_enabled_var = tk.BooleanVar(value=False)
         self._add_checkbutton(sec5.content, "Bật thông báo Telegram:", self.telegram_enabled_var, help_key="telegram_enabled")
@@ -1972,17 +1974,17 @@ class KronosDesktopApp:
         tg_hint_lbl.pack(fill=tk.X, pady=(2, 4))
 
         tk.Button(
-            sec5.content, text="↺ Khôi phục mặc định Mục 5 (Telegram)", bg="#161e2e", fg="#94a3b8",
+            sec5.content, text="↺ Khôi phục mặc định Mục 2 (Telegram)", bg="#161e2e", fg="#94a3b8",
             activebackground="#25334c", activeforeground=GOLD_ACCENT,
             font=("Segoe UI", 7, "bold"), relief=tk.FLAT, pady=2, cursor="hand2",
-            command=lambda: self.reset_section_settings(5)
+            command=lambda: self.reset_section_settings(2)
         ).pack(fill=tk.X, pady=(4, 2))
 
-        # Mục 6 (Lệnh tay) + Mục 7 (Copy kèo): cài đặt chuyển từ tab dưới lên menu (01/12/2026)
+        # Mục 3 (Lệnh tay) + Mục 4 (Copy kèo): cài đặt chuyển từ tab dưới lên menu (01/12/2026)
         try:
             self._build_menu_manual_sigcopy(menu_body)
         except Exception as _e:
-            self._write_file_log(f"[MENU] Không dựng được Mục 6/7: {_e}", is_error=True)
+            self._write_file_log(f"[MENU] Không dựng được Mục 3/4: {_e}", is_error=True)
 
         # KHỐI LƯU CÀI ĐẶT DUY NHẤT Ở ĐÁY CÙNG MENU TRÁI (DƯỚI CÙNG GIAO DIỆN)
         save_card = tk.Frame(left_panel, bg="#121722", padx=8, pady=6, highlightthickness=1, highlightbackground="#263147")
@@ -2948,7 +2950,7 @@ class KronosDesktopApp:
             self.show_toast("Không thể lưu file cài đặt!", is_error=True, duration_ms=3000)
 
     # Thông số riêng từng máy: KHÔNG chép khi Xuất / Nhập file cấu hình (người dùng yêu cầu 19/11, tránh đè dữ liệu máy khác):
-    # đường dẫn MT5 (Mục 1) và toàn bộ Mục 5 Telegram (mỗi máy giữ bot / nhóm Telegram riêng)
+    # đường dẫn MT5 (Mục 1) và toàn bộ Mục 2 Telegram (mỗi máy giữ bot / nhóm Telegram riêng)
     MACHINE_LOCAL_KEYS = ("mt5_path", "telegram_enabled", "telegram_bot_token", "telegram_chat_id", "telegram_admin_ids")
     # Trạng thái riêng từng máy (tab đang mở, chiều cao bảng dưới, bot đang chạy tự động để bật lại sau cập nhật): cũng không chép
     MACHINE_LOCAL_STATE_KEYS = ("last_active_tab", "bottom_panel_height", "auto_running_profiles", "show_panels")
@@ -3261,7 +3263,7 @@ class KronosDesktopApp:
     # Danh sách khóa cấu hình theo từng Mục của menu (nút Khôi phục mặc định + bảng thông số Backtest dùng chung)
     SETTINGS_SECTION_MAP = {
         1: ("Mục 1: Cài đặt cơ bản", ["symbol", "mt5_path", "chart_view_bars"]),
-        5: ("Mục 5: Thông báo & Điều khiển Telegram", ["telegram_enabled", "telegram_bot_token", "telegram_chat_id", "telegram_admin_ids"]),
+        2: ("Mục 2: Thông báo & Điều khiển Telegram", ["telegram_enabled", "telegram_bot_token", "telegram_chat_id", "telegram_admin_ids"]),
     }
 
     def _get_effective_defaults(self, pk: str) -> dict:
@@ -3514,7 +3516,7 @@ class KronosDesktopApp:
             sg = str((self.__dict__.get("_sigcopy_snap") or {}).get("group_id", "")).strip()
             if sg and isinstance(data, dict) and str(data.get("chat_id", "")).strip() == sg and not str(method).startswith("get"):
                 self._tg_diag("sigcopy_block", "Đã CHẶN 1 tin định gửi vào nhóm bắn kèo (bot không nói gì trong nhóm đó). "
-                                               "Kiểm tra ô 'ID nhóm chat' Mục 5 không được trùng ID nhóm bắn kèo.", 300.0)
+                                               "Kiểm tra ô 'ID nhóm chat' Mục 2 không được trùng ID nhóm bắn kèo.", 300.0)
                 return None
         except Exception:
             pass
@@ -3529,7 +3531,6 @@ class KronosDesktopApp:
         except Exception:
             pass
         req_body = json.dumps(data).encode("utf-8") if data else None
-        req = urllib.request.Request(url, data=req_body, headers=headers)
         ctx = None
         try:
             import ssl
@@ -3538,11 +3539,116 @@ class KronosDesktopApp:
             pass
         self._tg_tls_set("", "")
         try:
-            with urllib.request.urlopen(req, context=ctx, timeout=timeout) as resp:
-                return json.loads(resp.read().decode("utf-8"))
+            return json.loads(self._tg_http_post(url, req_body, headers, ctx, timeout).decode("utf-8"))
         except Exception as e:
             self._tg_note_error(method, e, clean_token)
             return None
+
+    # Ô Telegram Mục 2 mà luồng nền cần (khóa _tg_cfg -> tên biến Tk)
+    _TG_CFG_VARS = {"enabled": "telegram_enabled_var", "bot_token": "telegram_bot_token_var",
+                    "chat_id": "telegram_chat_id_var", "admin_ids": "telegram_admin_ids_var"}
+
+    def _tg_cfg(self, key: str):
+        """Ô Telegram Mục 2: 'enabled' -> bool; 'bot_token' / 'chat_id' / 'admin_ids' -> chữ đã bỏ khoảng trắng 2 đầu.
+        Luồng giao diện đọc thẳng ô; luồng nền đọc bản chụp _tg_cfg_snap (_tg_cfg_pump chụp mỗi giây) vì luồng nền đọc ô Tk
+        phải chờ luồng giao diện rảnh -> nghe lệnh / gửi tin Telegram chậm (29/12/2026). Chưa có bản chụp thì đọc thẳng ô."""
+        if threading.current_thread() is not threading.main_thread():
+            snap = self.__dict__.get("_tg_cfg_snap")
+            if isinstance(snap, dict) and key in snap:
+                return snap[key]
+        try:
+            var = getattr(self, self._TG_CFG_VARS[key], None)
+            val = var.get() if var is not None else ""
+        except Exception:
+            val = ""
+        return bool(val) if key == "enabled" else str(val or "").strip()
+
+    def _tg_cfg_pump(self):
+        """Luồng giao diện: chụp ô Telegram Mục 2 mỗi giây cho luồng nền (_tg_cfg)."""
+        if getattr(self, "_app_closing", False):
+            return
+        try:
+            self._tg_cfg_snap = {k: self._tg_cfg(k) for k in self._TG_CFG_VARS}
+        except Exception:
+            pass
+        try:
+            self.root.after(1000, self._tg_cfg_pump)
+        except Exception:
+            pass
+
+    def _tg_bg(self, fn, *args):
+        """Chạy việc lâu (soạn báo cáo) ở luồng riêng để luồng nghe lệnh Telegram nghe tiếp ngay (29/12/2026)."""
+        threading.Thread(target=fn, args=args, daemon=True).start()
+
+    def _tg_send_report(self, token: str, chat_id: str):
+        """Soạn + gửi Báo cáo (nút Báo cáo, /stats). Chạy ở luồng riêng qua _tg_bg."""
+        try:
+            self._telegram_send_with_keyboard(token, chat_id, self._generate_telegram_stats_report())
+        except Exception as e:
+            self._tg_diag("report_exc", f"Lỗi soạn/gửi báo cáo: {type(e).__name__}: {str(e)[:120]}", 60.0)
+
+    # Chỉ dùng lại kết nối Telegram vừa dùng trong khoảng này (giây)
+    _TG_KEEPALIVE_S = 50.0
+
+    def _tg_http_drop(self, tls):
+        conn = getattr(tls, "conn", None)
+        tls.conn = None
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+    def _tg_http_post(self, url: str, body, headers: dict, ctx, timeout: float) -> bytes:
+        """Gửi 1 yêu cầu tới Telegram, GIỮ kết nối để lần sau dùng lại (khỏi kết nối + bắt tay TLS mỗi lần; 29/12/2026).
+        Mỗi luồng 1 kết nối riêng. Lỗi đổi về đúng kiểu như urllib để _tg_note_error phân loại như cũ:
+        URLError = lỗi trước khi gửi xong (chưa gửi đi); lỗi lúc chờ trả lời giữ nguyên (TimeoutError = đã gửi, Telegram chậm);
+        HTTPError = Telegram trả mã lỗi."""
+        import http.client
+        import io
+        import select
+        from urllib.parse import urlsplit
+        u = urlsplit(url)
+        path = u.path + (("?" + u.query) if u.query else "")
+        tls = self.__dict__.setdefault("_tg_http_tls", threading.local())
+        for attempt in (0, 1):
+            conn = getattr(tls, "conn", None)
+            reused = False
+            if (conn is not None and conn.sock is not None and getattr(tls, "host", "") == u.netloc
+                    and time.monotonic() - float(getattr(tls, "used", 0.0)) < self._TG_KEEPALIVE_S):
+                try:
+                    # Đọc được ngay (thường là EOF) = Telegram đã đóng kết nối -> không dùng lại
+                    reused = not select.select([conn.sock], [], [], 0)[0]
+                except Exception:
+                    reused = False
+            if not reused:
+                self._tg_http_drop(tls)
+                conn = http.client.HTTPSConnection(u.hostname, u.port or 443, timeout=timeout, context=ctx)
+                tls.conn, tls.host = conn, u.netloc
+            conn.timeout = timeout
+            try:
+                if conn.sock is not None:
+                    conn.sock.settimeout(timeout)
+                conn.request("POST" if body is not None else "GET", path, body=body, headers=headers)
+            except Exception as e:
+                self._tg_http_drop(tls)
+                if reused and attempt == 0:
+                    continue  # kết nối cũ hỏng khi gửi: thử lại 1 lần bằng kết nối mới
+                raise urllib.error.URLError(e)
+            try:
+                resp = conn.getresponse()
+                data = resp.read()
+            except Exception:
+                self._tg_http_drop(tls)
+                raise
+            if resp.will_close:
+                self._tg_http_drop(tls)
+            else:
+                tls.used = time.monotonic()
+            if not (200 <= int(resp.status) < 300):
+                raise urllib.error.HTTPError(url, int(resp.status), str(resp.reason), resp.headers, io.BytesIO(data))
+            return data
+        raise urllib.error.URLError("không kết nối được máy chủ Telegram")
 
     # Icon/emoji bị bỏ khỏi tin Telegram; giữ lại 🟢 (U+1F7E2) và 🔴 (U+1F534). Không đụng →, ≤, ≥, •, ·, ─.
     _TG_ICON_RE = re.compile(
@@ -3580,10 +3686,7 @@ class KronosDesktopApp:
 
     def _tg_admin_id_list(self) -> list:
         """ID tài khoản Telegram cá nhân được BẬT/TẮT bot (ô 'ID người điều khiển', cách nhau dấu phẩy/khoảng trắng), giữ thứ tự."""
-        try:
-            raw = str(getattr(self, "telegram_admin_ids_var", None).get() if getattr(self, "telegram_admin_ids_var", None) else "")
-        except Exception:
-            raw = ""
+        raw = self._tg_cfg("admin_ids")
         out = []
         for x in re.split(r"[\s,;]+", raw.strip()):
             if re.fullmatch(r"-?\d+", x or "") and x not in out:
@@ -3595,10 +3698,7 @@ class KronosDesktopApp:
 
     def _tg_target_chat_id(self) -> str:
         """Nơi bot gửi tin: 'ID nhóm chat' nếu có; để trống thì gửi riêng cho ID người điều khiển ĐẦU TIÊN; không có cả hai -> ''."""
-        try:
-            cid = str(getattr(self, "telegram_chat_id_var", None).get() if getattr(self, "telegram_chat_id_var", None) else "").strip()
-        except Exception:
-            cid = ""
+        cid = self._tg_cfg("chat_id")
         if cid:
             return cid
         admins = self._tg_admin_id_list()
@@ -3614,10 +3714,7 @@ class KronosDesktopApp:
         # Ô 'ID nhóm chat' TRỐNG (người dùng yêu cầu 01/12/2026: bot nằm trong nhóm người khác, không được nói trong nhóm):
         # người điều khiển gõ lệnh trong nhóm vẫn nhận, bot trả lời vào chat riêng (chat_id = ID người điều khiển)
         if admin_ok and str(msg_chat).startswith("-"):
-            try:
-                grp = str(getattr(self, "telegram_chat_id_var", None).get() if getattr(self, "telegram_chat_id_var", None) else "").strip()
-            except Exception:
-                grp = ""
+            grp = self._tg_cfg("chat_id")
             return not grp
         return False
 
@@ -3633,7 +3730,7 @@ class KronosDesktopApp:
     def _tg_deny_control_text(self, chat_id: str) -> str:
         if self._tg_admin_ids():
             return "Chỉ chủ bot được ra lệnh cho bot."
-        return "Chưa điền 'ID người điều khiển' (Mục 5) nên trong nhóm không ai được ra lệnh cho bot."
+        return "Chưa điền 'ID người điều khiển' (Mục 2) nên trong nhóm không ai được ra lệnh cho bot."
 
     def _tg_note_error(self, method: str, e: Exception, token: str = ""):
         """Ghi lý do lỗi khi gọi Telegram (chỉ chẩn đoán). Mỗi (lệnh API, lý do) tối đa 1 dòng/120s.
@@ -3810,7 +3907,7 @@ class KronosDesktopApp:
             t0 = time.monotonic()
             n = 0
             while not getattr(self, "_app_closing", False):
-                token = str(getattr(self, "telegram_bot_token_var", tk.StringVar()).get()).strip()
+                token = self._tg_cfg("bot_token")
                 chat_id = self._tg_target_chat_id()  # ID nhóm chat, trống -> gửi riêng ID người điều khiển
                 if not (token and chat_id):
                     break
@@ -3871,12 +3968,11 @@ class KronosDesktopApp:
         while not getattr(self, "_app_closing", False) and gen == getattr(self, "_tg_poll_gen", gen):
             try:
                 self._tg_poll_beat = time.time()
-                en_var = getattr(self, "telegram_enabled_var", None)
-                if not (en_var and en_var.get()):
+                if not self._tg_cfg("enabled"):
                     time.sleep(3)
                     continue
 
-                token = str(getattr(self, "telegram_bot_token_var", tk.StringVar()).get()).strip()
+                token = self._tg_cfg("bot_token")
                 chat_id = self._tg_target_chat_id()  # ID nhóm chat, trống -> gửi riêng ID người điều khiển
                 if not token or not chat_id:
                     time.sleep(3)
@@ -3962,9 +4058,9 @@ class KronosDesktopApp:
         msg_id = msg_obj.get("message_id")
         cq_from = str((cq.get("from") or {}).get("id", ""))
         if data in dict((d, t) for t, d in self.SIGCOPY_BUTTONS) or data in self._SIGCOPY_CONFIRM:
-            # Admin nhóm Telegram của bạn cũng bấm được 3 nút này (người dùng chọn 01/12/2026); việc khác vẫn chỉ ID Mục 5
+            # Admin nhóm Telegram của bạn cũng bấm được 3 nút này (người dùng chọn 01/12/2026); việc khác vẫn chỉ ID Mục 2
             snap = self.__dict__.get("_sigcopy_snap") or {}
-            # Ô 'Cho MỌI thành viên nhóm bấm' (người dùng yêu cầu 01/12/2026): ai trong nhóm Mục 5 bấm cũng được
+            # Ô 'Cho MỌI thành viên nhóm bấm' (người dùng yêu cầu 01/12/2026): ai trong nhóm Mục 2 bấm cũng được
             cq_chat = str((msg_obj.get("chat") or {}).get("id", ""))
             in_grp = str(chat_id).startswith("-")
             grp_member = bool(snap.get("all_buttons")) and in_grp and cq_chat == str(chat_id)
@@ -3996,8 +4092,7 @@ class KronosDesktopApp:
                 "text": "📊 Đang cập nhật báo cáo...",
                 "show_alert": False
             })
-            report = self._generate_telegram_stats_report()
-            self._telegram_send_with_keyboard(token, chat_id, report)
+            self._tg_bg(self._tg_send_report, token, chat_id)
 
         elif data in ("tg_ai", "tg_toggle_xau", "tg_toggle_btc", "tg_stop_all", "tg_start_all"):
             # Nút của bot tự động trên tin cũ (đã bỏ 18/12/2026)
@@ -4064,8 +4159,7 @@ class KronosDesktopApp:
             self._telegram_send_with_keyboard(token, chat_id, welcome)
 
         elif norm_txt in ("thống kê", "/stats", "/status"):
-            report = self._generate_telegram_stats_report()
-            self._telegram_send_with_keyboard(token, chat_id, report)
+            self._tg_bg(self._tg_send_report, token, chat_id)
 
         elif norm_txt in self.SIGCOPY_CMD_CANCEL:
             n_rm = self._sigcopy_cancel_all()
@@ -6284,7 +6378,7 @@ class KronosDesktopApp:
         return "0" if t in ("", "-0") else t
 
     def _pip_size(self, pk: str) -> float:
-        """1 pip = bao nhiêu giá của mã pk (ô '1 pip = ? giá' Mục 6, người dùng yêu cầu 11/12/2026: ô Mục 6/7/8 gõ theo pip).
+        """1 pip = bao nhiêu giá của mã pk (ô '1 pip = ? giá' Mục 3, người dùng yêu cầu 11/12/2026: ô Mục 3/4 gõ theo pip).
         Luồng giao diện đọc ô và ghi bản chụp; luồng nền đọc bản chụp. Ô sai -> giá trị đúng gần nhất / mặc định."""
         snap = self.__dict__.setdefault("_pip_snap", {})
         if threading.current_thread() is threading.main_thread():
@@ -6463,7 +6557,7 @@ class KronosDesktopApp:
                 pass
 
     def _pip_refresh_all(self, *_a):
-        """Đổi ô '1 pip = ? giá' -> hiện lại số pip trên các ô Mục 6/7/8 (giá trị lưu theo giá không đổi)."""
+        """Đổi ô '1 pip = ? giá' -> hiện lại số pip trên các ô Mục 3/4 (giá trị lưu theo giá không đổi)."""
         for fn in list(self.__dict__.get("_pip_refresh", [])):
             try:
                 fn()
@@ -6637,7 +6731,7 @@ class KronosDesktopApp:
             self._write_file_log(f"[LỆNH TAY] Lỗi đổi mức báo từ Telegram: {e}", is_error=True)
 
     def _mm_set_apply(self, pk: str, changes: dict):
-        """Luồng giao diện: ghi ô Mục 6 theo lệnh Telegram 'set' rồi lưu như khi người dùng sửa ô."""
+        """Luồng giao diện: ghi ô Mục 3 theo lệnh Telegram 'set' rồi lưu như khi người dùng sửa ô."""
         try:
             v = self.manual_mgr_vars[pk]
             for k, val in changes.items():
@@ -6810,7 +6904,7 @@ class KronosDesktopApp:
             return False
 
     def _manual_mgr_symbol(self, pk: str) -> str:
-        """Mã của tab XAUUSD / BTCUSD (lệnh tay chỉ xét mã này). Dầu: mã gõ ở ô Mục 6 (không có tab hồ sơ)."""
+        """Mã của tab XAUUSD / BTCUSD (lệnh tay chỉ xét mã này). Dầu: mã gõ ở ô Mục 3 (không có tab hồ sơ)."""
         dflt = self.MANUAL_MGR_DEFAULTS.get(pk, {})
         if "symbol" in dflt:
             # Luồng nền (báo cáo Telegram) không đọc ô Tk: dùng bản chụp ghi ở luồng giao diện
@@ -7227,7 +7321,7 @@ class KronosDesktopApp:
             notes.append(f"- Lưu ý: quản lý lệnh tay {self.MANUAL_MGR_NAMES[pk]} đang TẮT (gõ set on để bật), bot chưa sửa lệnh")
         side = "BUY" if p.type == mt5.POSITION_TYPE_BUY else "SELL"
         self.log(f"[Lệnh tay {sym}] /quanly #{t}: bot nhận quản lý lệnh {side} này")
-        return (f"Bot nhận quản lý lệnh tay {side} #{t} ({sym})\n- Dời BE, trượt SL, chốt lời theo thông số Mục 6, "
+        return (f"Bot nhận quản lý lệnh tay {side} #{t} ({sym})\n- Dời BE, trượt SL, chốt lời theo thông số Mục 3, "
                 f"tính từ SL/TP hiện tại của lệnh\n- Bạn kéo SL/TP thì bot vẫn quản lý theo mức mới\n"
                 f"- Thôi quản lý: /giu {t}" + ("\n" + "\n".join(notes) if notes else ""))
 
@@ -7734,7 +7828,7 @@ class KronosDesktopApp:
         self._manual_mgr_tick()
 
     def _build_menu_manual_sigcopy(self, menu_body):
-        """Menu trái Mục 6 (Lệnh tay) và Mục 7 (Copy kèo): ô cài đặt chuyển từ 2 tab dưới lên menu (người dùng yêu cầu
+        """Menu trái Mục 3 (Lệnh tay) và Mục 4 (Copy kèo): ô cài đặt chuyển từ 2 tab dưới lên menu (người dùng yêu cầu
         01/12/2026). Dùng chung biến manual_mgr_vars / sigcopy_vars, đổi ô là lưu ngay như trước (không theo nút Lưu,
         không theo ổ khóa thông số, không xuất/nhập theo tab)."""
         def _row(parent, label, hkey):
@@ -7791,7 +7885,7 @@ class KronosDesktopApp:
             tk.Label(parent, text=text, bg=PANEL_BG, fg="#64748b", font=("Segoe UI", 7, "italic"), justify=tk.LEFT,
                      anchor="w", wraplength=420).pack(fill=tk.X, pady=(2, 4))
 
-        sec6 = CollapsibleSection(menu_body, "6. Lệnh tay (quản lý lệnh bạn tự vào)", initially_open=False,
+        sec6 = CollapsibleSection(menu_body, "3. Lệnh tay (quản lý lệnh bạn tự vào)", initially_open=False,
                                   group_list=self.accordion_sections)
         on_m = self._manual_mgr_on_change
 
@@ -7852,7 +7946,7 @@ class KronosDesktopApp:
                 v["symbol"].trace_add("write", _on_mm_sym)
                 if getattr(ent_sym_m, "_kr_buf", None) is not None:
                     ent_sym_m._kr_buf.trace_add("write", _on_mm_sym)
-            # Ô Mục 6/7/8 gõ theo pip (người dùng yêu cầu 11/12/2026): cỡ 1 pip mỗi mã tùy sàn
+            # Ô Mục 3/4 gõ theo pip (người dùng yêu cầu 11/12/2026): cỡ 1 pip mỗi mã tùy sàn
             ent_pip_m = _entry(body, "1 pip = ? giá:", v["pip"], "manual_pip", on_m)
             v["pip"].trace_add("write", self._pip_refresh_all)
             if getattr(ent_pip_m, "_kr_buf", None) is not None:
@@ -7873,7 +7967,6 @@ class KronosDesktopApp:
             tk.Frame(body, bg="#273244", height=1).pack(fill=tk.X, pady=(4, 2))
             _opt(body, "Lệnh lãi gánh SL lệnh vào sau", v["cover"], "manual_cover", on_m)
             _opt(body, "Chỉ quản lý lệnh chưa có SL/TP", v["own_only"], "manual_own_only", on_m)
-            # Lệnh chờ 2 đầu: nút + ô đã dời sang Mục 8 (người dùng chọn 08/12/2026), Mục 6 chỉ còn lệnh tay
         # Cài đặt chung cho cả 3 mã
         common = tk.Frame(sec6.content, bg=PANEL_BG, highlightthickness=1, highlightbackground="#334155",
                           highlightcolor="#334155")
@@ -7887,7 +7980,7 @@ class KronosDesktopApp:
         _note(sec6.content, "Chỉ xét lệnh bạn tự vào trên MT5/điện thoại (Magic = 0). Đổi ô là lưu ngay. "
                             "Bảng lệnh và trạng thái xem ở tab LỆNH TAY phía dưới.")
 
-        sec7 = CollapsibleSection(menu_body, "7. Copy kèo Telegram", initially_open=False, group_list=self.accordion_sections)
+        sec7 = CollapsibleSection(menu_body, "4. Copy kèo Telegram", initially_open=False, group_list=self.accordion_sections)
         sv, on_s = self.sigcopy_vars, self._sigcopy_on_change
         _check(sec7.content, "BẬT copy kèo (Vàng)", sv["enabled"], "sigcopy_enabled", on_s)
         _entry(sec7.content, "ID nhóm bắn kèo (trống = chỉ kèo gửi riêng):", sv["group_id"], "sigcopy_group_id", on_s, 15)
@@ -7945,7 +8038,7 @@ class KronosDesktopApp:
         last = self.__dict__.setdefault("_manual_mgr_last_on", {})
         for pk in self.MANUAL_MGR_DEFAULTS:
             last[pk] = bool(self.manual_mgr_vars[pk]["enabled"].get())
-        # Ô cài đặt ở Menu trái Mục 6; dòng gợi ý + đoạn mô tả dài đã bỏ (người dùng yêu cầu 01/12/2026), giải thích xem nút (?) ở menu
+        # Ô cài đặt ở Menu trái Mục 3; dòng gợi ý + đoạn mô tả dài đã bỏ (người dùng yêu cầu 01/12/2026), giải thích xem nút (?) ở menu
         self.manual_status_lbl = tk.Label(tab, text="", bg=PANEL_BG, fg="#94a3b8", font=("Segoe UI", 8, "bold"),
                                           anchor="w", padx=8)
         self.manual_status_lbl.pack(fill=tk.X, pady=(2, 0))
@@ -8027,7 +8120,7 @@ class KronosDesktopApp:
                         "cancel_on_tp1": False, "follow_be_msg": False,
                         # Cho admin nhóm Telegram bấm 3 nút Dời BE / Chốt 50% / Đóng hết (người dùng yêu cầu ô bật/tắt 01/12/2026)
                         "admin_buttons": False,
-                        # Cho MỌI thành viên nhóm Mục 5 bấm 3 nút đó (người dùng yêu cầu 01/12/2026)
+                        # Cho MỌI thành viên nhóm Mục 2 bấm 3 nút đó (người dùng yêu cầu 01/12/2026)
                         "all_buttons": False,
                         # Trượt SL theo bước giá sau TP của từng lệnh (người dùng yêu cầu 09/12/2026; 0 = tắt)
                         "trail_price": "0",
@@ -8129,7 +8222,7 @@ class KronosDesktopApp:
         except Exception:
             own = ""
         if gid and own == gid:
-            errs.append("ID nhóm bắn kèo TRÙNG 'ID nhóm chat' Mục 5: mọi thông báo sẽ bị chặn, hãy để Mục 5 là nhóm riêng của bạn")
+            errs.append("ID nhóm bắn kèo TRÙNG 'ID nhóm chat' Mục 2: mọi thông báo sẽ bị chặn, hãy để Mục 2 là nhóm riêng của bạn")
         return {"enabled": bool(v["enabled"].get()), "group_id": gid, "senders": senders, "n": n, "lot": lot,
                 "tp_mode": self.SIGCOPY_TP_MODES.get(str(v["tp_mode"].get()).strip(), "each"), "max_dev": max_dev,
                 "be_mode": self.SIGCOPY_BE_MODES.get(str(v["be_mode"].get()).strip(), "tp1"), "be_plus": be_plus,
@@ -8153,7 +8246,7 @@ class KronosDesktopApp:
             self.log(f"[Copy kèo] {one}")
             q = getattr(self, "_telegram_queue", None)
             if notify and q is not None:
-                q.put((text, None))  # tin Telegram không ghi "[COPY KÈO]" (người dùng yêu cầu 01/12/2026); dispatcher gửi vào ID nhóm chat Mục 5 / chat riêng, không bao giờ vào nhóm bắn kèo
+                q.put((text, None))  # tin Telegram không ghi "[COPY KÈO]" (người dùng yêu cầu 01/12/2026); dispatcher gửi vào ID nhóm chat Mục 2 / chat riêng, không bao giờ vào nhóm bắn kèo
         except Exception:
             pass
 
@@ -9619,7 +9712,7 @@ class KronosDesktopApp:
                 head = (f"Copy kèo {'BẬT' if cfg['enabled'] else 'TẮT'} | Mã {cfg['symbol'] or '---'} | "
                         f"Nhóm bắn kèo {cfg['group_id'] or 'không (nhận kèo gửi riêng cho bot)'} | {cfg['n']} lệnh x {cfg['lot']:g} lot")
                 if cfg["enabled"] and not tg_on:
-                    head += " | Telegram (Mục 5) đang TẮT: bot không nghe được tin"
+                    head += " | Telegram (Mục 2) đang TẮT: bot không nghe được tin"
                 head += (" | Không đọc được lệnh từ MT5" if rows is None else
                          f" | {len(rows) - len(pend or [])} lệnh copy đang mở, {len(pend or [])} lệnh chờ")
                 if cfg["errs"]:
@@ -9650,7 +9743,7 @@ class KronosDesktopApp:
     def _build_sigcopy_tab_ui(self, tab: tk.Frame):
         """Tab COPY KÈO: 2 dòng cài đặt, dòng trạng thái, bảng lệnh copy đang mở, danh sách kèo gần đây."""
         self.__dict__["_sigcopy_last_on"] = bool(self.sigcopy_vars["enabled"].get())
-        # Ô cài đặt ở Menu trái Mục 7; dòng gợi ý + đoạn mô tả dài đã bỏ (người dùng yêu cầu 01/12/2026), giải thích xem nút (?) ở menu
+        # Ô cài đặt ở Menu trái Mục 4; dòng gợi ý + đoạn mô tả dài đã bỏ (người dùng yêu cầu 01/12/2026), giải thích xem nút (?) ở menu
         self.sigcopy_status_lbl = tk.Label(tab, text="", bg=PANEL_BG, fg="#94a3b8", font=("Segoe UI", 8, "bold"), anchor="w", padx=8)
         self.sigcopy_status_lbl.pack(fill=tk.X, pady=(2, 0))
         body = tk.Frame(tab, bg=PANEL_BG)

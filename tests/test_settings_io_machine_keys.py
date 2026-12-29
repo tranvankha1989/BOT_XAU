@@ -36,7 +36,7 @@ MACHINE = set(A.MACHINE_LOCAL_KEYS) | set(A.MACHINE_LOCAL_STATE_KEYS)
 
 class TestPure(unittest.TestCase):
     def test_section5_telegram_is_machine_local(self):
-        self.assertTrue(set(A.SETTINGS_SECTION_MAP[5][1]) <= set(A.MACHINE_LOCAL_KEYS))
+        self.assertTrue(set(A.SETTINGS_SECTION_MAP[2][1]) <= set(A.MACHINE_LOCAL_KEYS))
         self.assertTrue({"mt5_path"} <= set(A.MACHINE_LOCAL_KEYS))
 
     def test_strip_removes_machine_keys_without_mutating(self):

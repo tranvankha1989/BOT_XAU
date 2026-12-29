@@ -494,7 +494,7 @@ class TestRoute(unittest.TestCase):
 
     def test_chot_cung_khong_gui_vao_nhom_bat_keo(self):
         app = make_app()
-        with mock.patch.object(b.urllib.request, "urlopen") as uo:
+        with mock.patch.object(b.KronosDesktopApp, "_tg_http_post") as uo:
             self.assertIsNone(app._telegram_api_call("T", "sendMessage", {"chat_id": GID, "text": "x"}))
             uo.assert_not_called()
 
