@@ -17,6 +17,7 @@ def make_app():
         _telegram_api_call=mock.Mock(),
         _get_telegram_inline_keyboard=mock.Mock(return_value={}),
         _generate_telegram_stats_report=mock.Mock(return_value="report"),
+        _tg_bg=lambda fn, *a: fn(*a),  # báo cáo chạy luồng riêng -> test chạy thẳng
     )
     return app
 

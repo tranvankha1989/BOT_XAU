@@ -1,4 +1,4 @@
-"""Telegram: ghi lý do lỗi khi gọi API (chỉ chẩn đoán, không đổi luật). Mock urlopen, không gọi mạng thật."""
+"""Telegram: ghi lý do lỗi khi gọi API (chỉ chẩn đoán, không đổi luật). Mock _tg_http_post, không gọi mạng thật."""
 import io
 import os
 import sys
@@ -21,7 +21,7 @@ def http_err(code, desc):
 class TestTgErrorLog(unittest.TestCase):
     def _call(self, exc):
         app = make_app(_tg_strip_icons_payload=lambda d: d)
-        with mock.patch.object(b.urllib.request, "urlopen", side_effect=exc):
+        with mock.patch.object(b.KronosDesktopApp, "_tg_http_post", side_effect=exc):
             res = app._telegram_api_call(TOKEN, "sendMessage", {"chat_id": "1", "text": "x"})
         self.assertIsNone(res)
         logged = " ".join(str(c.args[0]) for c in app.log.call_args_list)
@@ -46,7 +46,7 @@ class TestTgErrorLog(unittest.TestCase):
 
     def test_gioi_han_tan_suat(self):
         app = make_app(_tg_strip_icons_payload=lambda d: d)
-        with mock.patch.object(b.urllib.request, "urlopen", side_effect=TimeoutError("timed out")):
+        with mock.patch.object(b.KronosDesktopApp, "_tg_http_post", side_effect=TimeoutError("timed out")):
             for _ in range(5):
                 app._telegram_api_call(TOKEN, "getUpdates", {})
         self.assertEqual(app.log.call_count, 1)
@@ -60,7 +60,7 @@ class TestTgErrorLog(unittest.TestCase):
         self.assertEqual(app._tg_tls_get("kind"), "sent_slow")
         self.assertIn("đừng bấm gửi lại", app._tg_last_error)
         app = make_app(_tg_strip_icons_payload=lambda d: d)
-        with mock.patch.object(b.urllib.request, "urlopen", side_effect=TimeoutError("timed out")):
+        with mock.patch.object(b.KronosDesktopApp, "_tg_http_post", side_effect=TimeoutError("timed out")):
             app._telegram_api_call(TOKEN, "getUpdates", {})
         self.assertNotIn("đừng bấm", app._tg_last_error)
 

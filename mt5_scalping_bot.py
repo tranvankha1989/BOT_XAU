@@ -843,6 +843,8 @@ class KronosDesktopApp:
         self.root.after(2000, self._check_update_on_startup)
         # Bơm hàng đợi giao diện của luồng nền + luồng canh treo giao diện (chỉ ghi log chẩn đoán)
         self.root.after(30, self._ui_queue_pump)
+        # Chụp ô Telegram Mục 2 mỗi giây cho luồng nghe lệnh / gửi tin (không bắt luồng nền chờ giao diện, 29/12/2026)
+        self.root.after(20, self._tg_cfg_pump)
         threading.Thread(target=self._ui_freeze_watchdog_loop, daemon=True).start()
 
     def _create_empty_profile_ctx(self, profile_key: str) -> dict:
@@ -3529,7 +3531,6 @@ class KronosDesktopApp:
         except Exception:
             pass
         req_body = json.dumps(data).encode("utf-8") if data else None
-        req = urllib.request.Request(url, data=req_body, headers=headers)
         ctx = None
         try:
             import ssl
@@ -3538,11 +3539,116 @@ class KronosDesktopApp:
             pass
         self._tg_tls_set("", "")
         try:
-            with urllib.request.urlopen(req, context=ctx, timeout=timeout) as resp:
-                return json.loads(resp.read().decode("utf-8"))
+            return json.loads(self._tg_http_post(url, req_body, headers, ctx, timeout).decode("utf-8"))
         except Exception as e:
             self._tg_note_error(method, e, clean_token)
             return None
+
+    # Ô Telegram Mục 2 mà luồng nền cần (khóa _tg_cfg -> tên biến Tk)
+    _TG_CFG_VARS = {"enabled": "telegram_enabled_var", "bot_token": "telegram_bot_token_var",
+                    "chat_id": "telegram_chat_id_var", "admin_ids": "telegram_admin_ids_var"}
+
+    def _tg_cfg(self, key: str):
+        """Ô Telegram Mục 2: 'enabled' -> bool; 'bot_token' / 'chat_id' / 'admin_ids' -> chữ đã bỏ khoảng trắng 2 đầu.
+        Luồng giao diện đọc thẳng ô; luồng nền đọc bản chụp _tg_cfg_snap (_tg_cfg_pump chụp mỗi giây) vì luồng nền đọc ô Tk
+        phải chờ luồng giao diện rảnh -> nghe lệnh / gửi tin Telegram chậm (29/12/2026). Chưa có bản chụp thì đọc thẳng ô."""
+        if threading.current_thread() is not threading.main_thread():
+            snap = self.__dict__.get("_tg_cfg_snap")
+            if isinstance(snap, dict) and key in snap:
+                return snap[key]
+        try:
+            var = getattr(self, self._TG_CFG_VARS[key], None)
+            val = var.get() if var is not None else ""
+        except Exception:
+            val = ""
+        return bool(val) if key == "enabled" else str(val or "").strip()
+
+    def _tg_cfg_pump(self):
+        """Luồng giao diện: chụp ô Telegram Mục 2 mỗi giây cho luồng nền (_tg_cfg)."""
+        if getattr(self, "_app_closing", False):
+            return
+        try:
+            self._tg_cfg_snap = {k: self._tg_cfg(k) for k in self._TG_CFG_VARS}
+        except Exception:
+            pass
+        try:
+            self.root.after(1000, self._tg_cfg_pump)
+        except Exception:
+            pass
+
+    def _tg_bg(self, fn, *args):
+        """Chạy việc lâu (soạn báo cáo) ở luồng riêng để luồng nghe lệnh Telegram nghe tiếp ngay (29/12/2026)."""
+        threading.Thread(target=fn, args=args, daemon=True).start()
+
+    def _tg_send_report(self, token: str, chat_id: str):
+        """Soạn + gửi Báo cáo (nút Báo cáo, /stats). Chạy ở luồng riêng qua _tg_bg."""
+        try:
+            self._telegram_send_with_keyboard(token, chat_id, self._generate_telegram_stats_report())
+        except Exception as e:
+            self._tg_diag("report_exc", f"Lỗi soạn/gửi báo cáo: {type(e).__name__}: {str(e)[:120]}", 60.0)
+
+    # Chỉ dùng lại kết nối Telegram vừa dùng trong khoảng này (giây)
+    _TG_KEEPALIVE_S = 50.0
+
+    def _tg_http_drop(self, tls):
+        conn = getattr(tls, "conn", None)
+        tls.conn = None
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+    def _tg_http_post(self, url: str, body, headers: dict, ctx, timeout: float) -> bytes:
+        """Gửi 1 yêu cầu tới Telegram, GIỮ kết nối để lần sau dùng lại (khỏi kết nối + bắt tay TLS mỗi lần; 29/12/2026).
+        Mỗi luồng 1 kết nối riêng. Lỗi đổi về đúng kiểu như urllib để _tg_note_error phân loại như cũ:
+        URLError = lỗi trước khi gửi xong (chưa gửi đi); lỗi lúc chờ trả lời giữ nguyên (TimeoutError = đã gửi, Telegram chậm);
+        HTTPError = Telegram trả mã lỗi."""
+        import http.client
+        import io
+        import select
+        from urllib.parse import urlsplit
+        u = urlsplit(url)
+        path = u.path + (("?" + u.query) if u.query else "")
+        tls = self.__dict__.setdefault("_tg_http_tls", threading.local())
+        for attempt in (0, 1):
+            conn = getattr(tls, "conn", None)
+            reused = False
+            if (conn is not None and conn.sock is not None and getattr(tls, "host", "") == u.netloc
+                    and time.monotonic() - float(getattr(tls, "used", 0.0)) < self._TG_KEEPALIVE_S):
+                try:
+                    # Đọc được ngay (thường là EOF) = Telegram đã đóng kết nối -> không dùng lại
+                    reused = not select.select([conn.sock], [], [], 0)[0]
+                except Exception:
+                    reused = False
+            if not reused:
+                self._tg_http_drop(tls)
+                conn = http.client.HTTPSConnection(u.hostname, u.port or 443, timeout=timeout, context=ctx)
+                tls.conn, tls.host = conn, u.netloc
+            conn.timeout = timeout
+            try:
+                if conn.sock is not None:
+                    conn.sock.settimeout(timeout)
+                conn.request("POST" if body is not None else "GET", path, body=body, headers=headers)
+            except Exception as e:
+                self._tg_http_drop(tls)
+                if reused and attempt == 0:
+                    continue  # kết nối cũ hỏng khi gửi: thử lại 1 lần bằng kết nối mới
+                raise urllib.error.URLError(e)
+            try:
+                resp = conn.getresponse()
+                data = resp.read()
+            except Exception:
+                self._tg_http_drop(tls)
+                raise
+            if resp.will_close:
+                self._tg_http_drop(tls)
+            else:
+                tls.used = time.monotonic()
+            if not (200 <= int(resp.status) < 300):
+                raise urllib.error.HTTPError(url, int(resp.status), str(resp.reason), resp.headers, io.BytesIO(data))
+            return data
+        raise urllib.error.URLError("không kết nối được máy chủ Telegram")
 
     # Icon/emoji bị bỏ khỏi tin Telegram; giữ lại 🟢 (U+1F7E2) và 🔴 (U+1F534). Không đụng →, ≤, ≥, •, ·, ─.
     _TG_ICON_RE = re.compile(
@@ -3580,10 +3686,7 @@ class KronosDesktopApp:
 
     def _tg_admin_id_list(self) -> list:
         """ID tài khoản Telegram cá nhân được BẬT/TẮT bot (ô 'ID người điều khiển', cách nhau dấu phẩy/khoảng trắng), giữ thứ tự."""
-        try:
-            raw = str(getattr(self, "telegram_admin_ids_var", None).get() if getattr(self, "telegram_admin_ids_var", None) else "")
-        except Exception:
-            raw = ""
+        raw = self._tg_cfg("admin_ids")
         out = []
         for x in re.split(r"[\s,;]+", raw.strip()):
             if re.fullmatch(r"-?\d+", x or "") and x not in out:
@@ -3595,10 +3698,7 @@ class KronosDesktopApp:
 
     def _tg_target_chat_id(self) -> str:
         """Nơi bot gửi tin: 'ID nhóm chat' nếu có; để trống thì gửi riêng cho ID người điều khiển ĐẦU TIÊN; không có cả hai -> ''."""
-        try:
-            cid = str(getattr(self, "telegram_chat_id_var", None).get() if getattr(self, "telegram_chat_id_var", None) else "").strip()
-        except Exception:
-            cid = ""
+        cid = self._tg_cfg("chat_id")
         if cid:
             return cid
         admins = self._tg_admin_id_list()
@@ -3614,10 +3714,7 @@ class KronosDesktopApp:
         # Ô 'ID nhóm chat' TRỐNG (người dùng yêu cầu 01/12/2026: bot nằm trong nhóm người khác, không được nói trong nhóm):
         # người điều khiển gõ lệnh trong nhóm vẫn nhận, bot trả lời vào chat riêng (chat_id = ID người điều khiển)
         if admin_ok and str(msg_chat).startswith("-"):
-            try:
-                grp = str(getattr(self, "telegram_chat_id_var", None).get() if getattr(self, "telegram_chat_id_var", None) else "").strip()
-            except Exception:
-                grp = ""
+            grp = self._tg_cfg("chat_id")
             return not grp
         return False
 
@@ -3810,7 +3907,7 @@ class KronosDesktopApp:
             t0 = time.monotonic()
             n = 0
             while not getattr(self, "_app_closing", False):
-                token = str(getattr(self, "telegram_bot_token_var", tk.StringVar()).get()).strip()
+                token = self._tg_cfg("bot_token")
                 chat_id = self._tg_target_chat_id()  # ID nhóm chat, trống -> gửi riêng ID người điều khiển
                 if not (token and chat_id):
                     break
@@ -3871,12 +3968,11 @@ class KronosDesktopApp:
         while not getattr(self, "_app_closing", False) and gen == getattr(self, "_tg_poll_gen", gen):
             try:
                 self._tg_poll_beat = time.time()
-                en_var = getattr(self, "telegram_enabled_var", None)
-                if not (en_var and en_var.get()):
+                if not self._tg_cfg("enabled"):
                     time.sleep(3)
                     continue
 
-                token = str(getattr(self, "telegram_bot_token_var", tk.StringVar()).get()).strip()
+                token = self._tg_cfg("bot_token")
                 chat_id = self._tg_target_chat_id()  # ID nhóm chat, trống -> gửi riêng ID người điều khiển
                 if not token or not chat_id:
                     time.sleep(3)
@@ -3996,8 +4092,7 @@ class KronosDesktopApp:
                 "text": "📊 Đang cập nhật báo cáo...",
                 "show_alert": False
             })
-            report = self._generate_telegram_stats_report()
-            self._telegram_send_with_keyboard(token, chat_id, report)
+            self._tg_bg(self._tg_send_report, token, chat_id)
 
         elif data in ("tg_ai", "tg_toggle_xau", "tg_toggle_btc", "tg_stop_all", "tg_start_all"):
             # Nút của bot tự động trên tin cũ (đã bỏ 18/12/2026)
@@ -4064,8 +4159,7 @@ class KronosDesktopApp:
             self._telegram_send_with_keyboard(token, chat_id, welcome)
 
         elif norm_txt in ("thống kê", "/stats", "/status"):
-            report = self._generate_telegram_stats_report()
-            self._telegram_send_with_keyboard(token, chat_id, report)
+            self._tg_bg(self._tg_send_report, token, chat_id)
 
         elif norm_txt in self.SIGCOPY_CMD_CANCEL:
             n_rm = self._sigcopy_cancel_all()

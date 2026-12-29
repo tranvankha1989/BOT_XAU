@@ -137,23 +137,13 @@ class TestPlainTextAndChart(unittest.TestCase):
         del app.__dict__["_telegram_api_call"]
         sent = {}
 
-        class _Resp:
-            def __enter__(s):
-                return s
-
-            def __exit__(s, *a):
-                return False
-
-            def read(s):
-                return b'{"ok": true}'
-
-        def fake_open(req, context=None, timeout=None):
+        def fake_open(app_self, url, body, headers, ctx, timeout):
             import json
-            sent.update(json.loads(req.data.decode("utf-8")))
-            return _Resp()
+            sent.update(json.loads(body.decode("utf-8")))
+            return b'{"ok": true}'
         data = {"chat_id": "1", "text": "🧠 VÀNG\n🟢 TÍN HIỆU",
                 "reply_markup": {"inline_keyboard": [[{"text": "📊 Báo cáo", "callback_data": "tg_stats"}]]}}
-        with mock.patch.object(b.urllib.request, "urlopen", side_effect=fake_open):
+        with mock.patch.object(b.KronosDesktopApp, "_tg_http_post", autospec=True, side_effect=fake_open):
             app._telegram_api_call("T", "sendMessage", data)
         self.assertEqual(sent["text"], "VÀNG\n🟢 TÍN HIỆU")
         self.assertEqual(sent["reply_markup"]["inline_keyboard"][0][0]["text"], "Báo cáo")
